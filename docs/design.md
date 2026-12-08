@@ -2,25 +2,25 @@
 
 [OTUGEのキャンバス](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=16-245)で制作し、担当Issueに対象フレームと確認してほしい点を貼る。閲覧権限はチームで管理する。進捗はIssueで更新し、この表は参照先が変わったときだけ直す。
 
-## 12/8時点の参照候補
+## 12/8時点の参照候補（PR #1 レビュー反映）
 
-以下は制作途中の案を含む。採用・承認の記録は各Issueで確認する。同名フレームはリンク先のIDで区別する。
+以下は制作途中の案を含む。採用・承認の記録は各Issueで確認する。同名フレームはリンク先のIDで区別する。詳細な配色、配置、余白、演出秒数はデザイナーの裁量とする。
 
 | 対象 | 参照・確認事項 |
 |---|---|
-| ロゴ・共通部品 | [デザインシステム](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=0-1)とOTUGEページの書体候補、色、余白を照合。ロゴは共同制作可 |
-| サービス紹介 | [hero](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=29-322)の仮文言、素材、登録への入口 |
-| 登録・編集 | [登録](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=33-67)・[ログイン](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=33-92)・[編集](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=33-666)。旧入力例が混在。認証と入力項目はレビュー結果に合わせる |
-| オツゲ | [カメラ型の候補](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=33-774)。排出口、チェキ、約50文字の本文、メニューを確認。カメラは装飾 |
-| その他 | 分身変換中・失敗時、同意、停止、再試行、保存画像の参照先を確認 |
+| ロゴ・共通部品 | [デザインシステム](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=0-1)とOTUGEページの書体候補、色、余白を照合。共通ヘッダー（ロゴ＋ハンバーガーメニュー）と、オツゲ表示画面を除く5画面（Hero・ログイン・新規登録・初回設定・登録情報編集）の共通フッター（ロゴ、ナビゲーション、`©2026 pops7 All Rights Reserved.`）を確認 |
+| サービス紹介（Hero） | [hero](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=29-322)のサービス紹介、利用方法、新規登録・ログインへの利用開始導線、共通ヘッダー・フッターを確認 |
+| 登録・ログイン・編集 | [登録](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=33-67)・[ログイン](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=33-92)・[編集](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=33-666)。**奥行きのないシンプルで平面的なデザイン**を採用し、共通ヘッダー・フッターを配置。新規登録とログインの入口分離（Google認証のみ）、プロフィール4項目（性別［任意］・生年月日［任意］・職業［必須］・あなたについて［必須］）と全項目編集、要約用プロンプトのコピーと外部LLM送信同意、初回設定画面での使用技術クレジット表記（Gaussian-VRM・Scaniverse等、専用ページなし）、編集画面でのGoogle Calendar連携・解除（実装目標）に合わせる。Figma上の旧入力例は自動採用しない |
+| オツゲ表示 | [カメラ型の候補](https://www.figma.com/design/lnZlEb2mFje6bn87NMGPM0/OTUGE?node-id=33-774)。**カメラやチェキの質感・立体表現はこの画面を中心に使用**し、フッターは設けない。共通ヘッダー（ロゴ・ハンバーガーメニュー）、排出口、チェキ、チェキ下の約50文字の本文、**常時表示のPNG保存ボタン（画像準備完了まで無効）**を確認。カメラのボタンに操作機能は設けない |
+| その他 | 分身変換中・失敗時、外部LLM送信同意、Google Calendar連携同意（実装目標）、配信停止、生成・描画失敗時の再試行、**カメラ・メニュー・保存ボタンを含めないチェキ＋本文1枚の保存PNG**の参照先を確認 |
 
 機能は[仕様書](../specs/002-oracle-web-mvp/spec.md)を参照する。Figmaに残る旧案や仮素材を自動採用しない。外部の操作モックは導線の確認用。
 
 ## 完了条件
 
 - 画面は対象フレーム、必要な状態、次の操作、素材の入手先を共有。短い画面や長い本文での扱いも確認する。
-- 演出は開始、排出、現像、本文表示の順序と、再閲覧時・演出省略時の静止状態を伝える。絵コンテや短い動画でもよい。
-- 素材は用途、形式、出典、利用・再配布可否を記録。公開できない素材や本人データをIssueに添付しない。
+- 演出は「1. カメラから白いチェキが排出される → 2. チェキの画像が徐々に現像される → 3. 現像開始と同時にチェキ下の本文がフェードインする → 4. 両方が表示された状態になる」の流れ（秒数・詳細はデザイナー裁量）と、再閲覧時・演出省略時の静止状態を伝える。絵コンテや短い動画でもよい。
+- 素材・使用技術は用途、形式、出典、利用・再配布可否、必要なクレジット表記を記録する（初回登録画面にGaussian-VRM・Scaniverse等のクレジットを表記し、専用クレジットページは作らず詳細な技術・ライセンス情報はREADME掲載を想定）。公開できない素材や本人データをIssueに添付しない。
 - 受け手が実装に着手できたらデザインIssueを閉じる。実装は別Issueでリンクし、仮データと実機での確認を区別する。
 - 発表物はスライド、動画、README用画像ごとに担当と使用先を決める。個人情報の映り込みと公開許可を確認する。
 
