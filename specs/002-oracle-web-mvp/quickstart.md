@@ -4,27 +4,27 @@
 
 ## 準備と起動
 
-- Node.js 22.12以降の22系とpnpmを使い、実装でバージョンとlockfileを固定する。Supabase CLIとDockerはローカルDB・RLS検証に使う。[Viteの実行環境](https://vite.dev/guide/)・[Supabaseローカル開発](https://supabase.com/docs/guides/local-development)
+- Node.js 22.12以降とnpmを使い、`package-lock.json`で依存を固定する。Supabase CLI（`npx supabase`）とDockerはローカルDB・RLS検証に使う。[Viteの実行環境](https://vite.dev/guide/)・[Supabaseローカル開発](https://supabase.com/docs/guides/local-development)
 - フロントのローカル設定にURLと公開用キーだけを渡す。LLMや内部処理の秘密値は開発用のEdge Functions側で扱う。架空データのモードは開発・PRプレビュー専用。
 - 端末はAndroid ChromeとiPhone Safari、ユーザーはテスト用のA・B、素材は許可済みのPLY/GVRM/FBXを用意する。本人素材と秘密値はGitや報告に含めない。
 
 ```bash
-pnpm --dir frontend install --frozen-lockfile
-pnpm --dir frontend dev
-supabase start
-supabase db reset --local
-supabase functions serve
+npm --prefix frontend install
+npm --prefix frontend run dev
+npx supabase start
+npx supabase db reset --local
+npx supabase functions serve
 ```
 
 架空データの画面確認は最初の2コマンドで開始できる設計とする。DBリセットはテスト専用のローカル環境で実行する。Google認証と実端末の確認では、許可済みのコールバックを設定した開発用SupabaseとHTTPSフロントを使う。
 
 ```bash
-pnpm --dir frontend lint
-pnpm --dir frontend typecheck
-pnpm --dir frontend test
-pnpm --dir frontend build
-pnpm --dir frontend test:e2e
-supabase test db
+npm --prefix frontend run lint
+npm --prefix frontend run typecheck
+npm --prefix frontend test
+npm --prefix frontend run build
+npm --prefix frontend run test:e2e
+npx supabase test db
 ```
 
 ## 合格条件
@@ -33,7 +33,7 @@ supabase test db
 | --- | --- | --- |
 | 12/10の初回通し | 実機でAをGoogle認証、職業・自己紹介を入力して同意。PLYから変換してGVRMを登録すると、初回のLLM本文と本人の静止画が1件表示される。途中離脱から復帰し、リロード・再ログイン・同時登録操作で初回分が増えない | SC-001・004・007・008 |
 | データ境界 | 通信ログでPLY送信0件。BからAのプロフィール・GVRM・結果をGET/更新し拒否を確認。本人AのJWTでもDBの生成枠・入力を直接取得できず、公開前はAPIにも本文・ポーズ・画像キーが現れず、Storageの画像取得・一覧・署名URL発行も不可。公開後はAだけが最新分を取得できる。ログアウト後はアカウント切替でもAの表示が残らない | SC-001・002・008 |
-| 同意・障害 | 同意なしで外部送信・生成0件。架空入力の正常時は生成本文、模擬LLM障害では確定した同じ原案。スマホ描画失敗時は本文を残し、画像だけ復帰できる。描画・閲覧・保存中のLLM再実行は0件 | SC-007・008 |
+| 同意・障害 | 同意なしで外部送信・生成0件。架空入力の正常時は生成本文、模擬LLM障害では確定した同じ原案。スマホ描画失敗時は本文を残し、画像だけ復帰できる。描画・閲覧・保存中のLLM再実行は0件。実API接続確認では内部の本文出典が `llm` であり、API設定ミスによる全件原案フォールバック（`configuration` / `upstream_auth` アラート）が発生していないことを確認する | SC-007・008 |
 | 公開・停止・競合 | 初回成功日の通常公開0件。通常分の生成は公開の30〜60分前に開始。公開前・時刻到達後・JST日付またぎを検証。処理中に停止した通常枠は公開されず、再開日当日は生成・通常公開0件。翌日復帰し、並行実行でも同一日の公開は最大1件 | SC-002・008 |
 | 初回の停止から復帰 | 初回を生成中または本文確定直後に停止し、旧トークンで返った本文を確定・公開できないことを確認。再開日当日は生成・再試行0件。翌日に登録条件が揃っていれば同じ初回IDで開始し、一度だけ公開する。条件が不足する場合は保留し、条件の成立後に同じIDで復帰する | FR-004・007、SC-002・004 |
 | 生成入力の固定 | 通常枠の予約後・取得前にプロフィールと分身をAからBへ変更し、今回分はBを使う。取得後にCへ変更しても当該枠の送信入力・分身・ポーズと原案はB時点のまま。確定済みGVRMに対する利用者の上書き・削除も拒否される | US-07、SC-007・008 |

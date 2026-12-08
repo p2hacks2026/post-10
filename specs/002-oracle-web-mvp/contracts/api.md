@@ -57,6 +57,6 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 ## 内部契約
 
 - 内部Cronは認証済み経路でEdge Functionを呼ぶ。時刻を注入できる経路はローカル試験に限定する。内部処理は配信可能日・期限・世代・同意を確認し、取得の取引でプロフィール・分身・ポーズを固定する。外部送信直前に配信状態と同意を再検査し、本文・画像の保存と公開は実行トークンと世代が一致する場合に限る。
-- LLMアダプターは明示済みの最小限のプロフィール、ポーズ説明、予言原案と、追加連携採用時のみ同意済みの予定タイトルを受け取る。成功時は本文のみ、失敗時は `timeout / upstream / invalid_output / configuration` 等の分類を返す。送信するデータや分類の採否は[技術調査](../research.md)による。
+- LLMアダプターは明示済みの最小限のプロフィール、ポーズ説明、予言原案と、追加連携採用時のみ同意済みの予定タイトルを受け取る。第一候補はOpenAI `gpt-6-luna`（Responses API・`reasoning.effort="none"`・Structured Outputs `json_schema` `strict: true`・`store: false`）。成功時は本文のみ、失敗時は `configuration / upstream_auth / rate_limit / timeout / upstream / invalid_output` の分類を返す。内部のオツゲ枠に `body_source`（`llm` / `fallback_draft`）と `llm_error_code` を記録し、`configuration / upstream_auth` や連続フォールバック時は非機密の構造化ログ（`[OTUGE_ALERT]`）を出力して、API設定ミスによる全件原案表示を運営が即座に把握できるようにする（利用者APIには生のエラーを返さない）。送信するデータや分類の採否は[技術調査](../research.md)による。
 - 利用者JWTには生成枠・生成入力の直接取得を許さない。APIは最新ID・所有者・公開状態・公開時刻をサーバーで確認してから結果を返す。Storageも認証付きの本人・公開済み最新分を検査し、公開前の画像取得・一覧・署名URL発行を拒否する。
 - 通常PC事前描画は #11 採用時だけ設ける。専用権限でジョブ取得、対応するGVRM読み取り、PNG添付に限定し、完了時に対象枠・世代・実行権を検査する。外部から描画PCへの接続は不要。

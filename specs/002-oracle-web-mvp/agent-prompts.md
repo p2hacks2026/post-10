@@ -5,19 +5,21 @@
 ## Antigravity — 共通実装基盤
 
 ```text
-OTUGEの共通実装基盤だけを作成してください。AGENTS.md と specs/002-oracle-web-mvp/ の
-spec.md、plan.md、tasks.md の T001〜T003、contracts/api.md、quickstart.md を読んでください。
+OTUGEの共通実装基盤を作成してください。AGENTS.md と specs/002-oracle-web-mvp/ の
+spec.md、plan.md、tasks.md の T001〜T004、contracts/api.md、quickstart.md を読んでください。
 origin/integration/mvp を起点に別worktreeで feat/mvp-foundation を使ってください。
-変更範囲は frontend/ の依存・起動・設定ファイル、src/main.tsx と src/App.tsx の最小シェル、
-supabase/config.toml と supabase/functions/_shared/config.ts、.github/workflows/ のフロントCIです。
+依存関係管理は npm（package-lock.json）に統一してください（pnpmは使いません）。
+変更範囲は frontend/ の package.json・package-lock.json・vite.config.ts・wrangler.jsonc・.env.example・
+src/main.tsx・src/App.tsx（/ /login /signup /setup /fortune /settings の最小ルーティング骨格）・
+src/api/types.ts・src/api/fixtures.ts（waiting / published / stopped / failed / unauthenticated の切替）、
+supabase/config.toml・supabase/.env.example・supabase/functions/_shared/config.ts、
+.github/workflows/frontend-ci.yml です。
 サンプル環境設定はキー名と架空値だけを書き、認証情報は管理者から別経路で受け取ります。
-React/Viteの起動とfixtureモード、型・Lint・テスト・ビルドのコマンド、SPA配信設定、
-ローカルSupabaseの起動と作成済み開発用プロジェクトへの接続手順を用意してください。
-本番用の設定変更・デプロイ、DBテーブル、登録・生成の本実装には着手しないでください。
-FEにはAppシェルと実行コマンド、BEにはSupabase設定と環境変数の契約を渡してください。
-完了条件は架空データで起動でき、CIの4つのチェックとローカルSupabaseの起動を再現できることです。
-Google認証・DB・Storageの実接続は、確認できたものだけ報告してください。
-変更ファイルを確認後、integration/mvp 宛てに最初のDraft PRを出し、T001〜003と実行結果、
+本番用の設定変更・デプロイ、DBテーブル、登録・生成の本実装、spikes/fortune-quality/ には着手しないでください。
+FEにはAppシェル・ルーティング骨格・API型・fixture・npm実行コマンド、BEにはSupabase設定と環境変数の契約を渡してください。
+完了条件は npm --prefix frontend install && npm --prefix frontend run dev で架空データ起動でき、
+lint・typecheck・test・build の4チェックとローカルSupabase設定の起動手順を再現できることです。
+変更ファイルを確認後、integration/mvp 宛てに最初のDraft PRを出し、T001〜T004と実行結果、
 未確認事項を記載してください。他の実装担当はこのPRのマージを待たずに進みます。
 ```
 
@@ -27,8 +29,8 @@ Google認証・DB・Storageの実接続は、確認できたものだけ報告�
 AGENTS.md と specs/002-oracle-web-mvp/ の spec.md の US-01、02、06〜09、12、
 plan.md、tasks.md、contracts/api.md、contracts/client-render.md、quickstart.md を参照してください。
 origin/integration/mvp を起点に別worktreeで feat/mvp-frontend を使ってください。
-T004・007・008・014・019・021・023・024を担当します。変更範囲は frontend/src/ の
-api、auth、pages、components、delivery と必要な画面用CSSです。App.tsxへの配線は基盤取り込み後。
+T007・008・014・019・021・023・024を担当します。変更範囲は frontend/src/ の
+auth、pages、components、delivery と必要な画面用CSSです。基盤の types.ts / fixtures.ts を利用します。
 frontend/src/avatar/ と依存・起動設定、supabase/、spikes/fortune-quality/ は編集範囲外です。
 API契約の同じJSONでfixtureを作り、未登録、待ち、初回失敗、停止・再開日待ち、公開済み、
 認証切れを先に確認してください。分身登録・静止画は3D担当の結果を受け取り、
@@ -49,7 +51,10 @@ T005・006・009・011・012・013・015・017・018・020・022が対象です�
 変更範囲は supabase/migrations/、supabase/functions/otuge-api/、otuge-dispatch/、
 supabase/tests/ です。基盤担当のconfig、フロント、spikes/fortune-quality/ は編集範囲外です。
 FEには契約と同じ公開JSONを返します。3Dには非公開GVRMのアップロードと確定結果を返します。
-模擬LLMで先行し、モデル・実送信項目・同意文・利用枠が確認できてから実サービスに接続します。
+模擬LLMで先行し、第一候補の OpenAI gpt-6-luna（Responses API・reasoning.effort=none・構造化JSON）で
+実API品質・送信項目・同意文・利用枠を確認してから実サービスを有効化します。
+障害時の原案フォールバックは、内部のオツゲ枠に body_source と llm_error_code を記録し、
+configuration / upstream_auth 時に非機密の [OTUGE_ALERT] ログを出して全件原案化を検知できるようにしてください。
 開始時に入力を固定し、初回と通常枠を一意にします。未公開分の本人アクセス拒否、
 初回停止から同じ枠で翌日復帰、通常分の締切と重複防止を実装・確認してください。
 ローカルSupabaseで、別アカウント、公開前の本人JWT、停止後の旧実行結果、模擬時計を試験します。

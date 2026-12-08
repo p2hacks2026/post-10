@@ -6,14 +6,14 @@
 
 ## Phase 1 — セットアップ
 
-- [ ] T001 [P] `frontend/package.json`、`frontend/vite.config.ts`、`frontend/wrangler.jsonc` にReact SPA、検査コマンド、架空データの起動とCloudflare配信の土台を用意する。
+- [ ] T001 [P] `frontend/package.json`（npm・`package-lock.json`）、`frontend/vite.config.ts`、`frontend/wrangler.jsonc`、`frontend/.env.example`、`frontend/src/App.tsx` にReact SPA、主要画面の最小ルーティング骨格（`/`・`/login`・`/signup`・`/setup`・`/fortune`・`/settings`）、検査コマンド、架空データの起動とCloudflare配信の土台を用意する。
 - [ ] T002 [P] `supabase/config.toml` と `supabase/functions/_shared/config.ts` にローカルSupabaseを用意し、作成済みプロジェクトでGoogle認証コールバック、DB、非公開Storageへの接続を確認する。実接続の条件は plan.md の着手条件を使う。
 - [ ] T003 [P] `.github/workflows/frontend-ci.yml` にLint・型・テスト・ビルドを組み込む。プレビューは架空データを既定とし、mainへのマージでフロントを配信する設定を用意する。
 
 ## Phase 2 — 並行開発の土台
 
-- [ ] T004 [P] `frontend/src/api/types.ts` と `frontend/src/api/fixtures.ts` で公開契約を型とfixtureにし、待機・保留・失敗・公開済み・認証切れを切り替えられるようにする。依存 T001。
-- [ ] T005 [P] `supabase/migrations/0001_otuge_core.sql` でモデル、所有権、状態と一意制約、非公開の内部データ、Storageポリシーを作る。data-model.md の `認証利用者.ユーザーID`、`プロフィール.user_id`、`プロフィール.職業`、`プロフィール.あなたについて`、`プロフィール.性別`、`プロフィール.生年月日`、`プロフィール.有効な分身の版`、`LLM同意.通知文の版`、`LLM同意.許可された送信項目の版`、`分身の版.private object key`、`分身の版.状態`、`ポーズの版.pose_id`、`ポーズの版.revision`、`利用者の配信状態.初回成功日`、`利用者の配信状態.最新結果ID`、`利用者の配信状態.通常枠の最終確保日`、`オツゲ枠.種別`、`オツゲ枠.公開日・対象日`、`オツゲ枠.状態`、`オツゲ枠.分身版`、`オツゲ枠.ポーズ版`、`オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`生成入力.許可済みプロフィールのスナップショット` を適用する。依存 T002。
+- [ ] T004 [P] `frontend/src/api/types.ts` と `frontend/src/api/fixtures.ts` で公開契約を型とfixtureにし、待機・保留・失敗・公開済み・認証切れを切り替えられるようにする。依存 T001（共通実装基盤PR `feat/mvp-foundation` に含めてFE・BE・3Dで共有する）。
+- [ ] T005 [P] `supabase/migrations/0001_otuge_core.sql` でモデル、所有権、状態と一意制約、非公開の内部データ、Storageポリシーを作る。data-model.md の `認証利用者.ユーザーID`、`プロフィール.user_id`、`プロフィール.職業`、`プロフィール.あなたについて`、`プロフィール.性別`、`プロフィール.生年月日`、`プロフィール.有効な分身の版`、`LLM同意.user_id`、`LLM同意.通知文の版`、`LLM同意.許可された送信項目の版`、`分身の版.id`、`分身の版.private object key`、`分身の版.状態`、`分身の版.登録日時`、`ポーズの版.pose_id`、`ポーズの版.revision`、`ポーズの版.約50文字の完成原案`、`利用者の配信状態.user_id`、`利用者の配信状態.初回成功日`、`利用者の配信状態.最新結果ID`、`利用者の配信状態.通常枠の最終確保日`、`オツゲ枠.id`、`オツゲ枠.user_id`、`オツゲ枠.種別`、`オツゲ枠.公開日・対象日`、`オツゲ枠.状態`、`オツゲ枠.分身版`、`オツゲ枠.ポーズ版`、`オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.本文と出典（llm / fallback_draft・内部失敗分類）`、`オツゲ枠.任意の事前描画PNGキー`、`生成入力.許可済みプロフィールのスナップショット` を適用する。依存 T002。
 - [ ] T006 [P] `supabase/functions/otuge-api/index.ts` にJWTの検証、認証主体による所有者決定、安定したエラー形式、キャッシュ禁止、ルーティングを設ける。依存 T002。
 
 ## Phase 3 — US-01 Hero・Google認証（P1）
@@ -40,7 +40,7 @@
 
 **単独確認** 3条件が異なる順序で揃っても同じ初回枠が1件だけ生成される。所有者にだけ公開でき、読込・再ログインで再生成されない。
 
-- [ ] T012 [P] [US4] `supabase/functions/otuge-dispatch/fortune-provider.ts` に架空入力のLLMアダプターと失敗分類を実装する。実接続の追加は #4 の比較、同意文、送信項目の確定後。#4の検証準備そのものは別依頼とする。依存 T002。
+- [ ] T012 [P] [US4] `supabase/functions/otuge-dispatch/fortune-provider.ts` にOpenAI `gpt-6-luna`（Responses API・`reasoning.effort=none`・構造化JSON）を第一候補としたLLMアダプター（模擬モード切替付き）、失敗分類、`オツゲ枠.本文と出典（llm / fallback_draft・内部失敗分類）` への記録とAPI設定不備時（`configuration` / `upstream_auth`）の非機密アラートログを実装する。実接続の有効化は #4 の実API確認、同意文、送信項目の確定後。#4の検証準備そのものは別依頼とする。依存 T002。
 - [ ] T013 [US4] `supabase/migrations/0002_fortune_transitions.sql` と `supabase/functions/otuge-dispatch/index.ts` に初回枠確保・入力固定・本文確定・公開を実装し、T009・T011から確保を呼ぶ。`supabase/functions/otuge-api/initial.ts` に失敗した初回だけの再試行APIを実装する。data-model.md の `生成入力.オツゲ枠ID`、`生成入力.実行トークン`、`生成入力.同意の版`、`生成入力.許可済みプロフィールのスナップショット`、`生成入力.分身版`、`生成入力.ポーズ版と原案`、`オツゲ枠.分身版`、`オツゲ枠.ポーズ版`、`オツゲ枠.世代番号`、`オツゲ枠.本文と出典`、`オツゲ枠.実行トークンと期限`、`オツゲ枠.公開日時`、`利用者の配信状態.初回成功日`、`利用者の配信状態.最新結果ID` を適用。依存 T005、T009、T011、T012。
 
 ## Phase 7 — US-06 本人の最新分と静止画（P1、#5・#6）

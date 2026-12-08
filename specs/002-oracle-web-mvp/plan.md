@@ -14,8 +14,8 @@
 
 | 対象 | 実装方針 |
 | --- | --- |
-| フロント | TypeScript、React、Vite、Supabase JS、Three.js、Gaussian-VRM。Cloudflare Workers Static AssetsでSPAを配信。依存は相互動作確認後にlockfileで固定 |
-| バックエンド | Supabase AuthのGoogle OAuth、PostgreSQL、非公開Storage、Edge Functions、Cron。型付きのLLMアダプターをサーバー側で使用 |
+| フロント | TypeScript、React、Vite、Supabase JS、Three.js、Gaussian-VRM。Cloudflare Workers Static AssetsでSPAを配信。npm（`package-lock.json`）で依存を管理 |
+| バックエンド | Supabase AuthのGoogle OAuth、PostgreSQL、非公開Storage、Edge Functions、Cron。型付きのLLMアダプターをサーバー側で使用（第一候補はOpenAI `gpt-6-luna`、Responses API・`reasoning.effort=none`・構造化JSON出力） |
 | データ | プロフィールと配信状態、同意、分身の版、ポーズ素材、生成・公開状態。Storageには本人GVRMと、PC事前描画を採用した場合のPNG。ブラウザでPLYを変換 |
 | テスト | Vitestで時刻・状態・LLM契約を検証。Playwrightで架空データの導線、Supabaseローカルで複数利用者・RLS・競合、実機で変換・描画・保存を確認 |
 | 対象端末 | スマホ中心。Android ChromeとiPhone Safariを検証。変換できない場合は対応PCブラウザで登録し、スマホで続行する |
