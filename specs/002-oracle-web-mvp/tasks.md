@@ -1,0 +1,107 @@
+# 実装タスク — OTUGE Web MVP
+
+[機能仕様](spec.md) · [実装計画](plan.md) · [データモデル](data-model.md) · [API契約とfixture](contracts/api.md) · [描画契約](contracts/client-render.md) · [検証手順](quickstart.md)
+
+12/10に初回登録からスマホで静止画と本文まで。12/11に通常公開・停止再開・編集・ログアウト・PNG保存を含む主要MVPを完了。12/12は統合確認・修正・発表準備、23:59 JSTコードフリーズ。[P] は同じフェーズで独立したファイルへ並行着手できる作業。カッコ内のIssueは既存検証やデザインの参照先で、実装の担当割当を兼ねない。
+
+## Phase 1 — セットアップ
+
+- [ ] T001 [P] `frontend/package.json`、`frontend/vite.config.ts`、`frontend/wrangler.jsonc` にReact SPA、検査コマンド、架空データの起動とCloudflare配信の土台を用意する。
+- [ ] T002 [P] `supabase/config.toml` と `supabase/functions/_shared/config.ts` にローカルSupabaseを用意し、作成済みプロジェクトでGoogle認証コールバック、DB、非公開Storageへの接続を確認する。実接続の条件は plan.md の着手条件を使う。
+- [ ] T003 [P] `.github/workflows/frontend-ci.yml` にLint・型・テスト・ビルドを組み込む。プレビューは架空データを既定とし、mainへのマージでフロントを配信する設定を用意する。
+
+## Phase 2 — 並行開発の土台
+
+- [ ] T004 [P] `frontend/src/api/types.ts` と `frontend/src/api/fixtures.ts` で公開契約を型とfixtureにし、待機・保留・失敗・公開済み・認証切れを切り替えられるようにする。依存 T001。
+- [ ] T005 [P] `supabase/migrations/0001_otuge_core.sql` でモデル、所有権、状態と一意制約、非公開の内部データ、Storageポリシーを作る。data-model.md の `認証利用者.ユーザーID`、`プロフィール.user_id`、`プロフィール.職業`、`プロフィール.あなたについて`、`プロフィール.性別`、`プロフィール.生年月日`、`プロフィール.有効な分身の版`、`LLM同意.通知文の版`、`LLM同意.許可された送信項目の版`、`分身の版.private object key`、`分身の版.状態`、`ポーズの版.pose_id`、`ポーズの版.revision`、`利用者の配信状態.初回成功日`、`利用者の配信状態.最新結果ID`、`利用者の配信状態.通常枠の最終確保日`、`オツゲ枠.種別`、`オツゲ枠.公開日・対象日`、`オツゲ枠.状態`、`オツゲ枠.分身版`、`オツゲ枠.ポーズ版`、`オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`生成入力.許可済みプロフィールのスナップショット` を適用する。依存 T002。
+- [ ] T006 [P] `supabase/functions/otuge-api/index.ts` にJWTの検証、認証主体による所有者決定、安定したエラー形式、キャッシュ禁止、ルーティングを設ける。依存 T002。
+
+## Phase 3 — US-01 Hero・Google認証（P1）
+
+**単独確認** 未登録・登録途中・登録済みで行き先が分かれ、認証済みの直接アクセスと期限切れの復帰が成立する。
+
+- [ ] T007 [US1] `frontend/src/auth/router.tsx`、`frontend/src/pages/Hero.tsx`、`frontend/src/components/AppLayout.tsx` に共通Google認証、認証後の分岐、共通ヘッダーと対象画面だけのフッターを実装する。依存 T004。接続時に T006、T009。
+
+## Phase 4 — US-02 プロフィール・同意（P1）
+
+**単独確認** 必須2項目で保存でき、要約プロンプトをコピーできる。未同意・旧版同意で外部送信0件。
+
+- [ ] T008 [P] [US2] `frontend/src/pages/ProfileSetup.tsx` に必須・任意の表示、要約プロンプト、同意文と登録済み状態を実装する。依存 T004。
+- [ ] T009 [US2] `supabase/functions/otuge-api/profile.ts` に本人の取得・保存と版付き同意を実装する。data-model.md の `プロフィール.職業`、`プロフィール.あなたについて`、`プロフィール.性別`、`プロフィール.生年月日`、`LLM同意.通知文の版`、`LLM同意.許可された送信項目の版`、`LLM同意.同意日時` を適用。依存 T005、T006。登録条件の実際の確保は T013 に接続する。
+
+## Phase 5 — US-03 分身登録（P1、#3・#5）
+
+**単独確認** 許諾済みのPLYを選んで変換・確認・登録でき、PLY送信は0件。失敗時に再選択できる。
+
+- [ ] T010 [P] [US3] `frontend/src/avatar/registration.tsx` と `frontend/src/avatar/convertPly.ts` に変換・調整・進行表示・失敗復帰・技術クレジットを実装する。依存 T004、#3の変換手順。接続時に T011。
+- [ ] T011 [US3] `supabase/functions/otuge-api/avatar.ts` にアップロード予約と確定を実装する。data-model.md の `分身の版.user_id`、`分身の版.private object key`、`分身の版.サイズ`、`分身の版.状態` と `プロフィール.有効な分身の版` を適用する。確定後の上書き・削除と再送による有効版の巻き戻りを防ぐ。依存 T005、T006。
+
+## Phase 6 — US-04 初回生成（P1、#4・#6）
+
+**単独確認** 3条件が異なる順序で揃っても同じ初回枠が1件だけ生成される。所有者にだけ公開でき、読込・再ログインで再生成されない。
+
+- [ ] T012 [P] [US4] `supabase/functions/otuge-dispatch/fortune-provider.ts` に架空入力のLLMアダプターと失敗分類を実装する。実接続の追加は #4 の比較、同意文、送信項目の確定後。#4の検証準備そのものは別依頼とする。依存 T002。
+- [ ] T013 [US4] `supabase/migrations/0002_fortune_transitions.sql` と `supabase/functions/otuge-dispatch/index.ts` に初回枠確保・入力固定・本文確定・公開を実装し、T009・T011から確保を呼ぶ。`supabase/functions/otuge-api/initial.ts` に失敗した初回だけの再試行APIを実装する。data-model.md の `生成入力.オツゲ枠ID`、`生成入力.実行トークン`、`生成入力.同意の版`、`生成入力.許可済みプロフィールのスナップショット`、`生成入力.分身版`、`生成入力.ポーズ版と原案`、`オツゲ枠.分身版`、`オツゲ枠.ポーズ版`、`オツゲ枠.世代番号`、`オツゲ枠.本文と出典`、`オツゲ枠.実行トークンと期限`、`オツゲ枠.公開日時`、`利用者の配信状態.初回成功日`、`利用者の配信状態.最新結果ID` を適用。依存 T005、T009、T011、T012。
+
+## Phase 7 — US-06 本人の最新分と静止画（P1、#5・#6）
+
+**単独確認** 架空の公開済み結果で画面と描画を確認できる。接続後は同じ結果の表示・描画再試行で予言を再生成しない。
+
+- [ ] T014 [P] [US6] `frontend/src/pages/FortunePage.tsx` と `frontend/src/avatar/renderStill.ts` に静止チェキ・本文・状態表示、初回生成失敗の再試行と、同じ入力で行う画像だけの再試行を実装する。依存 T004、許諾済みまたは架空の素材。実接続は T013、T015。
+- [ ] T015 [US6] `supabase/functions/otuge-api/fortune.ts` で公開済み最新分の取得を実装する。利用者JWTから生成枠へ直接アクセスできず、公開前の画像取得・一覧・署名URL発行も不可であることを `supabase/tests/fortune_visibility.test.sql` で確認する。依存 T005、T006、T013。
+- [ ] T016 [US6] `tests/e2e/first-fortune.spec.ts` と `specs/002-oracle-web-mvp/quickstart.md` に初回通しの確認結果を残す。12/10に実機の変換・本人静止画・LLM本文を確認する。依存 T007〜T015、開発用Supabase、#6 の初回素材と選定済みLLM。
+
+## Phase 8 — US-05 通常公開（P2・MVP必須）
+
+**単独確認** 模擬時計で予約から公開まで進め、JST日付の境界、期限切れ、複数実行、未公開分の非公開を確認できる。
+
+- [ ] T017 [US5] `supabase/migrations/0003_fortune_cron.sql` と `supabase/functions/otuge-dispatch/schedule.ts` に通常枠、生成と公開の締切、Cronを実装する。同じ処理で置き換えた結果・期限切れの枠・参照のなくなった素材を回収する。data-model.md の `オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.公開日・対象日` と `利用者の配信状態.通常枠の最終確保日` を適用。依存 T013、D-01の確認。
+- [ ] T018 [US5] `supabase/tests/schedule.test.sql` で生成直前のプロフィール・分身編集、取得後の編集、日付越え、締切前後と重複防止を確認する。依存 T017。
+
+## Phase 9 — US-07 登録情報編集（P2・MVP必須）
+
+**単独確認** 全プロフィール項目と分身を更新でき、失敗時は有効な旧版が残る。既に表示した結果は変わらない。
+
+- [ ] T019 [P] [US7] `frontend/src/pages/EditProfile.tsx` にプロフィール編集、分身差し替え、要約プロンプト、保存失敗時の復帰を実装する。依存 T008〜T011。予約後の変更反映は T018 で検証。
+
+## Phase 10 — US-08 停止・再開（P2・MVP必須）
+
+**単独確認** 初回・通常処理中の停止で旧処理が公開されず、再開操作の当日に生成せず翌日以降に復帰する。
+
+- [ ] T020 [US8] `supabase/migrations/0004_delivery.sql` と `supabase/functions/otuge-api/delivery.ts` に配信世代の変更、初回枠保留、翌日の同じ初回枠での復帰を実装する。data-model.md の `利用者の配信状態.停止状態`、`利用者の配信状態.世代番号`、`利用者の配信状態.再開日`、`オツゲ枠.状態`、`オツゲ枠.世代番号`、`オツゲ枠.実行トークンと期限` を適用。依存 T013、T017。
+- [ ] T021 [P] [US8] `frontend/src/delivery/DeliveryControls.tsx` に登録情報・メニュー・停止中画面の操作を実装する。依存 T004、T019、T014。T020とはfixtureで並行可能。
+- [ ] T022 [US8] `supabase/tests/delivery.test.sql` で初回の生成途中・本文確定後の停止、旧トークン拒否、再開日当日と翌日、同意不足からの復帰を検証する。依存 T020。
+
+## Phase 11 — US-09 ログアウト（P2・MVP必須）
+
+**単独確認** 同じ端末でログアウトして別アカウントに切り替えても、前の本文・画像を表示しない。
+
+- [ ] T023 [US9] `frontend/src/auth/signOut.ts` と `tests/e2e/session.spec.ts` でログアウトと描画データ破棄を実装し、再認証・別アカウント復帰を検証する。依存 T007、T014。
+
+## Phase 12 — US-12 PNG保存（P2・MVP必須）
+
+**単独確認** 画像準備前は保存ボタンを無効化し、準備後はチェキと本文だけをPNGにして実機で開ける。
+
+- [ ] T024 [P] [US12] `frontend/src/avatar/exportCard.ts` と `frontend/src/components/SaveCardButton.tsx` に画像＋本文のPNG保存と再試行を実装する。依存 T014。Android・iPhoneで保存したファイルを確認する。
+
+## Phase 13 — US-13 Calendar（P2・追加、#10）
+
+**単独確認** Googleログインと別に同意・解除でき、取得失敗や失効でも通常生成を継続する。
+
+- [ ] T025 [US13] `supabase/functions/otuge-api/calendar.ts` と `frontend/src/delivery/CalendarSettings.tsx` に任意連携を実装する。依存 T017、#10での権限・継続認可・保存範囲の確定。必須機能の完了後。
+
+## 最終フェーズ — 統合と追加目標
+
+- [ ] T026 [P] `spikes/load-check/README.md` に #7 の模擬負荷と会場回線・実機の結果を記録する。実APIの測定は上限決定後。依存 T016。
+- [ ] T027 `tests/e2e/mvp.spec.ts` で2アカウント、初回・通常公開、停止・再開、編集、PNG、ログアウトを通す。依存 T016、T018〜T024。12/11の主要機能確認と12/12の再確認に使う。
+- [ ] T028 [P] `spikes/pwa-entry/README.md` に #9 のPWA・通知の実機検証を残す。依存 T027。優先度の高い追加目標。
+- [ ] T029 [P] `spikes/glb-print/README.md` に仮GLBの写真差し替えと端末負荷を記録する。依存 #6 の仮素材。初回結合の担当・時間を圧迫しない枠で進める。
+- [ ] T030 [P] `spikes/headless-render/README.md` に #11 の実GPU・30回連続計測と採否判断を記録する。依存 許諾済み素材とWindows機。スマホでの必須経路とは独立。
+
+## 依存関係と担当ごとの開始点
+
+- **BE・AI・進行（ユーザー側の担当範囲）** は T002 → T005・T006 → T009・T011 → T013・T015。T012 は並行。Issue #2の合意記録と作成済みSupabaseの接続確認を進める。#4の検証準備はユーザーが別途Antigravityへ依頼する。
+- **分身・3D担当** は #3 の実機変換・登録経路を T010 に接続し、#6の仮素材か許諾素材で T014 を先行する。GitHubの #3 担当は `shun-god`。
+- **FE実装を担当する人・Antigravity** は T001 → T004 → T007・T008・T014。API接続まで待つ画面はfixtureで検証する。T019・T021にも同じ契約を使う。FE全体の担当はチームで調整する。
+- **デザイナー2名** は #5 でモックの差分と画面状態、#6 で初回用ポーズ・説明・原案1組と画角を先に渡す。#5・#6のGitHub担当は `oliveoiler`・`DAVM26`。
+- **統合** は T016 を最優先。次いで T017・T020のサーバー処理、T019・T021・T023・T024の画面を並行し、T027で結合する。PWA、GLB、Windows事前描画、Calendarを必須経路の依存にしない。

@@ -1,0 +1,38 @@
+# 技術調査 — OTUGE Web MVP
+
+機能上の未決事項は[仕様](spec.md)のD-01〜D-10を参照する。表の暫定案は設計・模擬試験の前提で、チームの合意や実測結果は確認後に反映する。
+
+## 選定した設計
+
+| 決定 | 理由 | 比較した案 |
+| --- | --- | --- |
+| React/ViteのSPAをCloudflare Workers Static Assetsで配信し、プレビューはレビュー対象コミットと固定のデプロイURLを記録 | 認証コールバックや深いURLを直接開いても同じSPAに戻せる。PRは架空データで動作確認でき、本番データから切り離せる | フロント用WorkerでAPIを再実装する案はSupabaseとの責務が重なる |
+| Google OAuthはSupabase AuthとPKCE。環境ごとにコールバックを許可し、ブラウザに公開用キーだけを置く | Google認証の入口を共通化でき、本人判定をサーバーで行える | プレビュー全体への広い認証許可は使わず、架空データを既定とする |
+| 分身はブラウザ内でPLYから変換し、GVRMを本人の非公開Storageへ直接アップロード。中断復帰はTUS | 大きい素材をEdge Functionsで中継する必要がない。Storageの実上限と端末性能は #3 で測る | 単発アップロードは小素材だけなら簡単だが、会場回線で大きいファイルを最初から再送する |
+| DBで初回・JST日次枠を一意にし、短い取引で実行権を取得。内部CronとEdge Functionsで処理 | 再試行や並行実行でも確定済みの本文とポーズを保てる。停止と公開は同じ利用者行で直列化できる | 常駐サーバー、Supabase Queuesは後続。DBの一意性だけでは外部APIの重複送信を防げないため、送信有無が不明な試行を自動再送しない |
+| 本文確定と描画を分離。静止画は初回・通常ともスマホで成立させる | PCが止まっても公開後に描画でき、画像失敗でも本文を出せる。保存は同じ静止画と本文から作る | PC常時稼働を前提とする案は #11 で判断。GLBは生成済み静止画を使う演出の別検証 |
+
+参照資料。[CloudflareのSPA配信](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/)・[プレビュー連携](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/)・[Supabase Google認証](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)・[認証リダイレクト](https://supabase.com/docs/guides/auth/redirect-urls)・[Edge Functionsの認証](https://supabase.com/docs/guides/functions/auth)・[定期実行](https://supabase.com/docs/guides/functions/schedule-functions)
+
+素材と競合の参照資料。[Storage権限](https://supabase.com/docs/guides/storage/security/access-control)・[アップロード再開](https://supabase.com/docs/guides/storage/uploads/resumable-uploads)・[ファイル上限](https://supabase.com/docs/guides/storage/uploads/file-limits)・[PostgreSQLの競合処理](https://www.postgresql.org/docs/current/sql-insert.html)・[Three.jsのリソース解放](https://threejs.org/manual/pages/how-to-dispose-of-objects.html)・[Gaussian-VRMの素材利用条件](https://github.com/naruya/gaussian-vrm#license)
+
+## 未決事項に対する設計の扱い
+
+| ID | 設計で使う前提 | 合意・検証 |
+| --- | --- | --- |
+| D-01 | 1分周期の処理で、公開予定の45分前から30分前までに1回だけ生成を開始。締切を過ぎた未開始枠はその日分を見送る。生成済みで未公開なら予定時刻以降、公開締切まで同じ枠を再確認して公開する | 公開予定は暫定でJST 08:00以上22:00未満、公開締切は同日22:00未満。22:00ちょうどと再試行の範囲はチーム確認後に確定 |
+| D-02 | 停止画面に再開ボタン。公開済み最新分は内部保持し、停止中の閲覧は無効にする案 | 画面レビューで決定 |
+| D-03 | MVPは静止状態。演出を試す場合は同じ結果の再閲覧と動き軽減時に静止表示 | 端末間の既読共有は演出採用時に判断。演出詳細はデザイナー |
+| D-04 | LLMアダプターの接続先を切り替え可能にし、架空データで比較。職業と自己紹介だけを第一候補にし、連絡先などを避ける。提供元と送信項目の採否は同意文に反映 | #4で比較、提供元の費用・上限・データ保持／学習利用と送信項目を確認してから実プロフィールを送る |
+| D-05 | 現段階は参照がなくなった素材・結果を回収する。アカウント削除を採用する場合は対象データと端末保存物の扱いを定義 | 追加目標の設計時 |
+| D-06 | Android Chrome・iPhone Safariで、同じ許諾済み素材と素材サイズ違いを測る。変換失敗は再選択か対応PCへ。PNGの実保存を機種ごとに確認 | #3、実機、開発用Storage。サイズ上限と対応機種は測定後 |
+| D-07 | 30・50・100人の模擬計測を先行。キャッシュの有無、初回登録から閲覧までの区間を記録 | #7、会場回線、端末と予算。99%・p95 15秒を正式要件として扱わない |
+| D-08 | Calendarは追加同意を要する別機能。通常生成への接続点は任意入力 | #10で認可、継続・解除、API使用条件と情報保存を確認 |
+| D-09 | 通常分も初期設計はスマホ描画。PCワーカーは画像供給だけを追加できる | #11でWindowsの実GPUと30回連続を測定し、公開の30〜60分前に確保できる処理時間と運用負担で採否判断 |
+| D-10 | 初回結合は許諾済みポーズ1組で成立。平常時の有効な本文と、タイムアウト・外部障害などの失敗を分ける。形式不備を障害とする条件・回数は比較で決める | #4と#6。障害として扱う場合だけ原案を無加工で使用。権限不備や同意不足では原案も表示しない |
+
+### 派生検証
+
+- **Cron遅延のMVP案**。公開予定が08:00なら07:15に生成可能となり、07:30ちょうどまで開始できる。07:31に初めて処理できた場合は生成を開始しない。08:00に本文が準備中なら、次の周期で同じ枠の `ready` を確認する。公開時刻を引き直す処理や、取りこぼした前日分の再生成は設けない。初回はこの通常分の締切ルールと独立し、配信可能日と登録条件で実行する。
+- GLBは仮素材で2〜3人時を目安に、写真差し替え、演出同期、再閲覧、動き軽減、静止画への切り替えをスマホで測る。受け渡しは[描画契約](contracts/client-render.md)を使う。
+- PWAとWeb Pushは必須導線の後。通知は公開の確定後に送り、本人情報を通知ペイロードへ載せない。iPhoneの要件は #9 で実機確認する。[WebKitのWeb Push案内](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
