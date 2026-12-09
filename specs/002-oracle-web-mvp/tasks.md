@@ -6,13 +6,13 @@
 
 ## Phase 1 — セットアップ
 
-- [ ] T001 [P] `frontend/package.json`（npm・`package-lock.json`）、`frontend/vite.config.ts`、`frontend/wrangler.jsonc`、`frontend/.env.example`、`frontend/src/App.tsx` にReact SPA、主要画面の最小ルーティング骨格（`/`・`/login`・`/signup`・`/setup`・`/fortune`・`/settings`）、検査コマンド、架空データの起動とCloudflare配信の土台を用意する。
+- [x] T001 [P] `frontend/package.json`（npm・`package-lock.json`）、`frontend/vite.config.ts`、`frontend/wrangler.jsonc`、`frontend/.env.example`、`frontend/src/App.tsx` にReact SPA、主要画面の最小ルーティング骨格（`/`・`/login`・`/signup`・`/setup`・`/fortune`・`/settings`）、検査コマンド、架空データの起動とCloudflare配信の土台を用意する。
 - [ ] T002 [P] `supabase/config.toml` と `supabase/functions/_shared/config.ts` にローカルSupabaseを用意し、作成済みプロジェクトでGoogle認証コールバック、DB、非公開Storageへの接続を確認する。実接続の条件は plan.md の着手条件を使う。
 - [ ] T003 [P] `.github/workflows/frontend-ci.yml` にLint・型・テスト・ビルドを組み込む。プレビューは架空データを既定とし、mainへのマージでフロントを配信する設定を用意する。
 
 ## Phase 2 — 並行開発の土台
 
-- [ ] T004 [P] `frontend/src/api/types.ts` と `frontend/src/api/fixtures.ts` で公開契約を型とfixtureにし、待機・保留・失敗・公開済み・認証切れを切り替えられるようにする。依存 T001（FE初期構築とあわせてFE側で整備し、`contracts/api.md` と型を一致させる）。
+- [x] T004 [P] `frontend/src/api/types.ts` と `frontend/src/api/fixtures.ts` で公開契約を型とfixtureにし、待機・保留・失敗・公開済み・認証切れを切り替えられるようにする。依存 T001（FE初期構築とあわせてFE側で整備し、`contracts/api.md` と型を一致させる）。
 - [ ] T005 [P] `supabase/migrations/0001_otuge_core.sql` でモデル、所有権、状態と一意制約、非公開の内部データ、Storageポリシーを作る。data-model.md の `認証利用者.ユーザーID`、`プロフィール.user_id`、`プロフィール.職業`、`プロフィール.あなたについて`、`プロフィール.性別`、`プロフィール.生年月日`、`プロフィール.有効な分身の版`、`LLM同意.user_id`、`LLM同意.通知文の版`、`LLM同意.許可された送信項目の版`、`分身の版.id`、`分身の版.private object key`、`分身の版.状態`、`分身の版.登録日時`、`ポーズの版.pose_id`、`ポーズの版.revision`、`ポーズの版.約50文字の完成原案`、`利用者の配信状態.user_id`、`利用者の配信状態.初回成功日`、`利用者の配信状態.最新結果ID`、`利用者の配信状態.通常枠の最終確保日`、`オツゲ枠.id`、`オツゲ枠.user_id`、`オツゲ枠.種別`、`オツゲ枠.公開日・対象日`、`オツゲ枠.状態`、`オツゲ枠.分身版`、`オツゲ枠.ポーズ版`、`オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.本文と出典（llm / fallback_draft・内部失敗分類）`、`オツゲ枠.任意の事前描画PNGキー`、`生成入力.許可済みプロフィールのスナップショット` を適用する。依存 T002。
 - [ ] T006 [P] `supabase/functions/otuge-api/index.ts` にJWTの検証、認証主体による所有者決定、安定したエラー形式、キャッシュ禁止、ルーティングを設ける。依存 T002。
 
