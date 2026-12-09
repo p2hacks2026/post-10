@@ -33,11 +33,12 @@ function gradientTexture() {
  * カメラからチェキが出てくる .glb を真上から描く。
  * idle: チェキはカメラの中 / play: 排出→現像 / done: 完成した静止状態
  */
-export function FortuneScene({ mode, photo, failed, onDevelop, onError }: {
+export function FortuneScene({ mode, photo, failed, onDevelop, onDeveloped, onError }: {
   mode: SceneMode
   photo: string | null
   failed: boolean
   onDevelop: () => void
+  onDeveloped: () => void
   onError: () => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -45,8 +46,8 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onError }: {
   // 写真面に貼る画像（仮のグラデーションか静止画）。描画失敗中は外して灰色にするので別に持つ
   const photoMap = useRef<THREE.Texture>(null)
   const redraw = useRef<() => void>(() => {})
-  const callbacks = useRef({ onDevelop, onError })
-  callbacks.current = { onDevelop, onError }
+  const callbacks = useRef({ onDevelop, onDeveloped, onError })
+  callbacks.current = { onDevelop, onDeveloped, onError }
 
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -134,6 +135,7 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onError }: {
         }
         draw()
         if (material.opacity < 1) frame = requestAnimationFrame(tick)
+        else callbacks.current.onDeveloped()
       }
       resize()
       frame = requestAnimationFrame(tick)

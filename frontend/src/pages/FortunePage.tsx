@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useRuntime } from '../api/runtime'
 import type { LatestFortune, Me } from '../api/types'
+import { SaveCardButton } from '../components/SaveCardButton'
+import { DeliveryControls } from '../delivery/DeliveryControls'
 import './FortunePage.css'
 
 // Three.js はオツゲ画面でだけ読み込む
@@ -20,17 +22,30 @@ function formatDate(date: string) {
   return `${Number(month)}月${Number(day)}日`
 }
 
-export function FortunePage({ me, latest, onRefresh, still: stillProp = { state: 'rendering' } }: {
+// 開発用モックの「保存失敗」で写真面に貼る仮画像
+const MOCK_PHOTO = 'data:image/svg+xml,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="164" height="225"><linearGradient id="g" x2="0" y2="1">'
+  + '<stop stop-color="#ffe99e"/><stop offset=".5" stop-color="#8178ff"/><stop offset="1" stop-color="#ff009b"/>'
+  + '</linearGradient><rect width="164" height="225" fill="url(#g)"/></svg>')
+
+export function FortunePage({ me, latest, onRefresh, still: stillProp = { state: 'rendering' }, saveCard: saveCardProp }: {
   me: Me
   latest: LatestFortune
   onRefresh: () => void
   still?: Still
+  // #29 の保存処理（表示中のチェキと本文を1枚のPNGにする）。未接続のあいだ保存ボタンは無効
+  saveCard?: () => Promise<void>
 }) {
   const { api } = useRuntime()
-  // shortcut: 描画処理とつなぐまで、開発用モックの「描画失敗」シナリオでだけ失敗表示を再現する。接続後は削除する
-  const [mockRenderFailed, setMockRenderFailed] = useState(() =>
-    __ALLOW_MOCK__ && new URLSearchParams(location.search).get('scenario') === 'renderFailed')
-  const still: Still = mockRenderFailed ? { state: 'failed', retry: () => setMockRenderFailed(false) } : stillProp
+  // shortcut: 描画処理・保存処理とつなぐまで、開発用モックの「描画失敗」「保存失敗」シナリオでだけ再現する。接続後は削除する
+  // __ALLOW_MOCK__ を条件ごとに書き、本番ビルドからモックの分岐を除く
+  const mockScenario = __ALLOW_MOCK__ ? new URLSearchParams(location.search).get('scenario') : null
+  const [mockRenderFailed, setMockRenderFailed] = useState(__ALLOW_MOCK__ && mockScenario === 'renderFailed')
+  const still: Still = mockRenderFailed ? { state: 'failed', retry: () => setMockRenderFailed(false) }
+    : __ALLOW_MOCK__ && mockScenario === 'saveFailed' ? { state: 'ready', url: MOCK_PHOTO } : stillProp
+  const saveCard = __ALLOW_MOCK__ && mockScenario === 'saveFailed'
+    ? () => new Promise<void>((_, reject) => setTimeout(() => reject(new Error('mock save failed')), 800))
+    : saveCardProp
   const [pending, setPending] = useState(false)
   const [actionError, setActionError] = useState(false)
   const stopped = latest.status === 'stopped' || !me.delivery.enabled || me.initialStatus === 'paused'
@@ -39,6 +54,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   const [firstView] = useState(() => fortune !== null && localStorage.getItem(SEEN_KEY) !== fortune.id
     && !matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [revealed, setRevealed] = useState(!firstView)
+  const [developed, setDeveloped] = useState(!firstView)
   const [sceneFailed, setSceneFailed] = useState(false)
 
   useEffect(() => {
@@ -88,18 +104,23 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
             photo={still.state === 'ready' ? still.url : null}
             failed={still.state === 'failed'}
             onDevelop={() => setRevealed(true)}
-            onError={() => { setSceneFailed(true); setRevealed(true) }}
+            onDeveloped={() => setDeveloped(true)}
+            onError={() => { setSceneFailed(true); setRevealed(true); setDeveloped(true) }}
           /></Suspense>
           <div className="fortune-stage" data-short={!fortune || undefined}>{photoRetry}</div>
         </>
       )}
       {stopped ? (
+        // Figma 89:649 main_stop_draft。再開を押したあと（配信は有効で再開日待ち）も同じ形で日付を示す
         <div className="fortune-message">
-          <p>{me.delivery.resumeOn ? `${me.delivery.resumeOn} から配信再開` : '配信停止中'}</p>
-          {!me.delivery.enabled && api && (
-            <button disabled={pending} onClick={() => void run(() => api.setDelivery({ enabled: true }))}>
-              翌日から再開する
-            </button>
+          <p className="fortune-status fortune-status-stopped">{me.delivery.enabled ? '配信再開待ち' : '配信停止中'}</p>
+          <p className="fortune-note">
+            {me.delivery.enabled
+              ? `${me.delivery.resumeOn ? formatDate(me.delivery.resumeOn) : '翌日'}からお告げの配信が再開されます`
+              : '「配信を再開」を押すと、翌日から配信が再開されます'}
+          </p>
+          {!me.delivery.enabled && (
+            <DeliveryControls delivery={me.delivery} onChanged={onRefresh} className="fortune-button fortune-retry" />
           )}
         </div>
       ) : fortune ? (
@@ -119,8 +140,9 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
               <time dateTime={fortune.targetDate}>{formatDate(fortune.targetDate)}</time> {fortune.body}
             </p>
           </div>
-          {/* T024 の SaveCardButton に置き換える。画像の準備ができるまで無効 */}
-          <button className="fortune-button" disabled>画像を保存</button>
+          {/* 画像が用意できて現像し終わるまで無効 */}
+          <SaveCardButton className="fortune-button"
+            onSave={still.state === 'ready' && developed ? saveCard : undefined} />
         </article>
       ) : me.initialStatus === 'failed' ? (
         <div className="fortune-message">
