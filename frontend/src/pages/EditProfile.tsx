@@ -11,7 +11,7 @@ export function EditProfile({ me }: { me: Me }) {
         <dt>性別</dt><dd>{me.profile.gender ?? '未入力'}</dd>
         <dt>生年月日</dt><dd>{me.profile.birthDate ?? '未入力'}</dd>
       </dl>
-      <AppLink to="/setup/avatar">分身の登録情報へ</AppLink>
+      <AppLink to="/setup/avatar" state={{ fromSettings: true }}>分身の登録情報へ</AppLink>
     </>
   )
 }
