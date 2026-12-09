@@ -8,8 +8,8 @@
 | プロダクト方針 | [docs/product.md](docs/product.md) |
 | 機能仕様の正本 | [specs/002-oracle-web-mvp/spec.md](specs/002-oracle-web-mvp/spec.md) |
 | 共同開発方針 | [docs/team.md](docs/team.md) |
-| 技術設計 | 今後作成する `specs/002-oracle-web-mvp/plan.md` |
-| 実装タスクと依存関係 | 今後作成する `specs/002-oracle-web-mvp/tasks.md` |
+| 技術設計 | [specs/002-oracle-web-mvp/plan.md](specs/002-oracle-web-mvp/plan.md) |
+| 実装タスクと依存関係 | [specs/002-oracle-web-mvp/tasks.md](specs/002-oracle-web-mvp/tasks.md) |
 | 担当と進捗 | GitHub Issues |
 | ビジュアルデザイン | [Figmaと受け渡し](docs/design.md) |
 
