@@ -1,0 +1,154 @@
+.app-shell {
+  --fg: var(--color-ink);
+  --bg: var(--color-paper);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--fg);
+}
+.app-shell[data-theme='dark'] {
+  --fg: var(--color-paper);
+  --bg: var(--color-ink);
+}
+
+/* Header (Figma: Header_light, 402 x 60). Light content opens the dark panel and vice versa. */
+.app-header {
+  --menu-fg: var(--color-ink);
+  --menu-bg: var(--color-paper);
+  position: relative;
+  z-index: 10;
+}
+.app-header--light {
+  --menu-fg: var(--color-paper);
+  --menu-bg: var(--color-ink);
+}
+.app-header--overlay {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.app-header__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  height: 60px;
+  padding: 18px var(--gutter);
+}
+.app-header.is-open .app-header__bar { background: var(--menu-bg); }
+.app-header__logo { display: block; }
+
+/* Two-line menu button. Open state matches the Figma X (lines at about +/-13deg). */
+.menu-button {
+  position: relative;
+  width: 57px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.menu-button__line {
+  position: absolute;
+  left: 1px;
+  width: 55px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--menu-fg);
+  transition: transform 0.35s cubic-bezier(0.65, 0, 0.35, 1);
+}
+.menu-button__line:first-child { top: 4.5px; }
+.menu-button__line:last-child { top: 17.5px; }
+.app-header.is-open .menu-button__line:first-child { transform: translateY(6.5px) rotate(13deg) scaleX(1.047); }
+.app-header.is-open .menu-button__line:last-child { transform: translateY(-6.5px) rotate(-13deg) scaleX(1.047); }
+.menu-button:focus-visible {
+  outline: 2px solid var(--color-link);
+  outline-offset: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-button__line { transition: none; }
+}
+
+/* Menu panel (Figma: rows of 66px, rule on top of each row, right-aligned labels). */
+.app-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: var(--menu-bg);
+  color: var(--menu-fg);
+}
+.app-menu[hidden] { display: none; }
+.app-menu__item {
+  position: relative;
+  box-sizing: border-box;
+  height: 66px;
+  padding: 24px var(--gutter);
+  text-align: right;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  letter-spacing: var(--tracking-heading);
+}
+.app-menu__rule {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0.5px;
+}
+.app-menu__item a { color: inherit; text-decoration: none; }
+.app-menu__item a:focus-visible {
+  outline: 2px solid var(--color-link);
+  outline-offset: 3px;
+}
+
+/* Main. Screens other than the entry pages keep the scaffold spacing. */
+.app-main { flex: 1; }
+.app-main:not(.app-main--bleed) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+/* Footer (Figma: Footer, 402 x 184) */
+.app-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+  padding: 32px var(--gutter);
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font-size: 8px;
+}
+.app-footer--light {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+.app-footer__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.app-footer nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 76px;
+  line-height: 12px;
+}
+.app-footer nav a { color: inherit; text-decoration: none; }
+.app-footer__bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.app-footer__rule { width: 100%; height: 0.5px; }
+.app-footer small {
+  font-size: 8px;
+  line-height: 10px;
+  letter-spacing: var(--tracking-body);
+}
