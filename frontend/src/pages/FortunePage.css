@@ -123,8 +123,9 @@
 /* Figma 141:205「再試行」 */
 .fortune-retry {
   min-width: 113px;
-  min-height: 34px;
-  padding: 8px 24px;
+  min-height: 0;
+  height: 34px;
+  padding: 0 24px;
   font-size: 13px;
 }
 .fortune-status-failed + .fortune-retry { margin-top: 68px; }

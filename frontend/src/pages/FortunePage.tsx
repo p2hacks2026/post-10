@@ -20,13 +20,17 @@ function formatDate(date: string) {
   return `${Number(month)}月${Number(day)}日`
 }
 
-export function FortunePage({ me, latest, onRefresh, still = { state: 'rendering' } }: {
+export function FortunePage({ me, latest, onRefresh, still: stillProp = { state: 'rendering' } }: {
   me: Me
   latest: LatestFortune
   onRefresh: () => void
   still?: Still
 }) {
   const { api } = useRuntime()
+  // shortcut: 描画処理とつなぐまで、開発用モックの「描画失敗」シナリオでだけ失敗表示を再現する。接続後は削除する
+  const [mockRenderFailed, setMockRenderFailed] = useState(() =>
+    __ALLOW_MOCK__ && new URLSearchParams(location.search).get('scenario') === 'renderFailed')
+  const still: Still = mockRenderFailed ? { state: 'failed', retry: () => setMockRenderFailed(false) } : stillProp
   const [pending, setPending] = useState(false)
   const [actionError, setActionError] = useState(false)
   const stopped = latest.status === 'stopped' || !me.delivery.enabled || me.initialStatus === 'paused'

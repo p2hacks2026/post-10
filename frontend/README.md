@@ -21,6 +21,8 @@ npm run dev
 | オツゲ表示 | `/fortune?scenario=published` | `src/pages/FortunePage.tsx` |
 | 配信停止中・再開待ち | `/fortune?scenario=stopped`、`/fortune?scenario=resuming` | `src/pages/FortunePage.tsx` |
 | 生成エラー・認証切れ | `/fortune?scenario=failed`、`/fortune?scenario=expired` | `src/pages/FortunePage.tsx`、`src/auth/AccountRoute.tsx` |
+| 公開待ち（初回済み・次の公開前） | `/fortune?scenario=nextWaiting` | `src/pages/FortunePage.tsx` |
+| 画像の描画失敗 | `/fortune?scenario=renderFailed` | `src/pages/FortunePage.tsx`（描画処理の接続までは開発用モックでだけ再現） |
 | 登録情報編集 | `/settings?scenario=settings` | `src/pages/EditProfile.tsx` |
 
 シナリオはURLで共有できる。架空のデータに対する変更はメモリ内に保存し、再読み込みで初期状態に戻る。生成エラーでは再試行から生成中へ、配信停止中では再開操作から再開待ちへ遷移する。オツゲのチェキは仮の表示領域。画面は骨格なので、フォームと変換、描画・PNG保存は以下の担当タスクで実装する。
@@ -36,6 +38,12 @@ npm run dev
 ## オツゲ画面のカメラ・チェキ素材
 
 カメラ・チェキ・床は `public/models/polaroidAnimation.glb`（`/models/polaroidAnimation.glb` で配信）を `src/pages/FortuneScene.tsx` で真上から描く。チェキ `Plane.001` の写真面に分身の静止画を重ね、新着の初回だけ「排出 → 現像と本文フェードイン」を再生する。再閲覧と「視差効果を減らす」設定では完成した状態から表示し、3D表示に失敗した端末では `FortunePage.css` の静止チェキに切り替える。`.glb` を差し替えるときは、ノード名 `Plane.001`・アニメーション1本・焼き込み済みテクスチャの構成を保つ。`public/` の中身は誰でも取得できるため本人データは置かず、素材の出典・利用条件・クレジットを担当Issueに記録する。Figmaに仮で入っているカメラ写真・テクスチャ・キャラクター画像はリポジトリに入れない。
+
+### 素材のクレジット
+
+| 素材 | 出典・ライセンス | OTUGEでの扱い |
+| --- | --- | --- |
+| `public/models/polaroidAnimation.glb` のカメラ | "[vintage polaroid camera](https://skfb.ly/oWZ7J)" by emenzies is licensed under [Creative Commons Attribution 4.0](http://creativecommons.org/licenses/by/4.0/) | OTUGE用に改変（床・チェキ・排出アニメーションを追加）。ライセンス上、作者名・出典・ライセンス・改変の有無の表記が必要 |
 
 ## コマンド
 
