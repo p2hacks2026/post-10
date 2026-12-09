@@ -41,8 +41,8 @@ contracts/api.md、tasks.md（T002・T005・T006）、quickstart.md を読んで
 
 【作業起点・ブランチ】
 - リポジトリ: /home/issy/appB3/p2hack2027/post-10-team
-- git fetch origin 後、origin/integration/mvp を起点に別worktreeでブランチ feat/mvp-be-foundation を作成してください。
-  例: git worktree add -b feat/mvp-be-foundation ../post-10-be origin/integration/mvp
+- 作業場所: /home/issy/appB3/p2hack2027/worktrees/backend（ブランチ feat/15-be-foundation、Issue #15）
+  ※ 未作成の場合のみ git worktree add -b feat/15-be-foundation ../worktrees/backend origin/integration/mvp で作成してください。
 - Supabase CLIはグローバル未導入のため npx supabase を使用してください（Docker 29.3.1利用可能）。
 
 【変更範囲（supabase/ のみに限定）】
@@ -59,7 +59,7 @@ contracts/api.md、tasks.md（T002・T005・T006）、quickstart.md を読んで
 
 【対象外（絶対に触らないこと）】
 - frontend/ 全体（FE統括の担当範囲）
-- spikes/fortune-quality/、post-10-team-feat-4/
+- spikes/fortune-quality/、worktrees/fortune-quality/
 - 本番Supabaseへのデプロイ、実APIキーのコミット
 
 【完了条件・提出】
