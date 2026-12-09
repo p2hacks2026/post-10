@@ -16,6 +16,10 @@ import {
   readCorsOriginsForError,
 } from "./http.ts";
 import {
+  handlePostAvatarUpload,
+  handlePostAvatarUploadFinish,
+} from "./avatar.ts";
+import {
   handleGetLlmConsent,
   handlePutLlmConsent,
   handlePutProfile,
@@ -270,6 +274,29 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse(200, consent, corsHeaders);
       }
       throw new ApiError(405, "method_not_allowed");
+    }
+
+    if (routePath === "/avatars/uploads") {
+      if (req.method !== "POST") {
+        throw new ApiError(405, "method_not_allowed");
+      }
+      const upload = await handlePostAvatarUpload(req, ownerUserId, config);
+      return jsonResponse(200, upload, corsHeaders);
+    }
+
+    const avatarFinishMatch = routePath.match(
+      /^\/avatars\/uploads\/([^/]+)\/finish$/,
+    );
+    if (avatarFinishMatch) {
+      if (req.method !== "POST") {
+        throw new ApiError(405, "method_not_allowed");
+      }
+      const finished = await handlePostAvatarUploadFinish(
+        avatarFinishMatch[1],
+        ownerUserId,
+        config,
+      );
+      return jsonResponse(200, finished, corsHeaders);
     }
 
     throw new ApiError(404, "not_found");
