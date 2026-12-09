@@ -71,7 +71,7 @@ function AccountScreen({ screen }: { screen: Screen }) {
   }
 
   if (screen === 'setup' && consent) return <ProfileSetup me={me} consent={consent} />
-  if (screen === 'avatar') return <AvatarRegistration avatar={me.avatar} />
+  if (screen === 'avatar') return <AvatarRegistration avatar={me.avatar} api={api} />
   if (screen === 'settings') return <EditProfile me={me} />
   if (latest) return <FortunePage me={me} latest={latest} onRefresh={reload} />
   return null

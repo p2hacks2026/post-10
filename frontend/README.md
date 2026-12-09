@@ -65,3 +65,21 @@ npm run dev
 | FE統括＋BE担当・T016、T027 | 開発用Supabaseへの接続と結合確認 | 初回登録から本人画像・本文の表示までスマホで通す。続いて配信停止・翌日再開、編集、PNG保存、ログアウトを確認。API契約の要調整事項はBE担当へ共有 |
 
 Three.jsは既存の[静止画検証](../spikes/gaussian-vrm-spike.html)と同じ0.170系を使用し、Gaussian-VRMは公開npmパッケージを依存に入れている。T010では既存の変換実装を連携し、T014の画面は仮画像で先行する。[画面差分 #5](https://github.com/p2hacks2026/post-10/issues/5) · [初回素材 #6](https://github.com/p2hacks2026/post-10/issues/6) · [分身変換 #3](https://github.com/p2hacks2026/post-10/issues/3)
+
+## 分身登録
+
+`/setup/avatar?scenario=avatar` は、アカウントへのログインなしで分身登録の流れを確認できる開発用モックです。Scaniverseで書き出したスプラットのPLYを選び、変換後にドラッグやピンチで全身を確認します。腕の補正を切り替えた場合は、変換し直した結果を登録します。
+
+変換とプレビューは同一オリジンの専用フレームで実行します。選択したPLYと変換結果はブラウザ内のメモリで受け渡します。実接続では、登録ボタンを押した後に、最大50 MiBのGVRMを予約し、認証済みのSupabase Storageへ送信してから確定します。実接続の確認には [#15の予約・確定API](https://github.com/p2hacks2026/post-10/issues/15) が必要です。
+
+変換はGaussian-VRMの [pops-7フォークの固定リビジョン](https://github.com/pops-7/gaussian-vrm/tree/88cbf2a2a4ea992820958030898b67b1290560ea) を使い、点を骨と頂点に割り当てる処理はGPU（WebGL 2）が既定です。変換に失敗した場合は、同じPLYをCPUに切り替えて再試行できます。姿勢推定は両方式ともTensorFlow.jsのWebGLバックエンドで行い、iPhone・iPadではLiteモデルと小さい推定画像を選びます。
+
+変換中はキャンセルできます。進捗通知が5分間途絶えた場合は自動で中止します。どちらの場合も、同じPLYを選択したまま再試行できます。ログアウトやアカウント切り替え時には、選択中のPLYと変換結果を画面のメモリから破棄します。
+
+| 使用技術・素材 | 出典と利用条件 |
+| --- | --- |
+| Scaniverse | 撮影・PLY書き出し用の外部アプリ。[公式の書き出し案内](https://www.nianticspatial.com/capture/scaniverse-release-notes) |
+| Gaussian-VRM | naruyaのMITライセンス実装とpops-7のモバイル向け改修。[MITライセンス](public/avatar-engine/licenses/gaussian-vrm.txt) |
+| GaussianSplats3D | フォークに含まれる `@mkkellogg/gaussian-splats-3d@0.4.7` ベースの改変版。MITライセンス表記は[同梱ソース](src/avatar/vendor/gaussian-vrm/gaussian-splats-3d.module.js)内 |
+| TensorFlow.js / BlazePose | Googleの端末内姿勢推定ライブラリとモデル。[モデルの出典](https://www.kaggle.com/models/mediapipe/blazepose-3d) · [Apache License 2.0](public/avatar-engine/licenses/apache-2.0.txt) |
+| 桜田 史利矢 | 姿勢を割り当てる素体として同梱。pixivのCC0モデルをpops-7が腕の比率を調整。[出典・改変内容](public/avatar-engine/licenses/sakurada-fumiriya.md) |

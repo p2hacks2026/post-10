@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import { App } from './App'
 import { RuntimeContext } from './api/runtime'
+import type { Runtime } from './api/runtime'
 import './styles/base.css'
 
 async function start() {
@@ -17,18 +18,25 @@ async function start() {
   }
 
   try {
-    const runtime = url && key
-      ? (await import('./api/live')).createLiveClient(url, key, base)
-      : { api: null, signIn: null }
-    root.render(
-      <StrictMode>
-        <BrowserRouter>
-          <RuntimeContext.Provider value={runtime}>
-            <App />
-          </RuntimeContext.Provider>
-        </BrowserRouter>
-      </StrictMode>
-    )
+    let accountRevision = 0
+    function renderApp(runtime: Runtime) {
+      root.render(
+        <StrictMode>
+          <BrowserRouter>
+            <RuntimeContext.Provider key={++accountRevision} value={runtime}>
+              <App />
+            </RuntimeContext.Provider>
+          </BrowserRouter>
+        </StrictMode>
+      )
+    }
+    if (url && key) {
+      const { createLiveClient } = await import('./api/live')
+      root.render(<main><p role="status">ログイン状態を確認しています…</p></main>)
+      createLiveClient(url, key, base).observeRuntime(renderApp)
+    } else {
+      renderApp({ api: null, signIn: null })
+    }
   } catch {
     root.render(<main><p role="alert">接続設定を確認してください。</p></main>)
   }

@@ -1,4 +1,5 @@
 import type { ConsentNotice, Me } from '../api/types'
+import { AvatarCredits } from '../avatar/AvatarCredits'
 
 export function ProfileSetup({ me, consent }: { me: Me; consent: ConsentNotice }) {
   return (
@@ -13,6 +14,7 @@ export function ProfileSetup({ me, consent }: { me: Me; consent: ConsentNotice }
       <h2>外部LLMへの情報送信</h2>
       <p>{consent.provider} · {consent.purpose}</p>
       <p>{consent.fields.join('、')}（{consent.accepted ? '同意済み' : '未同意'}）</p>
+      <AvatarCredits />
     </>
   )
 }
