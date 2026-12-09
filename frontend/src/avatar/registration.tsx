@@ -16,7 +16,8 @@ export function AvatarRegistration({ avatar, isMock }: { avatar: Me['avatar']; i
   const navigate = useNavigate()
   const { search, state } = useLocation()
   const fromSettings = state?.fromSettings === true
-  const backTo = fromSettings ? '/settings' : '/setup'
+  // After signup the account already exists, so "back" leads to the fortune screen, not the signup form.
+  const backTo = fromSettings ? '/settings' : '/fortune'
 
   return (
     <div className="avatar-setup">
