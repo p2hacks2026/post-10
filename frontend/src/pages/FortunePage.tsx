@@ -65,6 +65,7 @@ export function FortunePage({ me, latest, onRefresh, still = { state: 'rendering
           <Suspense fallback={null}><FortuneScene
             mode={fortune ? (firstView ? 'play' : 'done') : 'idle'}
             photo={still.state === 'ready' ? still.url : null}
+            failed={still.state === 'failed'}
             onDevelop={() => setRevealed(true)}
             onError={() => { setSceneFailed(true); setRevealed(true) }}
           /></Suspense>
@@ -84,7 +85,7 @@ export function FortunePage({ me, latest, onRefresh, still = { state: 'rendering
         <article className="fortune-result">
           {sceneFailed && (
             <figure className="fortune-cheki">
-              <div className="fortune-photo">
+              <div className="fortune-photo" data-failed={still.state === 'failed' || undefined}>
                 {still.state === 'ready' && <img src={still.url} alt="オツゲの分身" />}
               </div>
             </figure>

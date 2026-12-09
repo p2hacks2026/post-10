@@ -69,6 +69,7 @@
   background: linear-gradient(160deg, #ffe99e, #8178ff 50%, #ff009b);
   box-shadow: inset 0 1px 1.5px rgb(0 0 0 / 0.2);
 }
+.fortune-photo[data-failed] { background: #000; }
 .fortune-photo img {
   width: 100%;
   height: 100%;
@@ -111,5 +112,6 @@
 }
 .fortune-button:disabled { opacity: 0.5; }
 .fortune-text + .fortune-button { margin-top: 0; }
+.fortune-alert + .fortune-button { margin: 8px 0 24px; }
 
 .fortune-message { margin: 56px 24px 0; }

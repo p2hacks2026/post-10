@@ -33,9 +33,10 @@ function gradientTexture() {
  * カメラからチェキが出てくる .glb を真上から描く。
  * idle: チェキはカメラの中 / play: 排出→現像 / done: 完成した静止状態
  */
-export function FortuneScene({ mode, photo, onDevelop, onError }: {
+export function FortuneScene({ mode, photo, failed, onDevelop, onError }: {
   mode: SceneMode
   photo: string | null
+  failed: boolean
   onDevelop: () => void
   onError: () => void
 }) {
@@ -171,6 +172,12 @@ export function FortuneScene({ mode, photo, onDevelop, onError }: {
     })
     return () => { cancelled = true }
   }, [photo])
+
+  // 描画失敗時は写真面を真っ黒にする（色を掛け合わせるので画像は残したまま黒くなる）
+  useEffect(() => {
+    photoMaterial.current?.color.set(failed ? '#000' : '#fff')
+    redraw.current()
+  }, [failed, mode])
 
   return <canvas ref={canvasRef} className="fortune-scene" aria-hidden="true" />
 }
