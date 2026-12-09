@@ -18,7 +18,8 @@ export function MockApp() {
   const api = useMemo(() => createMockApi(scenario), [scenario])
   const runtime = {
     api,
-    async signIn() { await navigate('/auth/callback?scenario=setup') }
+    async signIn() { await navigate('/auth/callback?scenario=setup') },
+    async signOut() { await navigate('/?scenario=guest') }
   }
 
   return (

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
+import { useRuntime } from '../api/runtime'
 import footerRuleOnDark from '../assets/figma/footer-rule-on-dark.svg'
 import footerRuleOnLight from '../assets/figma/footer-rule-on-light.svg'
 import logoDark from '../assets/figma/logo-dark.svg'
@@ -16,11 +17,11 @@ const guestLinks = [
   { to: '/signup', label: '新規登録' },
   { to: '/login', label: 'ログイン' }
 ]
-// Account menu items are not in Figma yet (FR-007: edit, stop/resume, logout).
+// Figma humberger_main (76:310) / humberger_2_main (82:378). Stop/resume lives on the edit screen (FR-007).
 const accountLinks = [
-  { to: '/fortune', label: 'オツゲ' },
-  { to: '/settings', label: '登録情報編集' }
+  { to: '/settings', label: '登録情報変更' }
 ]
+const accountPages = ['/fortune', '/settings']
 
 function themeFor(pathname: string): PageTheme {
   if (pathname === '/') return 'hero'
@@ -37,12 +38,14 @@ export function AppLayout() {
   const lightHeader = theme !== 'light'
   // The footer inverts the page: dark footer on light pages, light footer on dark pages.
   const lightFooter = theme === 'dark'
-  const menuLinks = ['/fortune', '/settings'].includes(pathname) ? accountLinks : guestLinks
+  const signedIn = accountPages.includes(pathname)
+  const menuLinks = signedIn ? accountLinks : guestLinks
 
   return (
     <PageThemeContext.Provider value={theme}>
       <div className="app-shell" data-theme={theme}>
-        <SiteHeader key={pathname} overlay={theme === 'hero'} light={lightHeader} links={menuLinks} pathname={pathname} />
+        <SiteHeader key={pathname} overlay={theme === 'hero'} light={lightHeader} links={menuLinks} pathname={pathname}
+          showSignOut={signedIn} />
         <main className={entryPage ? 'app-main app-main--bleed' : 'app-main'}><Outlet /></main>
         {showFooter && (
           <footer className={`app-footer${lightFooter ? ' app-footer--light' : ''}`}>
@@ -71,10 +74,20 @@ export function AppLayout() {
  * The open panel continues the header color, so light header content gets the dark panel.
  * Remounted per route (key) so the menu closes after navigation.
  */
-function SiteHeader({ overlay, light, links, pathname }: {
-  overlay: boolean; light: boolean; links: typeof guestLinks; pathname: string
+function SiteHeader({ overlay, light, links, pathname, showSignOut }: {
+  overlay: boolean; light: boolean; links: typeof guestLinks; pathname: string; showSignOut: boolean
 }) {
+  const { signOut } = useRuntime()
   const [open, setOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+  const rule = light ? ruleOnDark : ruleOnLight
+
+  async function handleSignOut() {
+    if (!signOut) return
+    setSigningOut(true)
+    try { await signOut() } finally { setSigningOut(false) }
+  }
+
   const headerRef = useRef<HTMLElement>(null)
   const panelId = useId()
 
@@ -110,12 +123,21 @@ function SiteHeader({ overlay, light, links, pathname }: {
       <nav id={panelId} className="app-menu" aria-label="メインメニュー" hidden={!open}>
         {links.map(({ to, label }) => (
           <div key={to} className="app-menu__item">
-            <img className="app-menu__rule" src={light ? ruleOnDark : ruleOnLight} width={402} height={0.5} alt="" />
+            <img className="app-menu__rule" src={rule} width={402} height={0.5} alt="" />
             {to === pathname
               ? <span aria-current="page">{label}</span>
               : <AppLink to={to}>{label}</AppLink>}
           </div>
         ))}
+        {showSignOut && (
+          <div className="app-menu__item">
+            <img className="app-menu__rule" src={rule} width={402} height={0.5} alt="" />
+            {/* Disabled until the live logout is wired (signOut is supplied by the auth issue). */}
+            <button type="button" disabled={!signOut || signingOut} onClick={() => void handleSignOut()}>
+              ログアウト
+            </button>
+          </div>
+        )}
       </nav>
     </header>
   )
