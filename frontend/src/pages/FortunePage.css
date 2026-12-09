@@ -129,25 +129,33 @@
 }
 .fortune-status-failed + .fortune-retry { margin-top: 68px; }
 
-/* Figma 143:283 / 143:284「画像の表示を再試行」: 写真面の中央より19px下、チェキと同じ傾き */
+/* Figma 147:210 RetryBlock（C案）: 文言と「再試行」を10px あけて縦に並べ、写真面の中央に置く */
 .fortune-photo-retry {
-  width: 120px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid #222;
-  border-radius: 8px;
-  background: transparent;
-  color: #000;
-  font-size: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.fortune-photo-retry p {
+  margin: 0;
+  font-size: 12px;
   line-height: 1.5;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
-/* 3D表示: glb のチェキ最終位置（写真面の中心 z≈0.264）に合わせる。ステージ高さに対する割合 */
+.fortune-photo-retry .fortune-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+}
+/* 3D表示: glb の最終ポーズの写真面の中心（z≈0.264、7°傾きで x が約2.2px右）に置く。ステージに対する割合 */
 .fortune-stage > .fortune-photo-retry {
   position: absolute;
-  top: 68.4%;
-  left: 50%;
+  top: 65.5%;
+  left: 50.55%;
   translate: -50% -50%;
   rotate: 7deg;
 }
-.fortune-photo > .fortune-photo-retry { translate: 0 19px; }
+/* CSS のチェキは .fortune-cheki ごと傾くので、写真面の中央に置くだけでよい */

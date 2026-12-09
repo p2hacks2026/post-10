@@ -58,9 +58,21 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
     }
   }
 
-  // Figma 143:283「画像の表示を再試行」。写真面の上に重ねる
+  // Figma 147:210 RetryBlock（C案）。写真面の中央に重ねる
   const photoRetry = fortune && still.state === 'failed' && revealed && (
-    <button className="fortune-photo-retry" onClick={still.retry}>画像の表示を再試行</button>
+    <div className="fortune-photo-retry">
+      {/* 読み上げは alert に任せ、二重に読まれないようにする */}
+      <p aria-hidden="true">画像を表示できません</p>
+      <button className="fortune-button" aria-label="画像の表示を再試行" onClick={still.retry}>
+        {/* Figma 147:213 icon/refresh */}
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.17"
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M11.6667 6.41667C11.524 5.39013 11.0478 4.43897 10.3114 3.70971C9.57495 2.98044 8.61919 2.51354 7.59131 2.38091C6.56342 2.24828 5.52045 2.45728 4.62303 2.97573C3.72562 3.49417 3.02356 4.2933 2.625 5.25M2.33333 2.91667V5.25H4.66667" />
+          <path d="M2.33333 7.58333C2.47599 8.60987 2.95221 9.56103 3.68863 10.2903C4.42504 11.0196 5.38081 11.4865 6.40869 11.6191C7.43657 11.7517 8.47955 11.5427 9.37697 11.0243C10.2744 10.5058 10.9764 9.7067 11.375 8.75M11.6667 11.0833V8.75H9.33333" />
+        </svg>
+        再試行
+      </button>
+    </div>
   )
 
   return (
