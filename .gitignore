@@ -407,3 +407,6 @@ credentials.local.*
 *.local.gvrm
 *.local.vrm
 *:Zone.Identifier
+.wrangler/
+playwright-report/
+test-results/

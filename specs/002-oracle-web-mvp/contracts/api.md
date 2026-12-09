@@ -26,12 +26,12 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 
 | 型／操作 | フィールド |
 | --- | --- |
-| `Profile` | `occupation, about, gender, birthDate`。すべて文字列または `null`。保存時の `occupation` と `about` は空白不可。`birthDate` は日付形式 |
+| `Profile` | `occupation, about, gender, birthDate`。すべて文字列または `null`。保存時の `occupation` と `about` は空白のみ不可（目安上限: `occupation` 100文字、`about` 1,000文字）。任意の `gender`（選択例: `"男性" \| "女性" \| "その他" \| "回答しない"`）と `birthDate`（`YYYY-MM-DD`、`1900-01-01` 以降）は、**未入力時に空文字 `""` ではなく必ず `null` を送る** |
 | `Delivery` | `enabled: boolean`、`resumeOn: YYYY-MM-DD または null`。再開日当日は `enabled: true` でも `resumeOn` までは配信保留 |
 | `GET /me` | `profile: Profile`（未入力時は各項目 `null`）、`consent: { version: string, accepted: boolean }`、`avatar: null` または `{ id: string }`、`delivery: Delivery`、`initialStatus` |
 | `GET /llm-consent` | `version, provider, purpose: string`、`fields: string[]`、`accepted: boolean` |
 | `PUT /profile`、`PUT /llm-consent`、`PUT /delivery` | それぞれ `Profile`、`{ version: string, accepted: true }`、`{ enabled: boolean }`。応答も同形。ただし配信の応答は `Delivery` |
-| アップロード開始、確定 | 開始の入力は `{ byteSize: integer, mediaType: string, requestKey: string }`、応答は `{ uploadId: string, bucket: string, objectKey: string }`。確定は本文なしで `{ avatarId: string }` を返す |
+| アップロード開始、確定 | 開始の入力は `{ byteSize: integer, mediaType: string, requestKey: string }`（`byteSize` は `1〜52,428,800`［50 MiB上限］、`mediaType` 既定 `"application/octet-stream"`、`.ply` 拡張子不可）、応答は `{ uploadId: string, bucket: string, objectKey: string }`。確定は本文なしで `{ avatarId: string }` を返す |
 | `GET /fortunes/latest` | `{ status: "waiting" }`、`{ status: "stopped" }`、公開時だけ下記の `published` 応答 |
 | `POST /initial/retry` | 成功は `202 { initialStatus: "processing" }`。停止中・当日保留・成功済みは `409 { code: "initial_retry_unavailable" }` |
 
