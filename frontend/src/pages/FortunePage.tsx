@@ -58,6 +58,11 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
     }
   }
 
+  // Figma 143:283「画像の表示を再試行」。写真面の上に重ねる
+  const photoRetry = fortune && still.state === 'failed' && revealed && (
+    <button className="fortune-photo-retry" onClick={still.retry}>画像の表示を再試行</button>
+  )
+
   return (
     <div className="fortune">
       <h1 className="visually-hidden">オツゲ</h1>
@@ -73,7 +78,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
             onDevelop={() => setRevealed(true)}
             onError={() => { setSceneFailed(true); setRevealed(true) }}
           /></Suspense>
-          <div className="fortune-stage" data-short={!fortune || undefined} />
+          <div className="fortune-stage" data-short={!fortune || undefined}>{photoRetry}</div>
         </>
       )}
       {stopped ? (
@@ -91,15 +96,11 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
             <figure className="fortune-cheki">
               <div className="fortune-photo" data-failed={still.state === 'failed' || undefined}>
                 {still.state === 'ready' && <img src={still.url} alt="オツゲの分身" />}
+                {photoRetry}
               </div>
             </figure>
           )}
-          {still.state === 'failed' && (
-            <>
-              <p className="fortune-alert" role="alert">画像を表示できませんでした</p>
-              <button className="fortune-button fortune-retry" onClick={still.retry}>画像を再試行</button>
-            </>
-          )}
+          {still.state === 'failed' && <p className="visually-hidden" role="alert">画像を表示できませんでした</p>}
           <div className="fortune-text" data-hidden={!revealed || undefined}>
             {/* Figma 49:146: 日付は本文と同じテキストの先頭に入れる */}
             <p className="fortune-body">

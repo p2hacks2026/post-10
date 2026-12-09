@@ -69,7 +69,8 @@
   background: linear-gradient(160deg, #ffe99e, #8178ff 50%, #ff009b);
   box-shadow: inset 0 1px 1.5px rgb(0 0 0 / 0.2);
 }
-.fortune-photo[data-failed] { background: #000; }
+/* Figma 143:262 main_Re_draft: 描画失敗時の写真面 */
+.fortune-photo[data-failed] { background: #c4c4c4; }
 .fortune-photo img {
   width: 100%;
   height: 100%;
@@ -78,7 +79,6 @@
 
 .fortune-text { transition: opacity 1.5s; }
 .fortune-text[data-hidden] { opacity: 0; }
-.fortune-alert { margin: 0; font-size: 12px; font-weight: 700; }
 
 .fortune-body {
   max-width: 354px;
@@ -107,7 +107,6 @@
 }
 .fortune-button:disabled { opacity: 0.5; }
 .fortune-text + .fortune-button { margin-top: 0; }
-.fortune-alert + .fortune-button { margin: 8px 0 24px; }
 
 .fortune-message { margin: 0 24px; }
 .fortune-camera ~ .fortune-message { margin-top: 56px; }
@@ -129,3 +128,26 @@
   font-size: 13px;
 }
 .fortune-status-failed + .fortune-retry { margin-top: 68px; }
+
+/* Figma 143:283 / 143:284「画像の表示を再試行」: 写真面の中央より19px下、チェキと同じ傾き */
+.fortune-photo-retry {
+  width: 120px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #222;
+  border-radius: 8px;
+  background: transparent;
+  color: #000;
+  font-size: 8px;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+}
+/* 3D表示: glb のチェキ最終位置（写真面の中心 z≈0.264）に合わせる。ステージ高さに対する割合 */
+.fortune-stage > .fortune-photo-retry {
+  position: absolute;
+  top: 68.4%;
+  left: 50%;
+  translate: -50% -50%;
+  rotate: 7deg;
+}
+.fortune-photo > .fortune-photo-retry { translate: 0 19px; }

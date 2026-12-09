@@ -42,6 +42,8 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onError }: {
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const photoMaterial = useRef<THREE.MeshBasicMaterial>(null)
+  // 写真面に貼る画像（仮のグラデーションか静止画）。描画失敗中は外して灰色にするので別に持つ
+  const photoMap = useRef<THREE.Texture>(null)
   const redraw = useRef<() => void>(() => {})
   const callbacks = useRef({ onDevelop, onError })
   callbacks.current = { onDevelop, onError }
@@ -60,7 +62,8 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onError }: {
     const scene = new THREE.Scene()
     const camera = new THREE.PerspectiveCamera(20, 1, 0.1, 10)
     camera.up.set(0, 0, -1) // 画面の上を -z（カメラ側）にする
-    const material = new THREE.MeshBasicMaterial({ map: gradientTexture(), transparent: true, opacity: 0 })
+    photoMap.current = gradientTexture()
+    const material = new THREE.MeshBasicMaterial({ map: photoMap.current, transparent: true, opacity: 0 })
     photoMaterial.current = material
     let mixer: THREE.AnimationMixer | null = null
     let frame = 0
@@ -149,7 +152,7 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onError }: {
           used.dispose()
         }
       })
-      material.map?.dispose()
+      photoMap.current?.dispose()
       material.dispose()
       renderer.dispose()
       photoMaterial.current = null
@@ -165,17 +168,22 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onError }: {
       const material = photoMaterial.current
       if (cancelled || !material) return texture.dispose()
       texture.colorSpace = THREE.SRGBColorSpace
-      material.map?.dispose()
-      material.map = texture
+      photoMap.current?.dispose()
+      photoMap.current = texture
+      if (material.map) material.map = texture
       material.needsUpdate = true
       redraw.current()
     })
     return () => { cancelled = true }
   }, [photo])
 
-  // 描画失敗時は写真面を真っ黒にする（色を掛け合わせるので画像は残したまま黒くなる）
+  // 描画失敗時は写真面を灰色一色にする（Figma 143:262 main_Re_draft の Photo Frame）
   useEffect(() => {
-    photoMaterial.current?.color.set(failed ? '#000' : '#fff')
+    const material = photoMaterial.current
+    if (!material) return
+    material.map = failed ? null : photoMap.current
+    material.color.set(failed ? '#c4c4c4' : '#fff')
+    material.needsUpdate = true
     redraw.current()
   }, [failed, mode])
 
