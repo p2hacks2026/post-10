@@ -1,0 +1,100 @@
+/* Figma main_draft (33:774) 幅402px基準 */
+.fortune {
+  margin: -1rem; /* main の余白を打ち消して背景を端まで敷く */
+  min-height: 100svh;
+  padding-bottom: 3rem;
+  background: #e6e6e6;
+  color: #222;
+  font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
+  text-align: center;
+  overflow: hidden;
+}
+
+.fortune .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 仮のカメラ。.glb に差し替えるまで、排出口の位置だけ合わせる */
+.fortune-camera {
+  position: relative;
+  width: min(328px, 82%);
+  height: 168px;
+  margin: 0 auto;
+  border-radius: 0 0 24px 24px;
+  background: linear-gradient(#4a4a4a, #2b2b2b);
+  box-shadow: 0 6px 12px rgb(0 0 0 / 0.25);
+}
+.fortune-camera-slot {
+  position: absolute;
+  inset: auto 6% 28px;
+  height: 10px;
+  border-radius: 2px;
+  background: #111;
+}
+
+.fortune-cheki {
+  width: 174px;
+  height: 277px;
+  margin: 56px auto 0;
+  padding: 19px 13px 0;
+  box-sizing: border-box;
+  rotate: 1.77deg;
+  background: linear-gradient(168.58deg, #d9d9d9 5.63%, #c9c9c9 58.92%, #bfbfbf 76.23%, #a9a9a9 97.99%);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.25);
+}
+/* シェーダー（Moving gradient）の3色を静止グラデーションにしたもの */
+.fortune-photo {
+  display: grid;
+  place-items: center;
+  height: 200px;
+  background: linear-gradient(160deg, #ffe99e, #8178ff 50%, #ff009b);
+  box-shadow: inset 0 1px 1.5px rgb(0 0 0 / 0.2);
+}
+.fortune-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.fortune-photo p {
+  margin: 0 0.5rem;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.fortune-date {
+  margin: 48px 0 0;
+  color: #555;
+  font-size: 11px;
+}
+.fortune-body {
+  max-width: 354px;
+  margin: 8px auto 24px;
+  padding: 0 24px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+}
+
+.fortune-button {
+  min-width: 97px;
+  min-height: 22px;
+  margin-top: 12px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #222;
+  color: #ccc;
+  font-size: 8px;
+  font-weight: 700;
+}
+.fortune-button:disabled { opacity: 0.5; }
+.fortune-result .fortune-body + .fortune-button { margin-top: 0; }
+
+.fortune-message { margin: 56px 24px 0; }

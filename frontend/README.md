@@ -33,6 +33,10 @@ npm run dev
 4. データは画面のpropsまたは `useRuntime().api`（`src/api/runtime.ts`）を使う。fixtureは `src/api/fixtures.ts` にあり、実APIと同じレスポンス型を使う。画面で直接fixtureを読み込むと本番ビルドに入り得るので、追加の表示パターンは開発用シナリオとして登録する。
 5. 幅402pxを起点にスマホ表示を確認し、対象Figmaフレーム、確認したURLと状態、素材の出典をPRに記載する。
 
+## オツゲ画面のカメラ・チェキ素材
+
+カメラとチェキの見た目は .glb に差し替える予定。現在は `src/pages/FortunePage.tsx` の `.fortune-camera` に仮の図形を置いている。.glb は `frontend/public/models/polaroidAnimation.glb` に置き、`/models/polaroidAnimation.glb` で配信する（`public/` の中身は誰でも取得できるため、本人データは置かない）。置く前に、素材の出典・利用条件・クレジットを担当Issueに記録する。Figmaに仮で入っているカメラ写真・テクスチャ・キャラクター画像はリポジトリに入れない。
+
 ## コマンド
 
 `frontend/` で実行する。
