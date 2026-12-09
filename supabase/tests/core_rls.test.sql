@@ -170,7 +170,7 @@ INSERT INTO public.pose_versions (
 )
 VALUES (
   'cccccccc-cccc-cccc-cccc-ccccccccccc1',
-  'pose_001',
+  'core_rls_fixture',
   1,
   '/examples/pose.fbx',
   0.350,

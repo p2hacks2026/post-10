@@ -25,6 +25,8 @@ import {
   handlePutProfile,
 } from "./profile.ts";
 
+import { handlePostInitialRetry } from "./initial.ts";
+
 type InitialStatus =
   | "missing_requirements"
   | "processing"
@@ -77,8 +79,7 @@ function computeInitialStatus(params: {
     return "completed";
   }
 
-  const isDeliverySuspended =
-    !delivery.enabled ||
+  const isDeliverySuspended = !delivery.enabled ||
     (delivery.resumeOn !== null && delivery.resumeOn > currentJstDate);
 
   const hasAllRequirements = Boolean(
@@ -119,8 +120,8 @@ async function handleGetMe(
     config.supabaseServiceRoleKey,
   );
 
-  const [profileRes, consentRes, deliveryRes, initialSlotRes] =
-    await Promise.all([
+  const [profileRes, consentRes, deliveryRes, initialSlotRes] = await Promise
+    .all([
       adminClient
         .from("profiles")
         .select(
@@ -141,18 +142,20 @@ async function handleGetMe(
       // Select only status so unpublished body/pose/image references never enter this handler
       adminClient
         .from("fortune_slots")
-        .select("status")
+        .select("status, run_token_expires_at")
         .eq("user_id", ownerUserId)
         .eq("slot_kind", "initial")
         .maybeSingle(),
     ]);
 
-  for (const [label, res] of [
-    ["profiles", profileRes],
-    ["llm_consents", consentRes],
-    ["user_delivery_states", deliveryRes],
-    ["fortune_slots", initialSlotRes],
-  ] as const) {
+  for (
+    const [label, res] of [
+      ["profiles", profileRes],
+      ["llm_consents", consentRes],
+      ["user_delivery_states", deliveryRes],
+      ["fortune_slots", initialSlotRes],
+    ] as const
+  ) {
     if (res.error) {
       console.error(
         `[otuge-api] query_failed:${label}:${res.error.code ?? "unknown"}`,
@@ -174,7 +177,9 @@ async function handleGetMe(
 
     if (avatarRes.error) {
       console.error(
-        `[otuge-api] query_failed:avatar_versions:${avatarRes.error.code ?? "unknown"}`,
+        `[otuge-api] query_failed:avatar_versions:${
+          avatarRes.error.code ?? "unknown"
+        }`,
       );
       throw new ApiError(503, "service_unavailable");
     }
@@ -202,13 +207,16 @@ async function handleGetMe(
     resumeOn: deliveryRes.data?.resume_on ?? null,
   };
 
+  const initialSlot = initialSlotRes.data;
+  const leaseExpired = initialSlot?.status === "generating" &&
+    Date.parse(initialSlot.run_token_expires_at) <= Date.now();
   const initialStatus = computeInitialStatus({
     profile,
     consentAccepted,
     avatar,
     delivery,
     initialCompletedDate: deliveryRes.data?.initial_completed_date ?? null,
-    initialSlotStatus: initialSlotRes.data?.status ?? null,
+    initialSlotStatus: leaseExpired ? "failed" : initialSlot?.status ?? null,
     currentJstDate: getJstDateString(),
   });
 
@@ -235,7 +243,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     const code = err instanceof ConfigError ? err.code : "service_unavailable";
     console.error(`[otuge-api] config_error:${code}`);
-    return errorResponse(new ApiError(503, "service_unavailable"), fallbackCors);
+    return errorResponse(
+      new ApiError(503, "service_unavailable"),
+      fallbackCors,
+    );
   }
 
   const corsHeaders = buildCorsHeaders(req, config.corsAllowedOrigins);
@@ -297,6 +308,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
         config,
       );
       return jsonResponse(200, finished, corsHeaders);
+    }
+
+    if (routePath === "/initial/retry") {
+      if (req.method !== "POST") {
+        throw new ApiError(405, "method_not_allowed");
+      }
+      const result = await handlePostInitialRetry(ownerUserId, config);
+      return jsonResponse(202, result, corsHeaders);
     }
 
     throw new ApiError(404, "not_found");

@@ -97,7 +97,9 @@ export async function handlePostAvatarUpload(
 
   if (existingRes.error) {
     console.error(
-      `[otuge-api] query_failed:avatar_versions:${existingRes.error.code ?? "unknown"}`,
+      `[otuge-api] query_failed:avatar_versions:${
+        existingRes.error.code ?? "unknown"
+      }`,
     );
     throw new ApiError(503, "service_unavailable");
   }
@@ -148,7 +150,9 @@ export async function handlePostAvatarUpload(
     }
 
     console.error(
-      `[otuge-api] insert_failed:avatar_versions:${insertRes.error.code ?? "unknown"}`,
+      `[otuge-api] insert_failed:avatar_versions:${
+        insertRes.error.code ?? "unknown"
+      }`,
     );
     throw new ApiError(503, "service_unavailable");
   }
@@ -174,102 +178,25 @@ export async function handlePostAvatarUploadFinish(
     config.supabaseServiceRoleKey,
   );
 
-  const avatarRes = await adminClient
-    .from("avatar_versions")
-    .select("id, object_key, status")
-    .eq("id", uploadIdParam)
-    .eq("user_id", ownerUserId)
-    .maybeSingle();
+  const { data, error } = await adminClient.rpc("finish_avatar_upload", {
+    p_user_id: ownerUserId,
+    p_upload_id: uploadIdParam,
+  });
 
-  if (avatarRes.error) {
-    console.error(
-      `[otuge-api] query_failed:avatar_versions:${avatarRes.error.code ?? "unknown"}`,
-    );
-    throw new ApiError(503, "service_unavailable");
-  }
-
-  const avatarRow = avatarRes.data;
-  if (!avatarRow) {
-    throw new ApiError(404, "not_found");
-  }
-
-  if (avatarRow.status === "ready") {
-    // Idempotent retry: do NOT rewind profiles.active_avatar_version_id to an older version.
-    await tryReserveAndTriggerInitial(adminClient, ownerUserId, config);
-    return { avatarId: avatarRow.id };
-  }
-
-  const fileName = `${avatarRow.id}.gvrm`;
-  const expectedKey = `${ownerUserId}/${fileName}`;
-  if (avatarRow.object_key !== expectedKey) {
-    throw new ApiError(409, "avatar_object_missing");
-  }
-
-  const listRes = await adminClient.storage
-    .from(config.storage.avatarsBucket)
-    .list(ownerUserId, {
-      limit: 100,
-      search: fileName,
-    });
-
-  if (listRes.error) {
-    console.error("[otuge-api] storage_list_failed:avatars");
-    throw new ApiError(503, "service_unavailable");
-  }
-
-  const matchedFile = listRes.data?.find((item) => item.name === fileName);
-  if (!matchedFile) {
-    throw new ApiError(409, "avatar_object_missing");
-  }
-
-  const uploadedSize = (matchedFile.metadata as { size?: unknown } | null)?.size;
-  if (
-    typeof uploadedSize === "number" &&
-    (uploadedSize <= 0 || uploadedSize > config.storage.maxAvatarBytes)
-  ) {
-    throw new ApiError(422, "invalid_input", { byteSize: "out_of_range" });
-  }
-
-  // Atomically claim the uploading -> ready transition so only the first finish updates active_avatar_version_id.
-  const readyRes = await adminClient
-    .from("avatar_versions")
-    .update({
-      status: "ready",
-      registered_at: new Date().toISOString(),
-    })
-    .eq("id", avatarRow.id)
-    .eq("user_id", ownerUserId)
-    .eq("status", "uploading")
-    .select("id")
-    .maybeSingle();
-
-  if (readyRes.error) {
-    console.error(
-      `[otuge-api] update_failed:avatar_versions:${readyRes.error.code ?? "unknown"}`,
-    );
-    throw new ApiError(503, "service_unavailable");
-  }
-
-  if (readyRes.data) {
-    const profileRes = await adminClient
-      .from("profiles")
-      .upsert(
-        {
-          user_id: ownerUserId,
-          active_avatar_version_id: avatarRow.id,
-        },
-        { onConflict: "user_id" },
-      );
-
-    if (profileRes.error) {
+  switch (data) {
+    case "ready":
+      await tryReserveAndTriggerInitial(adminClient, ownerUserId, config);
+      return { avatarId: uploadIdParam.toLowerCase() };
+    case "not_found":
+      throw new ApiError(404, "not_found");
+    case "avatar_object_missing":
+      throw new ApiError(409, data);
+    case "invalid_size":
+      throw new ApiError(422, "invalid_input", { byteSize: "size_mismatch" });
+    default:
       console.error(
-        `[otuge-api] upsert_failed:profiles:${profileRes.error.code ?? "unknown"}`,
+        `[otuge-api] finish_avatar_failed:${error?.code ?? "unknown"}`,
       );
       throw new ApiError(503, "service_unavailable");
-    }
   }
-
-  await tryReserveAndTriggerInitial(adminClient, ownerUserId, config);
-
-  return { avatarId: avatarRow.id };
 }
