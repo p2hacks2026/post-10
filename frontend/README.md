@@ -35,7 +35,7 @@ npm run dev
 
 ## オツゲ画面のカメラ・チェキ素材
 
-カメラとチェキの見た目は .glb に差し替える予定。現在は `src/pages/FortunePage.tsx` の `.fortune-camera` に仮の図形を置いている。.glb は `frontend/public/models/polaroidAnimation.glb` に置き、`/models/polaroidAnimation.glb` で配信する（`public/` の中身は誰でも取得できるため、本人データは置かない）。置く前に、素材の出典・利用条件・クレジットを担当Issueに記録する。Figmaに仮で入っているカメラ写真・テクスチャ・キャラクター画像はリポジトリに入れない。
+カメラ・チェキ・床は `public/models/polaroidAnimation.glb`（`/models/polaroidAnimation.glb` で配信）を `src/pages/FortuneScene.tsx` で真上から描く。チェキ `Plane.001` の写真面に分身の静止画を重ね、新着の初回だけ「排出 → 現像と本文フェードイン」を再生する。再閲覧と「視差効果を減らす」設定では完成した状態から表示し、3D表示に失敗した端末では `FortunePage.css` の静止チェキに切り替える。`.glb` を差し替えるときは、ノード名 `Plane.001`・アニメーション1本・焼き込み済みテクスチャの構成を保つ。`public/` の中身は誰でも取得できるため本人データは置かず、素材の出典・利用条件・クレジットを担当Issueに記録する。Figmaに仮で入っているカメラ写真・テクスチャ・キャラクター画像はリポジトリに入れない。
 
 ## コマンド
 

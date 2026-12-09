@@ -1,13 +1,19 @@
-import { useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useRuntime } from '../api/runtime'
 import type { LatestFortune, Me } from '../api/types'
 import './FortunePage.css'
+
+// Three.js はオツゲ画面でだけ読み込む
+const FortuneScene = lazy(() => import('./FortuneScene').then(m => ({ default: m.FortuneScene })))
 
 // 静止画の状態。描画処理（T014の描画部分）から渡す。未接続の間は rendering のまま仮の写真面を表示する。
 export type Still =
   | { state: 'rendering' }
   | { state: 'ready'; url: string }
   | { state: 'failed'; retry: () => void }
+
+// shortcut: 閲覧済みは端末ごとに最新1件だけ記録する。端末間で共有するかは D-03 で決まったら見直す
+const SEEN_KEY = 'otuge:seen-fortune'
 
 function formatDate(date: string) {
   const [, month, day] = date.split('-')
@@ -23,6 +29,17 @@ export function FortunePage({ me, latest, onRefresh, still = { state: 'rendering
   const { api } = useRuntime()
   const [pending, setPending] = useState(false)
   const [actionError, setActionError] = useState(false)
+  const stopped = latest.status === 'stopped' || !me.delivery.enabled || me.initialStatus === 'paused'
+  const fortune = !stopped && latest.status === 'published' ? latest.fortune : null
+  // 新着の初回だけ演出する。再閲覧と「視差効果を減らす」設定では完成した状態から表示する
+  const [firstView] = useState(() => fortune !== null && localStorage.getItem(SEEN_KEY) !== fortune.id
+    && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [revealed, setRevealed] = useState(!firstView)
+  const [sceneFailed, setSceneFailed] = useState(false)
+
+  useEffect(() => {
+    if (fortune) localStorage.setItem(SEEN_KEY, fortune.id)
+  }, [fortune?.id])
 
   async function run(action: () => Promise<unknown>) {
     setPending(true)
@@ -37,12 +54,23 @@ export function FortunePage({ me, latest, onRefresh, still = { state: 'rendering
     }
   }
 
-  const stopped = latest.status === 'stopped' || !me.delivery.enabled || me.initialStatus === 'paused'
   return (
     <div className="fortune">
       <h1 className="visually-hidden">オツゲ</h1>
-      {/* 装飾。.glb 差し替え予定: frontend/public/models/polaroidAnimation.glb */}
-      <div className="fortune-camera" aria-hidden="true"><div className="fortune-camera-slot" /></div>
+      {sceneFailed ? (
+        // 3D表示できない端末向けの静止表示
+        <div className="fortune-camera" aria-hidden="true"><div className="fortune-camera-slot" /></div>
+      ) : (
+        <>
+          <Suspense fallback={null}><FortuneScene
+            mode={fortune ? (firstView ? 'play' : 'done') : 'idle'}
+            photo={still.state === 'ready' ? still.url : null}
+            onDevelop={() => setRevealed(true)}
+            onError={() => { setSceneFailed(true); setRevealed(true) }}
+          /></Suspense>
+          <div className="fortune-stage" data-short={!fortune || undefined} />
+        </>
+      )}
       {stopped ? (
         <div className="fortune-message">
           <p>{me.delivery.resumeOn ? `${me.delivery.resumeOn} から配信再開` : '配信停止中'}</p>
@@ -52,21 +80,27 @@ export function FortunePage({ me, latest, onRefresh, still = { state: 'rendering
             </button>
           )}
         </div>
-      ) : latest.status === 'published' ? (
+      ) : fortune ? (
         <article className="fortune-result">
-          <figure className="fortune-cheki">
-            <div className="fortune-photo">
-              {still.state === 'ready' && <img src={still.url} alt="オツゲの分身" />}
-              {still.state === 'failed' && <p role="alert">画像を表示できませんでした</p>}
-            </div>
-          </figure>
-          {still.state === 'failed' && (
-            <button className="fortune-button" onClick={still.retry}>画像を再試行</button>
+          {sceneFailed && (
+            <figure className="fortune-cheki">
+              <div className="fortune-photo">
+                {still.state === 'ready' && <img src={still.url} alt="オツゲの分身" />}
+              </div>
+            </figure>
           )}
-          <p className="fortune-date">
-            <time dateTime={latest.fortune.targetDate}>{formatDate(latest.fortune.targetDate)}</time>のオツゲ
-          </p>
-          <p className="fortune-body">{latest.fortune.body}</p>
+          {still.state === 'failed' && (
+            <>
+              <p className="fortune-alert" role="alert">画像を表示できませんでした</p>
+              <button className="fortune-button" onClick={still.retry}>画像を再試行</button>
+            </>
+          )}
+          <div className="fortune-text" data-hidden={!revealed || undefined}>
+            <p className="fortune-date">
+              <time dateTime={fortune.targetDate}>{formatDate(fortune.targetDate)}</time>のオツゲ
+            </p>
+            <p className="fortune-body">{fortune.body}</p>
+          </div>
           {/* T024 の SaveCardButton に置き換える。画像の準備ができるまで無効 */}
           <button className="fortune-button" disabled>画像を保存</button>
         </article>

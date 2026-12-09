@@ -8,7 +8,21 @@
   font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
   text-align: center;
   overflow: hidden;
+  position: relative;
 }
+.fortune > * { position: relative; }
+
+/* .glb を描く背景。床の上にカメラとチェキがある */
+.fortune > .fortune-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* 画面上端からチェキの下端までの空き。FortuneScene の VIEW_WIDTH : (チェキ下端0.484 − VIEW_TOP) */
+.fortune-stage { aspect-ratio: 462 / 714; }
+/* チェキがないときはカメラのすぐ下に文言を出す */
+.fortune-stage[data-short] { aspect-ratio: 462 / 280; }
 
 .fortune .visually-hidden {
   position: absolute;
@@ -19,7 +33,7 @@
   white-space: nowrap;
 }
 
-/* 仮のカメラ。.glb に差し替えるまで、排出口の位置だけ合わせる */
+/* 3D表示できない端末向けの仮カメラ。排出口の位置だけ合わせる */
 .fortune-camera {
   position: relative;
   width: min(328px, 82%);
@@ -40,7 +54,7 @@
 .fortune-cheki {
   width: 174px;
   height: 277px;
-  margin: 56px auto 0;
+  margin: 56px auto 48px;
   padding: 19px 13px 0;
   box-sizing: border-box;
   rotate: 1.77deg;
@@ -60,15 +74,13 @@
   height: 100%;
   object-fit: contain;
 }
-.fortune-photo p {
-  margin: 0 0.5rem;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-}
+
+.fortune-text { transition: opacity 1.5s; }
+.fortune-text[data-hidden] { opacity: 0; }
+.fortune-alert { margin: 0; font-size: 12px; font-weight: 700; }
 
 .fortune-date {
-  margin: 48px 0 0;
+  margin: 0;
   color: #555;
   font-size: 11px;
 }
