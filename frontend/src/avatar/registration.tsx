@@ -8,19 +8,20 @@ import './registration.css'
 
 /**
  * Figma: avator (89:550), continuing the signup page.
- * Screen layout only. PLY -> GVRM conversion, preview and upload are connected in T010 (convertPly.ts).
- * "登録する" also works without a file: a default GVRM avatar is planned so users can skip
- * PLY upload/conversion (spec D-11, not yet agreed). For now it goes straight to the fortune page.
+ * PLY -> GVRM conversion, preview and upload will be connected in T010.
  */
-export function AvatarRegistration({ avatar }: { avatar: Me['avatar'] }) {
+export function AvatarRegistration({ avatar, isMock }: { avatar: Me['avatar']; isMock: boolean }) {
   const inputId = useId()
   const [file, setFile] = useState<File | null>(null)
   const navigate = useNavigate()
-  const { search } = useLocation()
+  const { search, state } = useLocation()
+  const fromSettings = state?.fromSettings === true
+  // After signup the account already exists, so "back" leads to the fortune screen, not the signup form.
+  const backTo = fromSettings ? '/settings' : '/fortune'
 
   return (
     <div className="avatar-setup">
-      <SubHeader title="アバター登録" backTo="/setup" />
+      <SubHeader title="アバター登録" backTo={backTo} />
       <div className="avatar-setup__body">
         <h2>分身を登録</h2>
         <p className="avatar-setup__text">
@@ -39,7 +40,14 @@ export function AvatarRegistration({ avatar }: { avatar: Me['avatar'] }) {
           </p>
         </div>
 
-        <ForwardButton type="button" onClick={() => void navigate({ pathname: '/fortune', search })}>登録する</ForwardButton>
+        <p className="avatar-setup__text">現在はファイルの選択まで確認できます。変換と保存は準備中です。</p>
+        {fromSettings || (!isMock && !avatar) ? (
+          <ForwardButton type="button" disabled>登録する</ForwardButton>
+        ) : (
+          <ForwardButton type="button" onClick={() => void navigate({ pathname: '/fortune', search })}>
+            {avatar ? '登録済みの分身で進む' : '分身登録をスキップ（モック）'}
+          </ForwardButton>
+        )}
 
         <section className="avatar-setup__credit" aria-labelledby="avatar-credit">
           <h3 id="avatar-credit">Credit</h3>
