@@ -1,12 +1,52 @@
+import { useId, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import type { Me } from '../api/types'
+import decorativeMark from '../assets/figma/avatar-decorative-mark.svg'
+import { ForwardButton } from '../components/ForwardAction'
+import { SubHeader } from '../components/SubHeader'
+import './registration.css'
 
+/**
+ * Figma: avator (89:550), continuing the signup page.
+ * Screen layout only. PLY -> GVRM conversion, preview and upload are connected in T010 (convertPly.ts).
+ * "登録する" also works without a file: a default GVRM avatar is planned so users can skip
+ * PLY upload/conversion (spec D-11, not yet agreed). For now it goes straight to the fortune page.
+ */
 export function AvatarRegistration({ avatar }: { avatar: Me['avatar'] }) {
+  const inputId = useId()
+  const [file, setFile] = useState<File | null>(null)
+  const navigate = useNavigate()
+  const { search } = useLocation()
+
   return (
-    <>
-      <h1>分身登録</h1>
-      <p>Scaniverseで撮影し、PLY形式で書き出してください。</p>
-      <p>分身の登録状態 {avatar ? '登録済み' : '未登録'}</p>
-      <p><small>使用技術 Gaussian-VRM・Scaniverse</small></p>
-    </>
+    <div className="avatar-setup">
+      <SubHeader title="アバター登録" backTo="/setup" />
+      <div className="avatar-setup__body">
+        <h2>分身を登録</h2>
+        <p className="avatar-setup__text">
+          外部アプリの<a href="https://scaniverse.com/" target="_blank" rel="noopener noreferrer">Scaniverse</a>で撮影した自分の3DデータをPLY形式で書き出し、ここで読み込んでGVRMに変換・登録します。
+        </p>
+
+        <input id={inputId} className="avatar-setup__input" type="file" accept=".ply"
+          onChange={event => setFile(event.target.files?.[0] ?? null)} />
+        <label htmlFor={inputId} className="avatar-setup__pick">ファイルを選択</label>
+
+        <div className="avatar-setup__preview" aria-label="プレビュー" role="region">
+          <span className="avatar-setup__preview-label">Preview</span>
+          <img className="avatar-setup__mark" src={decorativeMark} width={8.082} height={6.103} alt="" />
+          <p className="avatar-setup__status" role="status">
+            {file ? `選択中：${file.name}` : avatar ? '分身は登録済みです。取り直す場合はファイルを選択してください。' : ''}
+          </p>
+        </div>
+
+        <ForwardButton type="button" onClick={() => void navigate({ pathname: '/fortune', search })}>登録する</ForwardButton>
+
+        <section className="avatar-setup__credit" aria-labelledby="avatar-credit">
+          <h3 id="avatar-credit">Credit</h3>
+          <p>Gaussian-VRM：PLYからGVRMへの変換および分身モデルの表示に利用<br />Scaniverse：分身撮影・PLY書き出しに利用</p>
+          <p className="avatar-setup__credit-note">詳細な技術・ライセンス情報はREADMEに掲載しています。</p>
+        </section>
+      </div>
+    </div>
   )
 }

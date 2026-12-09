@@ -15,9 +15,11 @@ type AccountData =
   | { state: 'error'; unauthenticated: boolean }
   | { state: 'ready'; me: Me; latest?: LatestFortune; consent?: ConsentNotice }
 
+// The avatar is optional for now: a default GVRM avatar is planned so users can skip
+// PLY upload/conversion (spec D-11, not yet agreed). The avatar screen is reached from
+// the profile setup flow, but a missing avatar no longer blocks the fortune page.
 function nextSetup(me: Me) {
   if (!me.profile.occupation || !me.profile.about || !me.consent.accepted) return '/setup'
-  if (!me.avatar) return '/setup/avatar'
   return '/fortune'
 }
 

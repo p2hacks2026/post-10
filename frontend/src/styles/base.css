@@ -1,17 +1,25 @@
+/* Design tokens from the OTUGE Figma file (flat screens). */
 :root {
-  font-family: system-ui, sans-serif;
-  color: #232323;
-  background: #fafafa;
-  line-height: 1.6;
+  --color-ink: #222;
+  --color-paper: #ccc;
+  --color-surface-dark: #333;
+  --color-placeholder: #d9d9d9;
+  --color-link: #2563eb;
+  --font-base: 'Zen Kaku Gothic New', system-ui, sans-serif;
+  --gutter: 24px;
+  --tracking-body: -0.02em;
+  --tracking-heading: -0.04em;
+
+  font-family: var(--font-base);
+  color: var(--color-ink);
+  background: var(--color-paper);
+  line-height: 1.5;
 }
 
 body { margin: 0; }
-.app-header, main, footer { padding: 1rem; }
-main { max-width: 42rem; margin: 0 auto; }
-.app-header { display: flex; justify-content: space-between; border-bottom: 1px solid #ddd; }
-nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
-footer { border-top: 1px solid #ddd; text-align: center; }
+img { display: block; }
 button, summary { font: inherit; }
+
 .card-placeholder {
   display: grid;
   place-items: center;
@@ -21,7 +29,14 @@ button, summary { font: inherit; }
 }
 
 .mock-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
   border-bottom: 1px dashed #888;
   padding: 0.5rem 1rem;
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  background: #fafafa;
+  color: #232323;
 }
 .mock-nav [aria-current] { font-weight: bold; }
