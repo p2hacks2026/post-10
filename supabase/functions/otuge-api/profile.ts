@@ -1,5 +1,5 @@
 import type { OtugeConfig } from "../_shared/config.ts";
-import { tryReserveAndTriggerInitial } from "./dispatch-trigger.ts";
+import { triggerInitial } from "./dispatch-trigger.ts";
 import {
   ApiError,
   createStatelessClient,
@@ -126,19 +126,18 @@ export async function handlePutProfile(
     config.supabaseServiceRoleKey,
   );
 
-  // Do not pass active_avatar_version_id so any existing active avatar stays intact.
-  const { error } = await adminClient
-    .from("profiles")
-    .upsert(
-      {
-        user_id: ownerUserId,
-        occupation,
-        about,
-        gender,
-        birth_date: birthDate,
-      },
-      { onConflict: "user_id" },
-    );
+  const { data, error } = await adminClient.rpc(
+    "save_profile_and_reserve_initial",
+    {
+      p_user_id: ownerUserId,
+      p_occupation: occupation,
+      p_about: about,
+      p_gender: gender,
+      p_birth_date: birthDate,
+      p_required_notice_version: config.consent.noticeVersion,
+      p_required_fields_version: config.consent.fieldsVersion,
+    },
+  );
 
   if (error) {
     console.error(
@@ -147,7 +146,9 @@ export async function handlePutProfile(
     throw new ApiError(503, "service_unavailable");
   }
 
-  await tryReserveAndTriggerInitial(adminClient, ownerUserId, config);
+  if (data?.should_dispatch === true) {
+    await triggerInitial(ownerUserId, config);
+  }
 
   return {
     occupation,
@@ -224,18 +225,15 @@ export async function handlePutLlmConsent(
     config.supabaseServiceRoleKey,
   );
 
-  const { error } = await adminClient
-    .from("llm_consents")
-    .upsert(
-      {
-        user_id: ownerUserId,
-        notice_version: config.consent.noticeVersion,
-        allowed_fields_version: config.consent.fieldsVersion,
-        allowed_fields: [...config.consent.fields],
-        consented_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" },
-    );
+  const { data, error } = await adminClient.rpc(
+    "save_llm_consent_and_reserve_initial",
+    {
+      p_user_id: ownerUserId,
+      p_notice_version: config.consent.noticeVersion,
+      p_fields_version: config.consent.fieldsVersion,
+      p_allowed_fields: [...config.consent.fields],
+    },
+  );
 
   if (error) {
     console.error(
@@ -244,7 +242,9 @@ export async function handlePutLlmConsent(
     throw new ApiError(503, "service_unavailable");
   }
 
-  await tryReserveAndTriggerInitial(adminClient, ownerUserId, config);
+  if (data?.should_dispatch === true) {
+    await triggerInitial(ownerUserId, config);
+  }
 
   return {
     version: config.consent.noticeVersion,

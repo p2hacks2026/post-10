@@ -1,5 +1,10 @@
 import type { OtugeConfig } from "../_shared/config.ts";
-import { tryReserveAndTriggerInitial } from "./dispatch-trigger.ts";
+import { triggerInitial } from "./dispatch-trigger.ts";
+import {
+  createStorageRangeFetcher,
+  GvrmStorageFetchError,
+  validateGvrmArchive,
+} from "./gvrm-validator.ts";
 import { ApiError, createStatelessClient, parseJsonObject } from "./http.ts";
 
 const UUID_RE =
@@ -178,25 +183,86 @@ export async function handlePostAvatarUploadFinish(
     config.supabaseServiceRoleKey,
   );
 
+  const avatarRes = await adminClient
+    .from("avatar_versions")
+    .select("id, bucket_id, object_key, byte_size, status")
+    .eq("id", uploadIdParam)
+    .eq("user_id", ownerUserId)
+    .maybeSingle();
+
+  if (avatarRes.error) {
+    console.error(
+      `[otuge-api] query_failed:avatar_versions:${
+        avatarRes.error.code ?? "unknown"
+      }`,
+    );
+    throw new ApiError(503, "service_unavailable");
+  }
+
+  if (!avatarRes.data) {
+    throw new ApiError(404, "not_found");
+  }
+
+  if (avatarRes.data.status !== "ready") {
+    let validation;
+    try {
+      validation = await validateGvrmArchive(
+        avatarRes.data.byte_size,
+        createStorageRangeFetcher(
+          config,
+          avatarRes.data.bucket_id,
+          avatarRes.data.object_key,
+        ),
+      );
+    } catch (err) {
+      const reason = err instanceof GvrmStorageFetchError
+        ? err.message
+        : "unexpected";
+      console.error(`[otuge-api] gvrm_validation_io_failed:${reason}`);
+      throw new ApiError(503, "service_unavailable");
+    }
+
+    if (!validation.ok) {
+      if (validation.kind === "missing") {
+        throw new ApiError(409, "avatar_object_missing");
+      }
+      if (validation.kind === "size_mismatch") {
+        throw new ApiError(422, "invalid_input", { byteSize: "size_mismatch" });
+      }
+      console.warn(`[otuge-api] gvrm_validation_rejected:${validation.reason}`);
+      throw new ApiError(422, "invalid_input", { file: "invalid_gvrm" });
+    }
+  }
+
   const { data, error } = await adminClient.rpc("finish_avatar_upload", {
     p_user_id: ownerUserId,
     p_upload_id: uploadIdParam,
+    p_required_notice_version: config.consent.noticeVersion,
+    p_required_fields_version: config.consent.fieldsVersion,
   });
 
-  switch (data) {
+  if (error) {
+    console.error(
+      `[otuge-api] finish_avatar_failed:${error.code ?? "unknown"}`,
+    );
+    throw new ApiError(503, "service_unavailable");
+  }
+
+  const status = typeof data?.status === "string" ? data.status : null;
+  switch (status) {
     case "ready":
-      await tryReserveAndTriggerInitial(adminClient, ownerUserId, config);
+      if (data.should_dispatch === true) {
+        await triggerInitial(ownerUserId, config);
+      }
       return { avatarId: uploadIdParam.toLowerCase() };
     case "not_found":
       throw new ApiError(404, "not_found");
     case "avatar_object_missing":
-      throw new ApiError(409, data);
+      throw new ApiError(409, "avatar_object_missing");
     case "invalid_size":
       throw new ApiError(422, "invalid_input", { byteSize: "size_mismatch" });
     default:
-      console.error(
-        `[otuge-api] finish_avatar_failed:${error?.code ?? "unknown"}`,
-      );
+      console.error("[otuge-api] finish_avatar_failed:unexpected_status");
       throw new ApiError(503, "service_unavailable");
   }
 }

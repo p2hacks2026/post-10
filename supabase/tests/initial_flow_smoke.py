@@ -2,14 +2,37 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+import io
 import json
+import struct
 import subprocess
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 import uuid
+import zipfile
 from zoneinfo import ZoneInfo
+
+
+def build_synthetic_minimal_gvrm():
+    """Dynamically build a few-hundred-byte uncompressed GVRM ZIP with no personal assets."""
+    glb_header = b"glTF" + struct.pack("<II", 2, 12)
+    ply_bytes = b"ply\nformat binary_little_endian 1.0\nend_header\n"
+    json_bytes = b'{"modelScale":1.0}'
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.writestr("model.vrm", glb_header)
+        zf.writestr("model.ply", ply_bytes)
+        zf.writestr("data.json", json_bytes)
+    return buf.getvalue()
+
+
+def build_other_zip():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.writestr("hello.txt", b"not a gvrm")
+    return buf.getvalue()
 
 
 def send(base, method, path, expected, key=None, token=None, payload=None, data=None):
@@ -83,7 +106,36 @@ def main():
     assert api("PUT", "/llm-consent", payload=accepted) == accepted
     assert api("GET", "/fortunes/latest") == {"status": "waiting"}
 
-    avatar = b"synthetic GVRM fixture"
+    avatar = build_synthetic_minimal_gvrm()
+    assert len(avatar) < 1024, len(avatar)
+
+    # Reject invalid files (standalone PLY, plain text, other ZIP, truncated GVRM) before activation.
+    invalid_samples = [
+        ("standalone-ply", b"ply\nformat binary_little_endian 1.0\nend_header\n0123456789abcdef"),
+        ("plain-text", b"synthetic GVRM fixture text that is not a valid archive"),
+        ("other-zip", build_other_zip()),
+        ("truncated-gvrm", avatar[:-12]),
+    ]
+    for label, bad_bytes in invalid_samples:
+        bad_upload = api(
+            "POST",
+            "/avatars/uploads",
+            payload={"byteSize": len(bad_bytes), "requestKey": f"bad-{label}"},
+        )
+        send(
+            base,
+            "POST",
+            f"/storage/v1/object/{bad_upload['bucket']}/{bad_upload['objectKey']}",
+            200,
+            anon,
+            token,
+            data=bad_bytes,
+        )
+        rejected = api("POST", f"/avatars/uploads/{bad_upload['uploadId']}/finish", 422)
+        assert rejected == {"code": "invalid_input", "fieldErrors": {"file": "invalid_gvrm"}}, (label, rejected)
+    me_before_valid = api("GET", "/me")
+    assert me_before_valid["avatar"] is None and me_before_valid["initialStatus"] == "missing_requirements"
+
     upload_params = {"byteSize": len(avatar), "requestKey": "initial-avatar"}
     upload = api("POST", "/avatars/uploads", payload=upload_params)
     assert api("POST", "/avatars/uploads", payload=upload_params) == upload
@@ -97,6 +149,25 @@ def main():
     with ThreadPoolExecutor(max_workers=3) as pool:
         finishes = list(pool.map(lambda _: api("POST", finish_path), range(3)))
     assert finishes == [{"avatarId": upload["uploadId"]}] * 3
+
+    # Attempting to finish a corrupted file after a valid avatar is active must keep the existing active avatar.
+    corrupt_replace = avatar[:-16]
+    replace_upload = api(
+        "POST",
+        "/avatars/uploads",
+        payload={"byteSize": len(corrupt_replace), "requestKey": "corrupt-replace"},
+    )
+    send(
+        base,
+        "POST",
+        f"/storage/v1/object/{replace_upload['bucket']}/{replace_upload['objectKey']}",
+        200,
+        anon,
+        token,
+        data=corrupt_replace,
+    )
+    api("POST", f"/avatars/uploads/{replace_upload['uploadId']}/finish", 422)
+    assert api("GET", "/me")["avatar"] == {"id": upload["uploadId"]}
 
     deadline = time.monotonic() + 30
     latest = api("GET", "/fortunes/latest")

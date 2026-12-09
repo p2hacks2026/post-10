@@ -133,7 +133,55 @@ SELECT is((SELECT count(*) FROM fortune_slots), 0::bigint,
   'Another JWT cannot read the published slot directly');
 SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id = 'fortune-images'), 0::bigint,
   'Another JWT cannot see the published image');
+SELECT ok(NOT has_function_privilege('authenticated',
+  'public.save_profile_and_reserve_initial(uuid,text,text,text,date,text,text,timestamptz)', 'EXECUTE'),
+  'Authenticated clients cannot call atomic profile RPC');
+SELECT ok(NOT has_function_privilege('authenticated',
+  'public.save_llm_consent_and_reserve_initial(uuid,text,text,text[],timestamptz)', 'EXECUTE'),
+  'Authenticated clients cannot call atomic consent RPC');
+SELECT ok(NOT has_function_privilege('authenticated',
+  'public.finish_avatar_upload(uuid,uuid,text,text,timestamptz)', 'EXECUTE'),
+  'Authenticated clients cannot call atomic avatar finish RPC');
 RESET ROLE;
+
+-- P0-1: Explicit service_role table privileges exist independent of default grants
+SELECT ok(has_table_privilege('service_role', 'public.profiles', 'SELECT, INSERT, UPDATE'),
+  'service_role has explicit SELECT/INSERT/UPDATE on profiles');
+SELECT ok(has_table_privilege('service_role', 'public.llm_consents', 'SELECT, INSERT, UPDATE'),
+  'service_role has explicit SELECT/INSERT/UPDATE on llm_consents');
+SELECT ok(has_table_privilege('service_role', 'public.avatar_versions', 'SELECT, INSERT, UPDATE'),
+  'service_role has explicit SELECT/INSERT/UPDATE on avatar_versions');
+SELECT ok(has_table_privilege('service_role', 'public.user_delivery_states', 'SELECT, INSERT, UPDATE'),
+  'service_role has explicit SELECT/INSERT/UPDATE on user_delivery_states');
+SELECT ok(has_table_privilege('service_role', 'public.fortune_slots', 'SELECT'),
+  'service_role has explicit SELECT on fortune_slots');
+
+-- P0-2: Atomic write + initial reservation RPCs reserve in the same transaction
+SELECT save_profile_and_reserve_initial(
+  :'other', 'デザイナー', '猫が好き', NULL, NULL, 'notice', 'fields'
+) AS other_prof_res \gset
+SELECT is(:'other_prof_res'::jsonb->>'outcome', 'missing_requirements',
+  'Atomic profile save alone does not reserve before consent and avatar');
+
+SELECT save_llm_consent_and_reserve_initial(
+  :'other', 'notice', 'fields', ARRAY['occupation', 'about']
+) AS other_consent_res \gset
+SELECT is(:'other_consent_res'::jsonb->>'outcome', 'missing_requirements',
+  'Atomic consent save alone does not reserve before avatar');
+
+\set other_avatar 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+INSERT INTO avatar_versions (id, user_id, object_key, byte_size, status)
+VALUES (:'other_avatar', :'other', :'other' || '/avatar.gvrm', 128, 'uploading');
+INSERT INTO storage.objects (bucket_id, name, owner_id, metadata)
+VALUES ('avatars', :'other' || '/avatar.gvrm', :'other', '{"size": 128}'::jsonb);
+
+SELECT finish_avatar_upload(:'other', :'other_avatar', 'notice', 'fields') AS other_finish_res \gset
+SELECT is(:'other_finish_res'::jsonb->>'status', 'ready',
+  'Atomic finish_avatar_upload activates the avatar');
+SELECT is(:'other_finish_res'::jsonb->>'should_dispatch', 'true',
+  'Atomic finish_avatar_upload reserves the initial slot in the same transaction');
+SELECT is((SELECT count(*) FROM fortune_slots WHERE user_id = :'other' AND slot_kind = 'initial'), 1::bigint,
+  'Initial slot is created atomically with the final prerequisite');
 
 SELECT * FROM finish();
 ROLLBACK;

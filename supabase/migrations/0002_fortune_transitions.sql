@@ -651,9 +651,94 @@ AS $$
   );
 $$;
 
--- Activate exactly once. The row lock orders concurrent finishes for the same owner.
-CREATE FUNCTION public.finish_avatar_upload(p_user_id uuid, p_upload_id uuid)
-RETURNS text
+-- Save profile and reserve the initial slot in a single transaction.
+CREATE FUNCTION public.save_profile_and_reserve_initial(
+  p_user_id uuid,
+  p_occupation text,
+  p_about text,
+  p_gender text,
+  p_birth_date date,
+  p_required_notice_version text,
+  p_required_fields_version text,
+  p_now timestamptz DEFAULT now()
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  -- Do not touch active_avatar_version_id so any existing active avatar stays intact.
+  INSERT INTO public.profiles (user_id, occupation, about, gender, birth_date)
+  VALUES (p_user_id, p_occupation, p_about, p_gender, p_birth_date)
+  ON CONFLICT (user_id) DO UPDATE
+  SET occupation = EXCLUDED.occupation,
+      about = EXCLUDED.about,
+      gender = EXCLUDED.gender,
+      birth_date = EXCLUDED.birth_date;
+
+  RETURN public.reserve_initial_fortune_slot(
+    p_user_id,
+    p_required_notice_version,
+    p_required_fields_version,
+    p_now
+  );
+END;
+$$;
+
+-- Save LLM consent and reserve the initial slot in a single transaction.
+CREATE FUNCTION public.save_llm_consent_and_reserve_initial(
+  p_user_id uuid,
+  p_notice_version text,
+  p_fields_version text,
+  p_allowed_fields text[],
+  p_now timestamptz DEFAULT now()
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  INSERT INTO public.llm_consents (
+    user_id,
+    notice_version,
+    allowed_fields_version,
+    allowed_fields,
+    consented_at
+  )
+  VALUES (
+    p_user_id,
+    p_notice_version,
+    p_fields_version,
+    p_allowed_fields,
+    p_now
+  )
+  ON CONFLICT (user_id) DO UPDATE
+  SET notice_version = EXCLUDED.notice_version,
+      allowed_fields_version = EXCLUDED.allowed_fields_version,
+      allowed_fields = EXCLUDED.allowed_fields,
+      consented_at = EXCLUDED.consented_at;
+
+  RETURN public.reserve_initial_fortune_slot(
+    p_user_id,
+    p_notice_version,
+    p_fields_version,
+    p_now
+  );
+END;
+$$;
+
+-- Activate exactly once and reserve the initial slot in the same transaction.
+-- The row lock orders concurrent finishes for the same owner.
+CREATE FUNCTION public.finish_avatar_upload(
+  p_user_id uuid,
+  p_upload_id uuid,
+  p_required_notice_version text,
+  p_required_fields_version text,
+  p_now timestamptz DEFAULT now()
+)
+RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
@@ -661,6 +746,7 @@ AS $$
 DECLARE
   v_avatar public.avatar_versions;
   v_size jsonb;
+  v_reserve jsonb;
 BEGIN
   INSERT INTO public.user_delivery_states (user_id) VALUES (p_user_id)
   ON CONFLICT (user_id) DO NOTHING;
@@ -671,30 +757,67 @@ BEGIN
   WHERE id = p_upload_id AND user_id = p_user_id
   FOR UPDATE;
 
-  IF NOT FOUND THEN RETURN 'not_found'; END IF;
-  IF v_avatar.status = 'ready' THEN RETURN 'ready'; END IF;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('status', 'not_found', 'should_dispatch', false);
+  END IF;
+
+  IF v_avatar.status = 'ready' THEN
+    v_reserve := public.reserve_initial_fortune_slot(
+      p_user_id,
+      p_required_notice_version,
+      p_required_fields_version,
+      p_now
+    );
+    RETURN jsonb_build_object(
+      'status', 'ready',
+      'should_dispatch', COALESCE((v_reserve->>'should_dispatch')::boolean, false),
+      'reservation', v_reserve
+    );
+  END IF;
 
   SELECT metadata->'size' INTO v_size FROM storage.objects
   WHERE bucket_id = v_avatar.bucket_id AND name = v_avatar.object_key;
 
-  IF NOT FOUND THEN RETURN 'avatar_object_missing'; END IF;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('status', 'avatar_object_missing', 'should_dispatch', false);
+  END IF;
   IF jsonb_typeof(v_size) IS DISTINCT FROM 'number'
      OR v_size <> to_jsonb(v_avatar.byte_size) THEN
-    RETURN 'invalid_size';
+    RETURN jsonb_build_object('status', 'invalid_size', 'should_dispatch', false);
   END IF;
 
-  UPDATE public.avatar_versions SET status = 'ready', registered_at = now()
+  UPDATE public.avatar_versions SET status = 'ready', registered_at = p_now
   WHERE id = p_upload_id;
   INSERT INTO public.profiles (user_id, active_avatar_version_id) VALUES (p_user_id, p_upload_id)
   ON CONFLICT (user_id) DO UPDATE SET active_avatar_version_id = EXCLUDED.active_avatar_version_id;
 
-  RETURN 'ready';
+  v_reserve := public.reserve_initial_fortune_slot(
+    p_user_id,
+    p_required_notice_version,
+    p_required_fields_version,
+    p_now
+  );
+
+  RETURN jsonb_build_object(
+    'status', 'ready',
+    'should_dispatch', COALESCE((v_reserve->>'should_dispatch')::boolean, false),
+    'reservation', v_reserve
+  );
 END;
 $$;
 
 -- ============================================================================
--- 9. Privileges: service_role only
+-- 9. Privileges: explicit service_role table grants & RPC grants
 -- ============================================================================
+
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.profiles TO service_role;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.llm_consents TO service_role;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.avatar_versions TO service_role;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.user_delivery_states TO service_role;
+GRANT SELECT ON TABLE public.fortune_slots TO service_role;
+GRANT SELECT ON TABLE public.pose_versions TO service_role;
+GRANT SELECT ON TABLE public.fortune_generation_inputs TO service_role;
 
 REVOKE ALL ON FUNCTION public.otuge_consent_is_valid(uuid, text, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.otuge_delivery_is_active(public.user_delivery_states, date) FROM PUBLIC, anon, authenticated;
@@ -716,8 +839,12 @@ GRANT EXECUTE ON FUNCTION public.list_scheduled_initial_fortune_users(integer) T
 
 REVOKE ALL ON FUNCTION public.initial_fortune_can_generate(uuid, uuid, uuid, bigint, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.initial_fortune_can_generate(uuid, uuid, uuid, bigint, text, text) TO service_role;
-REVOKE ALL ON FUNCTION public.finish_avatar_upload(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.finish_avatar_upload(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.save_profile_and_reserve_initial(uuid, text, text, text, date, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.save_profile_and_reserve_initial(uuid, text, text, text, date, text, text, timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.save_llm_consent_and_reserve_initial(uuid, text, text, text[], timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.save_llm_consent_and_reserve_initial(uuid, text, text, text[], timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.finish_avatar_upload(uuid, uuid, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.finish_avatar_upload(uuid, uuid, text, text, timestamptz) TO service_role;
 
 -- Return only the contract fields from a single snapshot of the current latest ID.
 CREATE FUNCTION public.get_latest_fortune(p_user_id uuid)
