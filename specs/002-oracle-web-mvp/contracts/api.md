@@ -6,7 +6,7 @@ ReactクライアントとSupabase Edge Functions間の契約。以下のパス�
 
 | 操作 | 入力 | 応答・条件 |
 | --- | --- | --- |
-| `GET /me` | なし | 本人のプロフィール・分身登録状態、同意文の版と同意状態、配信状態、初回の `missing_requirements / processing / failed / paused / completed`。予定分の本文、画像、ポーズは返さない |
+| `GET /me` | なし | 本人のプロフィール・分身登録状態、同意文の版と同意状態、配信状態、初回の `missing_requirements / processing / failed / paused / completed`。初回ログイン直後の未登録時も `404` ではなく `200` で全項目 `null` の `profile` を返す。予定分の本文、画像、ポーズは返さない |
 | `PUT /profile` | 職業、あなたについて、任意の性別・生年月日 | 本人プロフィール。空欄などの入力エラーは項目別に返す |
 | `GET /llm-consent` | なし | 同意文の版、送信先、送信項目・目的、必要な場合に再同意を示す状態 |
 | `PUT /llm-consent` | 表示済みの同意文の版、肯定の選択 | 有効な同意状態。旧版は再表示を要求。不同意・未同意はスキップしても生成条件を満たさない |
@@ -28,7 +28,7 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 | --- | --- |
 | `Profile` | `occupation, about, gender, birthDate`。すべて文字列または `null`。保存時の `occupation` と `about` は空白不可。`birthDate` は日付形式 |
 | `Delivery` | `enabled: boolean`、`resumeOn: YYYY-MM-DD または null`。再開日当日は `enabled: true` でも `resumeOn` までは配信保留 |
-| `GET /me` | `profile: Profile`、`consent: { version: string, accepted: boolean }`、`avatar: null または { id: string }`、`delivery: Delivery`、`initialStatus` |
+| `GET /me` | `profile: Profile`（未入力時は各項目 `null`）、`consent: { version: string, accepted: boolean }`、`avatar: null` または `{ id: string }`、`delivery: Delivery`、`initialStatus` |
 | `GET /llm-consent` | `version, provider, purpose: string`、`fields: string[]`、`accepted: boolean` |
 | `PUT /profile`、`PUT /llm-consent`、`PUT /delivery` | それぞれ `Profile`、`{ version: string, accepted: true }`、`{ enabled: boolean }`。応答も同形。ただし配信の応答は `Delivery` |
 | アップロード開始、確定 | 開始の入力は `{ byteSize: integer, mediaType: string, requestKey: string }`、応答は `{ uploadId: string, bucket: string, objectKey: string }`。確定は本文なしで `{ avatarId: string }` を返す |
@@ -45,7 +45,7 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
     "body": "駅の階段で思わず決めた妙なポーズを見て、知らない誰かが先に笑い、いつもの通勤路が少しだけ楽しくなりそう。",
     "render": {
       "avatar": { "bucket": "avatars", "objectKey": "fixture/avatar.gvrm" },
-      "pose": { "assetUrl": "/examples/pose.fbx", "frameSeconds": 0.35, "cameraId": "default" },
+      "pose": { "poseId": "pose_001", "assetUrl": "/examples/pose.fbx", "frameSeconds": 0.35, "cameraId": "default" },
       "image": null
     }
   }
@@ -53,6 +53,14 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 ```
 
 `image` がある場合は認証付きで取得する `{ bucket, objectKey }`。事前描画がなければ `null` で同じ描画入力を使う。未ログイン・認証切れは `401 { code: "unauthenticated" }`、入力不足は `422 { code: "invalid_input", fieldErrors: { occupation: "required" } }` をfixtureに含める。URL・Bucket名・素材キーの例は実環境の値ではない。
+
+### モック独立動作と実API切替（FE・BE境界）
+
+FEはBEの完成やSupabase構築を待たず、以下の切替境界で完全に独立して開発できる。
+
+- **FE独立モック動作（既定）**: `VITE_API_MODE=mock`（または `VITE_SUPABASE_URL` 未設定時）では、Supabase環境・APIキー・Google認証なしで起動し、主要画面状態（未ログイン・登録途中・生成/公開待ち `waiting`・初回/描画失敗 `failed`・公開済み `published`・配信停止 `stopped`）をモックデータのみで再現する。
+- **実API接続時（12/10結合）**: `VITE_API_MODE=live` と公開環境変数 `VITE_SUPABASE_URL`・`VITE_SUPABASE_ANON_KEY`（任意で `VITE_OTUGE_API_BASE_URL`、既定は `${VITE_SUPABASE_URL}/functions/v1/otuge-api`）のみをFEへ渡す。
+- **認証・CORS・Storage**: 実接続時は `Authorization: Bearer <supabase_access_token>` を付与する。BE `otuge-api` は `OPTIONS` プリフライトとCORS（許可ヘッダー `authorization, x-client-info, apikey, content-type`）を返す。GVRMのアップロードと取得は契約の `{ bucket, objectKey }` を使い認証付きStorageクライアントで直接行う（PLYは送信しない）。
 
 ## 内部契約
 

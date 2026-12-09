@@ -1,47 +1,48 @@
-# OTUGE 実装への引き継ぎ
+# OTUGE 実装への引き継ぎ（FE・BE独立開発版）
 
-[仕様](spec.md) · [計画](plan.md) · [実装タスク](tasks.md) · [APIとfixture](contracts/api.md#並行開発用の契約) · [担当別のAI依頼文](agent-prompts.md) · [検証手順](quickstart.md)
+[仕様](spec.md) · [計画](plan.md) · [実装タスク](tasks.md) · [APIとモック切替契約](contracts/api.md#並行開発用の契約) · [描画契約](contracts/client-render.md) · [担当別のAI依頼文](agent-prompts.md) · [検証手順](quickstart.md)
 
-## 今日の起点と提出先
+## 1. 全員共通の開発起点とディレクトリ境界
 
-全員が `origin/integration/mvp` の同じ設計コミットを起点に、担当別のブランチを別worktreeで作る。実装PRの宛先は `integration/mvp`。基盤PRが取り込まれるまで待たず、FEは画面とfixture、BEはDB・API、3Dは変換・描画、デザインは素材準備を各自の範囲で進める。基盤が入ったら各ブランチに統合ブランチの最新版を取り込み、起動・接続・PR差分を確認する。
+- **唯一の起点ブランチ**: `origin/integration/mvp`（PR #1・#12・#14 の全仕様・設計・契約を含む最新コミット）。実装PRの宛先も `integration/mvp` に統一する。仕様・設計PRのマージを待たずに今すぐ並行開始できる。
+- **FEとBEの完全分離（競合ゼロの設計）**:
+  - **FE担当範囲**: `frontend/**`、`.github/workflows/frontend-ci.yml`（およびFE側の検証 `spikes/glb-print/` 等）。
+  - **BE担当範囲**: `supabase/**`（`config.toml`、`migrations/`、`functions/`、`tests/`）。
+  - **共有するのは契約のみ**: [contracts/api.md](contracts/api.md) と [contracts/client-render.md](contracts/client-render.md)。
 
-- **今日**。基盤担当がT001〜T004（`npm`・ルーティング骨格・API型・fixture・`.env.example`・Supabase設定）、FEが画面のモック動作、BEがT005・T006とT012（`gpt-6-luna` 第一候補・模擬切替・フォールバック異常検知）、3Dが#3、デザインが#5・#6を並行。
-- **12/10**。T016で実機の本人登録から、本人静止画・LLM本文の初回表示までを通す。実接続の待ち時間にfixtureとローカルSupabaseで各境界を確認する。
-- **12/11**。T027で通常公開、停止・翌日再開、編集、ログアウト、PNG保存を含む主要MVPを通す。12/12は統合・修正・発表準備、23:59 JSTコードフリーズ。
+## 2. 体制と委任範囲（※メンバー合意確認前の提案を含む）
 
-## 共通実装基盤の最小範囲
+> **注意**: 以下のFE統括委任は 2026-12-09 時点の本人の希望・提案であり、エンジニアB・デザイナーとの合意確認後に正式確定とする。既存のIssue担当（#3: `shun-god`、#5・#6: `oliveoiler`・`DAVM26`）は尊重する。
 
-| 土台 | 先に用意するもの | 結合条件 |
+| 領域 | 担当（提案） | 責任範囲 |
 | --- | --- | --- |
-| FE | React・TypeScript・Viteの起動、npm（`package-lock.json`）による依存管理、主要画面の最小ルーティング骨格、共通API型とfixture（T004）、`.env.example`、SPA配信設定、Lint・型・テスト・ビルドの入口 | Rootのシェルと型・fixtureを基盤に取り込んだ後、FE・3Dが各画面を並行接続。契約と同じfixtureで先に画面を確認 |
-| BE | 作成済みSupabaseに接続するための設定、ローカル起動、共有設定の読み込み、公開用設定と秘密値の分離 | DB/RLS・Edge Functions・StorageはBE担当。Google認証・DB・Storageの開発実接続は結果を個別に記録 |
-| 受け渡し | APIの状態名・JSON・エラー、3D入出力、実行コマンド、PRの宛先とファイル所有範囲 | 画面とサーバーが同じ契約を使う。PLYは端末内、GVRMは本人の非公開領域。素材とキーをGitに入れない |
+| **FE統括・3D** | エンジニアB（`shun-god`） | `frontend/` の初期構築・内部設計・実装方針、既存実装済みの3D変換処理（ライセンス解決済み）と静止画描画の統合、デザイナーへの画面実装指示、FEのIssue作成・進捗管理、FE関連PRのレビュー・マージ判断 |
+| **画面・デザイン・素材** | デザイナー2人（`oliveoiler`・`DAVM26`） | Figma基準の画面実装、素材・GLB・演出、初回用ポーズ・予言原案1組の先行共有（#5・#6）、発表準備（#8） |
+| **BE・DB・認証・LLM・インフラ** | 本人（`issy-088`）＋Antigravity | `supabase/` 全体の実装、Google認証・RLS・非公開Storage、OpenAI `gpt-6-luna` 生成と異常検知、FE・BE結合（12/10） |
 
-## Issueの作成案
+- エンジニアBは既に3D変換処理のライセンス課題解決および変換処理を実装済みとの報告がある（GitHub未push）。**FE側での重複検証・重複実装は行わず**、エンジニアBが既存の変換実装をそのまま組み込める形で `frontend/` を構築する。
 
-新規候補は3件。下記の英字ブランチ名は採番前にも着手できる共通名で、Issue作成後に相互リンクする。担当候補は人間の責任範囲で、AIは担当者のもとで作業する。#3・#5・#6の既存割当は維持する。
+## 3. FE独立開発の必須条件
 
-| 単位 | 担当候補・ブランチ | タスクと依存 | 完了条件 |
-| --- | --- | --- | --- |
-| 新規候補 P1 共通実装基盤 | ユーザー側のBE・進行＋Antigravity、`feat/mvp-foundation` | T001〜004。作成済みSupabase、plan、API契約 | npmで起動・fixture切替、主要ルート骨格、`types.ts`/`fixtures.ts`、`.env.example`、ローカルSupabase設定、PRでLint・型・テスト・ビルド |
-| 新規候補 P1 FEのMVP画面と保存 | FE担当候補、`feat/mvp-frontend` | T007・008・014・019・021・023・024。基盤のfixtureから先行し、#3とBEに結合 | 登録、同意、待機・初回表示、停止・再開、編集、ログアウト、PNG保存の画面を通す |
-| 新規候補 P1 BEの認証・生成・配信 | BE・AI担当候補、`feat/mvp-backend` | T005・006・009・011・012・013・015・017・018・020・022。ローカルと模擬LLM（実APIは `gpt-6-luna` 第一候補）から先行 | 本人と同意の確認、初回一意、公開前アクセス拒否、通常公開、停止・翌日復帰、設定不備フォールバック検知を検証 |
-| #3 分身変換・描画 | `shun-god`、`feat/3-mobile-conversion` | T010。#6の許諾素材と、FE・BEの登録契約に接続 | Android・iPhoneの確認範囲を明記し、PLY非送信、登録失敗からの復帰、固定ポーズの静止画を確認 |
-| #5・#6 画面と素材 | `oliveoiler`・`DAVM26`。共有のMarkdownが必要な場合の候補は `docs/mvp-design-assets` | #5の画面状態と#6の許諾済み素材1組。コード側の完了を待たない | 最新対象版・残件、ポーズID・FBX・時刻・説明・原案・画角・利用条件を受け渡す |
-| #7・#8 結合・会場・発表 | 両エンジニアとデザイン、必要な差分は `test/mvp-integration` | T016・026・027。前3実装単位と#3・#6の入力 | 12/10初回表示、12/11主要MVP、負荷の模擬と実測の区別、発表者の通常導線 |
-| 既存の追加目標 | #10・#9・#11とGLBの担当候補は着手時に確認。対応ブランチの案は `feat/10-calendar`・`feat/9-pwa-entry`・`feat/11-headless-render`・`spike/glb-print` | T025・028〜030。MVP本線から独立 | 各検証の採否・未検証を記録。MVPの完了条件に加えず余力で進める |
+FEはBEの完成やSupabaseの環境構築を待たず、以下を満たす構成で進める（内部構成はFE統括に委任）。
 
-#4の検証は既存の [PR #13](https://github.com/p2hacks2026/post-10/pull/13) で継続する。BEにはモデル比較結果を渡し、検証コードをMVPブランチの依存にしない。
+1. Supabaseの環境構築が不要
+2. APIキーが不要
+3. Google認証なしで全画面を確認できる
+4. BEが未完成でも開発できる
+5. モックデータで主要状態（未ログイン・登録途中・待機・失敗・公開済み・停止中）を再現できる
+6. 後から `VITE_API_MODE=live` と `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` の設定だけで実APIへ切り替えられる
 
-## 実装を止める判断と暫定値
+## 4. BEの実装順序（FE引き渡し後）
 
-- **着手時**は責任者と書き込み範囲を共有する。残る仕様判断を待つ間も、fixture・ローカル・許諾済み素材で開始できる。
-- **実プロフィール・実機接続前**までに、開発用SupabaseのGoogle認証とDB・非公開Storageが使えること、許諾済み素材1組、LLMのモデル・送信先・送信項目・同意文・利用枠・代替条件を確認する。未確認の外部LLMには実プロフィールを送らない。実機検証はテストアカウントか許可済みの本人素材で行う。
-- **通常配信の暫定実装**は、公開予定45分前の開始予定、30分前を開始締切、22:00未満を同日公開の締切として、サーバー側の設定で調整できるようにする。確定はチーム確認後。停止中は停止画面と再開を先行し、最新分は内部保持する暫定案とする。実機対応範囲、正式な負荷基準、GLB・PC事前描画・PWA・Calendarの採否は後から判断する。
+1. **BE Step 1（着手最優先）**: ローカルSupabase設定（`config.toml`・`_shared/config.ts`）、コアDB・RLS・非公開Storageポリシー（`0001_otuge_core.sql`）、CORS対応 `otuge-api` 共通基盤と `GET /me`（T002・T005・T006）
+2. **BE Step 2**: プロフィール保存・版付きLLM同意API（`PUT /profile`・`GET/PUT /llm-consent`）と非公開GVRMアップロード予約・確定API（`POST /avatars/uploads` & `finish`）（T009・T011）＋作成済み開発用Supabaseの実接続確認
+3. **BE Step 3**: OpenAI `gpt-6-luna` 実API 5件疎通確認、LLMアダプター（`body_source`・`llm_error_code`・非機密 `[OTUGE_ALERT]` による全件原案フォールバック検知付き）、初回枠一意生成・再試行API、公開済み最新オツゲ取得API（T012・T013・T015）
+4. **12/10 FE・BE結合（T016）**: 実機スマホでGoogleログイン→プロフィール→同意→分身登録→初回自動生成→本人画像＋LLM予言表示→PNG保存を通す
+5. **BE Step 4（12/10結合後〜12/11）**: 通常日次生成Cron・締切（`0003_fortune_cron.sql`）と配信停止・翌日再開（`0004_delivery.sql`・`PUT /delivery`）（T017・T018・T020・T022）、主要MVP結合確認（T027）
 
-## レビューと統合順
+## 5. レビューとPR統合順
 
-1. 仕様のPR #12、設計のPR #14、main向けDraftのPR #1はそれぞれの宛先で確認する。統合順の提案は **#12 → #14の宛先と差分を再確認 → #14 → #1**。squashやrebaseで祖先関係が変わる場合は、設計コミットだけの差分になるよう載せ直す。
-2. **実装レーンは独立**。基盤PRを `integration/mvp` に最初に取り込み、担当PRを順次レビューする。設計・仕様PRには実装差分を入れない。PR #13も検証のレーンで扱う。
-3. 4人レビューの報告は設計の記録に従う。GitHub上のレビュー・マージ承認や暫定値の採用は別途記録する。設計統合後に `integration/mvp` を共有ブランチへ持ち込む際は、実装だけが差分になるよう比較する。
+1. **仕様・設計レーン**: **PR #12**（`002-oracle-web-mvp ← docs/2-implementation-prep`）→ **PR #14**（baseを `002-oracle-web-mvp` へ変更してマージ）→ **PR #1**（4人合意をIssue #2へ記録後にDraft解除して `main` へマージ）。
+2. **実装レーン（独立）**: すべてのFE・BE実装PRは `integration/mvp` を起点・宛先とする。PR #1が `main` に入った後、`integration/mvp → main` で実装差分を統合する。
+3. **検証レーン（独立）**: Issue #4 の **PR #13**（`feat/4-fortune-quality`）は検証記録用として独立管理する。

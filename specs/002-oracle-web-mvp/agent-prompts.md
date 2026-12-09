@@ -1,111 +1,89 @@
-# OTUGE 担当別のAI依頼文
+# OTUGE 担当別のAI依頼文（FE・BE独立開発版）
 
-実装担当に該当するブロックをそのまま渡す。各担当は `git fetch origin` 後に `origin/integration/mvp` のコミットを確認し、別worktreeを使う。ブランチが既にあれば、既存担当の作業先を確認してから再利用する。[共通起点と依存](implementation-handoff.md)
+全員 `git fetch origin` 後に **`origin/integration/mvp`** を起点とする。[引き継ぎ方針](implementation-handoff.md) · [API契約](contracts/api.md)
 
-## Antigravity — 共通実装基盤
+## 1. エンジニアB（FE技術統括）向け — FE開発主導プロンプト
 
 ```text
-OTUGEの共通実装基盤を作成してください。AGENTS.md と specs/002-oracle-web-mvp/ の
-spec.md、plan.md、tasks.md の T001〜T004、contracts/api.md、quickstart.md を読んでください。
-origin/integration/mvp を起点に別worktreeで feat/mvp-foundation を使ってください。
-依存関係管理は npm（package-lock.json）に統一してください（pnpmは使いません）。
-変更範囲は frontend/ の package.json・package-lock.json・vite.config.ts・wrangler.jsonc・.env.example・
-src/main.tsx・src/App.tsx（/ /login /signup /setup /fortune /settings の最小ルーティング骨格）・
-src/api/types.ts・src/api/fixtures.ts（waiting / published / stopped / failed / unauthenticated の切替）、
-supabase/config.toml・supabase/.env.example・supabase/functions/_shared/config.ts、
-.github/workflows/frontend-ci.yml です。
-サンプル環境設定はキー名と架空値だけを書き、認証情報は管理者から別経路で受け取ります。
-本番用の設定変更・デプロイ、DBテーブル、登録・生成の本実装、spikes/fortune-quality/ には着手しないでください。
-FEにはAppシェル・ルーティング骨格・API型・fixture・npm実行コマンド、BEにはSupabase設定と環境変数の契約を渡してください。
-完了条件は npm --prefix frontend install && npm --prefix frontend run dev で架空データ起動でき、
-lint・typecheck・test・build の4チェックとローカルSupabase設定の起動手順を再現できることです。
-変更ファイルを確認後、integration/mvp 宛てに最初のDraft PRを出し、T001〜T004と実行結果、
-未確認事項を記載してください。他の実装担当はこのPRのマージを待たずに進みます。
+あなたはOTUGEのフロントエンド技術統括（エンジニアB）を支援するAIです。
+まず git fetch origin を実行し、origin/integration/mvp 上の AGENTS.md、docs/design.md、
+specs/002-oracle-web-mvp/ の spec.md、contracts/api.md、contracts/client-render.md、
+implementation-handoff.md を読んでください。
+あわせて、私のローカルに既にある3D変換処理（PLY→GVRM変換・ライセンス解決済み）の成果物を確認し、
+重複した検証や作り直しを避けてそのまま統合できる構成にしてください。
+
+【FEの担当範囲と独立条件】
+- 担当範囲: frontend/ 全体 と .github/workflows/frontend-ci.yml（supabase/ と spikes/fortune-quality/ には触れない）。
+- FE内部のディレクトリ設計・状態管理・ルーティング・UI実装方針はFE統括の裁量で決めて構いません。
+- 必須条件（BE未完成でもFEだけで完結できること）:
+  1. Supabaseの環境構築が不要
+  2. APIキーが不要
+  3. Google認証なしで全画面を確認できる
+  4. モックデータ（contracts/api.md の型とJSONに一致）で主要6状態
+     （未ログイン・登録途中・待機 waiting・失敗 failed・公開済み published・停止中 stopped）を再現できる
+  5. 後から VITE_API_MODE=live と VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY を設定するだけで実APIへ切り替えられる
+- 3D処理は「① Gaussian-VRM＋FBXによる本人静止画PNG生成」と「② Blender製GLBによるカメラ・印刷演出（別枠・静止画フォールバックあり）」を明確に分離してください。
+
+【今すぐ進める3ステップ】
+1. origin/integration/mvp からブランチ（例: feat/fe-foundation）を切り、モック独立動作する frontend/ 初期構成（npm管理）と
+   APIクライアント境界（mock/live切替）、既存3D変換モジュールの受け口を構築して integration/mvp 宛てにPRを出す。
+2. デザイナー2人がFigma基準で並行実装しやすい画面タスク（平面的画面: Hero/ログイン/新規登録/初回設定/編集、
+   およびオツゲ表示画面＋チェキ・本文PNG保存）をFE用Issueとして整理し、デザイナー向けClaude Codeプロンプトを作成する。
+3. 12/10のスマホ初回結合（登録→同意→分身登録→初回表示→PNG保存）に向けて、contracts/api.md の型と一致していることを確認する。
 ```
 
-## FE担当 — 登録・オツゲ表示・設定・保存
+## 2. Antigravity（BE Step 1）向け — Supabase基盤・DB/RLS・認証APIルーター
 
 ```text
-AGENTS.md と specs/002-oracle-web-mvp/ の spec.md の US-01、02、06〜09、12、
-plan.md、tasks.md、contracts/api.md、contracts/client-render.md、quickstart.md を参照してください。
-origin/integration/mvp を起点に別worktreeで feat/mvp-frontend を使ってください。
-T007・008・014・019・021・023・024を担当します。変更範囲は frontend/src/ の
-auth、pages、components、delivery と必要な画面用CSSです。基盤の types.ts / fixtures.ts を利用します。
-frontend/src/avatar/ と依存・起動設定、supabase/、spikes/fortune-quality/ は編集範囲外です。
-API契約の同じJSONでfixtureを作り、未登録、待ち、初回失敗、停止・再開日待ち、公開済み、
-認証切れを先に確認してください。分身登録・静止画は3D担当の結果を受け取り、
-初回の生成再試行と画像だけの再試行を分けます。確認済みの公開結果で保存PNGを作成してください。
-完了条件は、fixtureと実接続で同じ画面状態を使え、表示・編集・ログアウト・保存が通ることです。
-スマホ幅、保存ボタンの有効化、別アカウントへの切替、チェキと本文だけのPNGを確認してください。
-基盤取り込み後にローカル起動・Lint・型・テスト・ビルドを確認し、integration/mvp 宛てに
-Draft PRを提出してください。対象T番号、fixture／実接続の結果、BE・3Dへの接続残件を記載します。
+OTUGEのバックエンド Step 1（T002・T005・T006）を実装してください。
+AGENTS.md と specs/002-oracle-web-mvp/ の spec.md（FR-001〜008）、plan.md、data-model.md、
+contracts/api.md、tasks.md（T002・T005・T006）、quickstart.md を読んでください。
+
+【作業起点・ブランチ】
+- リポジトリ: /home/issy/appB3/p2hack2027/post-10-team
+- git fetch origin 後、origin/integration/mvp を起点に別worktreeでブランチ feat/mvp-be-foundation を作成してください。
+  例: git worktree add -b feat/mvp-be-foundation ../post-10-be origin/integration/mvp
+- Supabase CLIはグローバル未導入のため npx supabase を使用してください（Docker 29.3.1利用可能）。
+
+【変更範囲（supabase/ のみに限定）】
+1. supabase/config.toml、supabase/.env.example（キー名と架空値のみ）、supabase/functions/_shared/config.ts
+2. supabase/migrations/0001_otuge_core.sql
+   - data-model.md の全エンティティ・一意制約・状態制約を作成
+   - RLS: 利用者JWTからオツゲ枠・生成入力への直接アクセスを全面拒否、他人のプロフィール/同意/分身へのアクセスを拒否
+   - 非公開Storage（avatarsバケット等）の所有者限定ポリシー（未公開画像の一覧・取得・署名URL発行不可）
+3. supabase/functions/otuge-api/index.ts
+   - CORS（OPTIONSプリフライト、authorization / x-client-info / apikey / content-type 許可）
+   - Supabase Auth JWT検証・認証主体からの所有者決定・Cache-Control: private, no-store・統一エラー形式（code / fieldErrors）
+   - GET /me の実装（初回未登録時は 200 で全項目 null の profile と initialStatus: "missing_requirements" を返す）
+4. supabase/tests/core_rls.test.sql（別アカウント拒否・公開前データ直接取得拒否の検証）
+
+【対象外（絶対に触らないこと）】
+- frontend/ 全体（FE統括の担当範囲）
+- spikes/fortune-quality/、post-10-team-feat-4/
+- 本番Supabaseへのデプロイ、実APIキーのコミット
+
+【完了条件・提出】
+- npx supabase start / npx supabase db reset --local / npx supabase test db でマイグレーションとRLSテストが通ること。
+- 変更ファイルが supabase/ のみであることを確認し、integration/mvp 宛てに Draft PR を作成してください。
 ```
 
-## BE・AI担当 — 認証境界・登録・生成・公開
+## 3. Antigravity（BE Step 2〜3）向け — 登録・同意・分身Storage・`gpt-6-luna`初回生成・最新取得
 
 ```text
-AGENTS.md と specs/002-oracle-web-mvp/ の spec.md の FR-002〜005・007・008・013、
-plan.md、tasks.md、data-model.md、contracts/api.md、quickstart.md を参照してください。
-origin/integration/mvp を起点に別worktreeで feat/mvp-backend を使ってください。
-T005・006・009・011・012・013・015・017・018・020・022が対象です。
-変更範囲は supabase/migrations/、supabase/functions/otuge-api/、otuge-dispatch/、
-supabase/tests/ です。基盤担当のconfig、フロント、spikes/fortune-quality/ は編集範囲外です。
-FEには契約と同じ公開JSONを返します。3Dには非公開GVRMのアップロードと確定結果を返します。
-模擬LLMで先行し、第一候補の OpenAI gpt-6-luna（Responses API・reasoning.effort=none・構造化JSON）で
-実API品質・送信項目・同意文・利用枠を確認してから実サービスを有効化します。
-障害時の原案フォールバックは、内部のオツゲ枠に body_source と llm_error_code を記録し、
-configuration / upstream_auth 時に非機密の [OTUGE_ALERT] ログを出して全件原案化を検知できるようにしてください。
-開始時に入力を固定し、初回と通常枠を一意にします。未公開分の本人アクセス拒否、
-初回停止から同じ枠で翌日復帰、通常分の締切と重複防止を実装・確認してください。
-ローカルSupabaseで、別アカウント、公開前の本人JWT、停止後の旧実行結果、模擬時計を試験します。
-完了条件は、これらの試験が通り、同意済みの本人の公開結果をFEが契約どおり取得できることです。
-integration/mvp 宛てにDraft PRを提出し、対象T番号、DB・契約試験、実接続の残件を記載してください。
+BE Step 1 の基盤上で、T009・T011・T012・T013・T015 を実装してください。
+contracts/api.md、data-model.md、research.md（D-04・D-10）に準拠し、supabase/ のみを変更してください。
+- PUT /profile、GET/PUT /llm-consent、POST /avatars/uploads & finish（確定後の上書き/削除拒否）
+- fortune-provider.ts: OpenAI gpt-6-luna（Responses API・reasoning.effort="none"・Structured Outputs strict: true・store: false）を第一候補とし、mock/live切替可能。
+  障害時のみ原案を無加工で返し、内部のオツゲ枠に body_source（llm / fallback_draft）と llm_error_code を記録し、
+  configuration / upstream_auth 時は非機密の [OTUGE_ALERT] ログを出力して全件原案化を検知できるようにすること。
+- 0002_fortune_transitions.sql、otuge-dispatch、POST /initial/retry、GET /fortunes/latest（公開済み最新1件のみ）。
 ```
 
-## 3D担当 — スマホ変換・分身登録・静止画
+## 4. デザイナー向け参照 — 初回素材1組・Figma画面差分（#5・#6）
 
 ```text
-Issue #3 と AGENTS.md、specs/002-oracle-web-mvp/ の spec.md の US-03・06、
-plan.md、tasks.md の T010、contracts/api.md、contracts/client-render.md、quickstart.md を参照してください。
-origin/integration/mvp を起点に別worktreeで feat/3-mobile-conversion を使ってください。
-既に自分の作業ブランチがある場合は変更を残し、共通起点との差分を確認してから取り込んでください。
-変更範囲は frontend/src/avatar/ と spikes/mobile-conversion/ です。依存変更は基盤担当に渡します。
-仮素材で変換・確認・失敗復帰と固定ポーズの静止画を先行し、FEへ登録画面と描画結果を渡します。
-BEにはGVRMのみを本人用Storageへ送信し、確定結果を受け取ります。PLYは端末内だけで扱います。
-完了条件はスマホで変換から確定まで進むこと、描画失敗時に画像だけを再試行できること、
-確定済みの姿勢・本文が変わらないことです。Android・iPhoneの機種、素材サイズと時間、
-再試行、通信ログでPLY非送信を確認し、未確認機種を記録してください。
-integration/mvp 宛てにDraft PRを提出し、Refs #3、T010、再現手順、FEへの入出力を記載してください。
-```
-
-## デザイン担当 — 画面状態と初回用素材
-
-```text
-Issue #5 と #6、AGENTS.md、docs/design.md、specs/002-oracle-web-mvp/ の
-spec.md、plan.md、contracts/client-render.md を参照してください。
-#5の画面差分と#6の素材を既存の担当同士で分け、FE・3D・BEへ今日中に渡す形をまとめてください。
-Figmaとリポジトリ外の操作モックで、登録・変換失敗・初回待機・表示・停止・保存の状態を確認します。
-本人静止画に使う許諾済み素材1組のポーズID、FBXとフレーム時刻、説明、予言原案、
-画角、利用条件を3D・BEへ渡し、画面状態と対象フレームをFEへ渡してください。
-GLB演出の最終仕上げは初回の必須経路の依存にしません。完了条件は受け取った担当が
-画面と初回素材を使えることです。Figmaと共有モックを照合し、差分・未確認・素材の利用条件を記録します。
-FigmaだけならGitブランチとPRは不要です。チーム共有Markdownを追記する場合に限り、
-origin/integration/mvp から別worktreeの docs/mvp-design-assets を使い、docs/design.md に限定し、
-integration/mvp 宛てのDraft PRに Refs #5、#6 と対象版、確認手順を記載してください。
-```
-
-## 結合担当 — 12/10と12/11の通し確認
-
-```text
-AGENTS.md、specs/002-oracle-web-mvp/ の spec.md、plan.md、tasks.md の T016・T027、
-quickstart.md と contracts/api.md を参照してください。
-origin/integration/mvp の最新を基点に別worktreeの test/mvp-integration を使ってください。
-変更範囲は tests/e2e/ と検証記録だけです。機能コードの修正は該当担当へ戻してください。
-12/10はGoogle認証・本人登録・同意・分身変換・LLM本文・固定ポーズの静止画を実機で確認します。
-12/11は通常公開、停止と翌日再開、プロフィール編集、アカウント切替、PNG保存まで確認します。
-2アカウント、模擬時計、実機を使い、未公開分が見えず、再読込で重複しないことを確かめてください。
-完了条件は、両日の対象シナリオを通し、失敗と未検証事項に担当・再現手順を添えて共有できることです。
-許諾済み素材・開発用設定・有効な同意を担当から受け取り、手順と結果、詰まりを共有してください。
-差分があれば integration/mvp 宛てにDraft PRを提出し、T016・T027と関連Issue、
-fixture／実機の区別、未検証事項を記載してください。
+Issue #5（Figma画面差分）と Issue #6（初回結合用ポーズ素材1組＋仮GLB）を進めてください。
+コード側の完了を待たずに進められます。Figma作業のみならGit操作は不要です。
+最優先は Issue #6 の「最初のポーズ素材1セット」（ポーズID・FBX・フレーム/FPS・ポーズ説明・約50文字の完成予言原案・プレビュー画像・利用条件）の共有です。
+画面実装の進め方と担当範囲はFE統括（エンジニアB）と合わせてください。
 ```
