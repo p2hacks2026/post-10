@@ -93,30 +93,32 @@ export function FortunePage({ me, latest, onRefresh, still = { state: 'rendering
           {still.state === 'failed' && (
             <>
               <p className="fortune-alert" role="alert">画像を表示できませんでした</p>
-              <button className="fortune-button" onClick={still.retry}>画像を再試行</button>
+              <button className="fortune-button fortune-retry" onClick={still.retry}>画像を再試行</button>
             </>
           )}
           <div className="fortune-text" data-hidden={!revealed || undefined}>
-            <p className="fortune-date">
-              <time dateTime={fortune.targetDate}>{formatDate(fortune.targetDate)}</time>のオツゲ
+            {/* Figma 49:146: 日付は本文と同じテキストの先頭に入れる */}
+            <p className="fortune-body">
+              <time dateTime={fortune.targetDate}>{formatDate(fortune.targetDate)}</time> {fortune.body}
             </p>
-            <p className="fortune-body">{fortune.body}</p>
           </div>
           {/* T024 の SaveCardButton に置き換える。画像の準備ができるまで無効 */}
           <button className="fortune-button" disabled>画像を保存</button>
         </article>
       ) : me.initialStatus === 'failed' ? (
         <div className="fortune-message">
-          <p role="alert">オツゲを生成できませんでした。</p>
+          {/* Figma 141:187 main_failed_draft */}
+          <p className="fortune-status fortune-status-failed" role="alert">お告げに失敗しました...</p>
           {api && (
-            <button className="fortune-button" disabled={pending} onClick={() => void run(api.retryInitial)}>
-              生成を再試行
+            <button className="fortune-button fortune-retry" disabled={pending} onClick={() => void run(api.retryInitial)}>
+              再試行
             </button>
           )}
         </div>
       ) : (
-        <p className="fortune-message" role="status">
-          {me.initialStatus === 'processing' ? 'オツゲを生成中…' : 'オツゲの公開待ち'}
+        // Figma 139:163 main_generating_draft
+        <p className="fortune-message fortune-status" role="status">
+          {me.initialStatus === 'processing' ? '生成中...' : 'オツゲの公開待ち'}
         </p>
       )}
       {actionError && <p className="fortune-message" role="alert">操作に失敗しました。もう一度試してください。</p>}

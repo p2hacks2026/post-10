@@ -19,10 +19,10 @@
   width: 100%;
   height: 100%;
 }
-/* 画面上端からチェキの下端までの空き。FortuneScene の VIEW_WIDTH : (チェキ下端0.484 − VIEW_TOP) */
-.fortune-stage { aspect-ratio: 462 / 714; }
-/* チェキがないときはカメラのすぐ下に文言を出す */
-.fortune-stage[data-short] { aspect-ratio: 462 / 280; }
+/* 画面上端から本文までの空き。FortuneScene の VIEW_WIDTH : (チェキ下端0.444 + 本文までの70px相当0.08 − VIEW_TOP) */
+.fortune-stage { aspect-ratio: 462 / 754; }
+/* チェキがないとき。Figma で文言はヘッダー下端から329px */
+.fortune-stage[data-short] { aspect-ratio: 462 / 378; }
 
 .fortune .visually-hidden {
   position: absolute;
@@ -80,14 +80,9 @@
 .fortune-text[data-hidden] { opacity: 0; }
 .fortune-alert { margin: 0; font-size: 12px; font-weight: 700; }
 
-.fortune-date {
-  margin: 0;
-  color: #555;
-  font-size: 11px;
-}
 .fortune-body {
   max-width: 354px;
-  margin: 8px auto;
+  margin: 0 auto 8px;
   padding: 0 24px;
   font-size: 13px;
   font-weight: 700;
@@ -114,4 +109,22 @@
 .fortune-text + .fortune-button { margin-top: 0; }
 .fortune-alert + .fortune-button { margin: 8px 0 24px; }
 
-.fortune-message { margin: 56px 24px 0; }
+.fortune-message { margin: 0 24px; }
+.fortune-camera ~ .fortune-message { margin-top: 56px; }
+
+/* Figma 139:163 / 141:187 の 21px の状態文言 */
+.fortune-status {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+}
+.fortune-status-failed { margin: 0; font-weight: 400; }
+/* Figma 141:205「再試行」 */
+.fortune-retry {
+  min-width: 113px;
+  min-height: 34px;
+  padding: 8px 24px;
+  font-size: 13px;
+}
+.fortune-status-failed + .fortune-retry { margin-top: 68px; }
