@@ -86,7 +86,7 @@
 }
 .fortune-body {
   max-width: 354px;
-  margin: 8px auto 24px;
+  margin: 8px auto;
   padding: 0 24px;
   font-size: 13px;
   font-weight: 700;
@@ -94,19 +94,22 @@
   letter-spacing: -0.02em;
 }
 
+/* Figma 138:161「画像を保存」120×36 */
 .fortune-button {
-  min-width: 97px;
-  min-height: 22px;
+  min-width: 120px;
+  min-height: 36px;
   margin-top: 12px;
-  padding: 0 12px;
+  padding: 0 15px;
   border: 0;
   border-radius: 8px;
   background: #222;
   color: #ccc;
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
 }
 .fortune-button:disabled { opacity: 0.5; }
-.fortune-result .fortune-body + .fortune-button { margin-top: 0; }
+.fortune-text + .fortune-button { margin-top: 0; }
 
 .fortune-message { margin: 56px 24px 0; }
