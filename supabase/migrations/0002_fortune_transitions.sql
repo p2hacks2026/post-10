@@ -718,3 +718,51 @@ REVOKE ALL ON FUNCTION public.initial_fortune_can_generate(uuid, uuid, uuid, big
 GRANT EXECUTE ON FUNCTION public.initial_fortune_can_generate(uuid, uuid, uuid, bigint, text, text) TO service_role;
 REVOKE ALL ON FUNCTION public.finish_avatar_upload(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.finish_avatar_upload(uuid, uuid) TO service_role;
+
+-- Return only the contract fields from a single snapshot of the current latest ID.
+CREATE FUNCTION public.get_latest_fortune(p_user_id uuid)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT COALESCE((
+    SELECT CASE
+      WHEN NOT d.delivery_enabled THEN jsonb_build_object('status', 'stopped')
+      WHEN f.id IS NULL OR a.id IS NULL OR p.id IS NULL THEN jsonb_build_object('status', 'waiting')
+      ELSE jsonb_build_object(
+        'status', 'published',
+        'fortune', jsonb_build_object(
+          'id', f.id,
+          'publishDate', f.publish_date,
+          'targetDate', f.target_date,
+          'body', f.body,
+          'render', jsonb_build_object(
+            'avatar', jsonb_build_object('bucket', a.bucket_id, 'objectKey', a.object_key),
+            'pose', jsonb_build_object(
+              'poseId', p.pose_id,
+              'assetUrl', p.asset_url,
+              'frameSeconds', p.frame_seconds,
+              'cameraId', p.camera_id
+            ),
+            'image', CASE WHEN f.prerendered_image_key IS NOT NULL THEN
+              jsonb_build_object('bucket', 'fortune-images', 'objectKey', f.prerendered_image_key)
+            END
+          )
+        )
+      )
+    END
+    FROM public.user_delivery_states d
+    LEFT JOIN public.fortune_slots f
+      ON f.id = d.latest_fortune_slot_id AND f.user_id = d.user_id
+      AND f.status = 'published' AND f.published_at <= now()
+    LEFT JOIN public.avatar_versions a
+      ON a.id = f.avatar_version_id AND a.user_id = d.user_id AND a.status = 'ready'
+    LEFT JOIN public.pose_versions p ON p.id = f.pose_version_id
+    WHERE d.user_id = p_user_id
+  ), jsonb_build_object('status', 'waiting'));
+$$;
+
+REVOKE ALL ON FUNCTION public.get_latest_fortune(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_latest_fortune(uuid) TO service_role;

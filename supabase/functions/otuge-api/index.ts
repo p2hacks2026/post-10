@@ -25,6 +25,7 @@ import {
   handlePutProfile,
 } from "./profile.ts";
 
+import { handleGetLatestFortune } from "./fortune.ts";
 import { handlePostInitialRetry } from "./initial.ts";
 
 type InitialStatus =
@@ -308,6 +309,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
         config,
       );
       return jsonResponse(200, finished, corsHeaders);
+    }
+
+    if (routePath === "/fortunes/latest") {
+      if (req.method !== "GET") {
+        throw new ApiError(405, "method_not_allowed");
+      }
+      const result = await handleGetLatestFortune(ownerUserId, config);
+      return jsonResponse(200, result, corsHeaders);
     }
 
     if (routePath === "/initial/retry") {

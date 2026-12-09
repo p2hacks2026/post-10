@@ -49,6 +49,8 @@ INSERT INTO storage.objects (bucket_id, name, owner_id)
 VALUES ('fortune-images', :'image', :'owner');
 UPDATE fortune_slots SET prerendered_image_key = :'image' WHERE id = :'slot';
 
+SELECT is(get_latest_fortune(:'owner'), '{"status":"waiting"}'::jsonb,
+  'Latest API projection hides the run while generating');
 SELECT set_config('request.jwt.claim.sub', :'owner', true);
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*) FROM fortune_slots), 0::bigint,
@@ -107,8 +109,26 @@ SELECT ok((SELECT status = 'published' AND target_date = publish_date + 1 FROM f
 SELECT is(retry_failed_initial_fortune_slot(:'owner', 'notice', 'fields')->>'reason',
   'initial_completed', 'A published initial slot cannot be retried');
 
+SELECT is(get_latest_fortune(:'owner')->'fortune'->'render'->'pose'->>'poseId', 'pose_001',
+  'Published result uses the fixed pose and exposes its public ID');
+SELECT is(get_latest_fortune(:'owner')->'fortune'->'render'->'image'->>'objectKey', :'image',
+  'The latest result returns the private image reference after publication');
+SELECT ok(NOT (get_latest_fortune(:'owner')->'fortune' ? 'llm_error_code'),
+  'Internal error codes are omitted from public results');
+SELECT is(get_latest_fortune(:'other'), '{"status":"waiting"}'::jsonb,
+  'Another user only sees their own waiting state');
+UPDATE fortune_slots SET published_at = now() + interval '1 minute' WHERE id = :'slot';
+SELECT is(get_latest_fortune(:'owner'), '{"status":"waiting"}'::jsonb,
+  'A future-dated publication stays hidden even if the latest ID points to it');
+UPDATE fortune_slots SET published_at = now() WHERE id = :'slot';
+UPDATE user_delivery_states SET delivery_enabled = false WHERE user_id = :'owner';
+SELECT is(get_latest_fortune(:'owner'), '{"status":"stopped"}'::jsonb,
+  'Stopping hides the latest result in the API');
+
 SELECT set_config('request.jwt.claim.sub', :'other', true);
 SET LOCAL ROLE authenticated;
+SELECT ok(NOT has_function_privilege('authenticated', 'public.get_latest_fortune(uuid)', 'EXECUTE'),
+  'Users cannot invoke latest RPC with an arbitrary owner ID');
 SELECT is((SELECT count(*) FROM fortune_slots), 0::bigint,
   'Another JWT cannot read the published slot directly');
 SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id = 'fortune-images'), 0::bigint,
