@@ -31,7 +31,7 @@ function themeFor(pathname: string): PageTheme {
 export function AppLayout() {
   const { pathname } = useLocation()
   const theme = themeFor(pathname)
-  const entryPage = ['/', '/login', '/signup', '/setup', '/setup/avatar'].includes(pathname)
+  const entryPage = ['/', '/login', '/signup', '/setup', '/setup/avatar', '/settings'].includes(pathname)
   const showFooter = pathname !== '/fortune'
   // Header content is light on the hero photo and on dark pages.
   const lightHeader = theme !== 'light'

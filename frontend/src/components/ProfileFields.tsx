@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Profile, ProfileInput } from '../api/types'
 import dropdownIcon from '../assets/figma/dropdown-icon.svg'
+import dropdownIconLight from '../assets/figma/dropdown-icon-light.svg'
 import triangle from '../assets/figma/disclosure-triangle.svg'
 import { summaryPrompt } from '../content/summaryPrompt'
+import { useOnDark } from './theme'
 import './ProfileFields.css'
 
 const genders = ['男性', '女性', 'その他', '回答しない']
@@ -58,14 +60,19 @@ export function FieldError({ id, message }: { id: string; message: string | unde
 }
 
 /**
- * Figma: signup (33:67) profile fields, AI assist panel and "あなたについて".
+ * Figma: signup (33:67) / edit (33:723) profile fields, AI assist panel and "あなたについて".
  * Shared by the first-time setup (/setup) and the edit screen (/settings).
+ * Controls invert the page color: light controls on the dark setup page, dark controls on the light edit page.
+ * The edit frame shows no "必須" tags (showRequired=false).
  */
-export function ProfileFields({ values, errors, onChange }: {
+export function ProfileFields({ values, errors, onChange, showRequired = true }: {
   values: ProfileValues
   errors: ProfileErrors
   onChange: (field: keyof Profile, value: string) => void
+  showRequired?: boolean
 }) {
+  const onDark = useOnDark()
+  const tag = showRequired && <span className="setup__tag">必須</span>
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const aboutRef = useRef<HTMLTextAreaElement>(null)
 
@@ -90,7 +97,7 @@ export function ProfileFields({ values, errors, onChange }: {
     <>
       <div className="setup__fields">
         <div className="setup__row">
-          <label htmlFor="gender">性別<span className="setup__tag">必須</span></label>
+          <label htmlFor="gender">性別{tag}</label>
           <div className="setup__control">
             <span className="setup__select">
               <select id="gender" required value={values.gender} onChange={event => onChange('gender', event.target.value)}
@@ -98,13 +105,13 @@ export function ProfileFields({ values, errors, onChange }: {
                 <option value="" disabled>未選択</option>
                 {genders.map(value => <option key={value} value={value}>{value}</option>)}
               </select>
-              <img src={dropdownIcon} width={16.336} height={16} alt="" />
+              <img src={onDark ? dropdownIcon : dropdownIconLight} width={16.336} height={16} alt="" />
             </span>
             <FieldError id="gender" message={errors.gender} />
           </div>
         </div>
         <div className="setup__row">
-          <label htmlFor="birthDate">生年月日<span className="setup__tag">必須</span></label>
+          <label htmlFor="birthDate">生年月日{tag}</label>
           <div className="setup__control">
             <input id="birthDate" type="date" required min="1900-01-01" max={new Date().toISOString().slice(0, 10)}
               value={values.birthDate} onChange={event => onChange('birthDate', event.target.value)}
@@ -113,7 +120,7 @@ export function ProfileFields({ values, errors, onChange }: {
           </div>
         </div>
         <div className="setup__row">
-          <label htmlFor="occupation">職業<span className="setup__tag">必須</span></label>
+          <label htmlFor="occupation">職業{tag}</label>
           <div className="setup__control">
             <input id="occupation" type="text" maxLength={100} required placeholder="大学生、エンジニアなど自由に記述"
               value={values.occupation} onChange={event => onChange('occupation', event.target.value)}
@@ -140,7 +147,7 @@ export function ProfileFields({ values, errors, onChange }: {
       </section>
 
       <div className="setup__row setup__row--about">
-        <label htmlFor="about">あなたについて<span className="setup__tag">必須</span></label>
+        <label htmlFor="about">あなたについて{tag}</label>
         <div className="setup__control">
           <textarea ref={aboutRef} id="about" maxLength={1000} required placeholder="あなたについての情報を入力してください。"
             value={values.about} onChange={event => onChange('about', event.target.value)}
