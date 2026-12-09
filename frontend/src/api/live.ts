@@ -87,7 +87,7 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
           }
           return `Bearer ${data.session.access_token}`
         })
-        onChange({ api, signIn })
+        onChange({ api, signIn, isAuthenticated: userId !== null })
       })
     }
   }

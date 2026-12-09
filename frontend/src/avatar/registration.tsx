@@ -1,10 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
 import { ApiError } from '../api/types'
 import type { AvatarUpload, Me, OtugeApi } from '../api/types'
-import { AppLink } from '../components/AppLink'
+import decorativeMark from '../assets/figma/avatar-decorative-mark.svg'
+import { ForwardButton, ForwardLink } from '../components/ForwardAction'
+import { SubHeader } from '../components/SubHeader'
 import { AvatarCredits } from './AvatarCredits'
 import { avatarMediaType, maxAvatarBytes } from './convertPly'
 import type { ConversionMessage, ConversionRequest } from './convertPly'
+import './registration.css'
 
 const stages: Record<string, string> = {
   prepare: 'PLYを読み込み、姿勢を推定しています…',
@@ -27,7 +31,14 @@ interface RegistrationAttempt {
   stored?: boolean
 }
 
-export function AvatarRegistration({ avatar, api }: { avatar: Me['avatar']; api: OtugeApi }) {
+export function AvatarRegistration({ avatar, api, isMock }: {
+  avatar: Me['avatar']
+  api: OtugeApi
+  isMock: boolean
+}) {
+  const { state } = useLocation()
+  const fromSettings = state?.fromSettings === true
+  const backTo = !isMock && !avatar ? '/' : fromSettings ? '/settings' : '/fortune'
   const [file, setFile] = useState<File | null>(null)
   const [fitArms, setFitArms] = useState(true)
   const [useGPU, setUseGPU] = useState(true)
@@ -179,10 +190,26 @@ export function AvatarRegistration({ avatar, api }: { avatar: Me['avatar']; api:
       setStatus(activeAvatar ? '分身を差し替えました。' : '分身を登録しました。')
     } catch (failure) {
       if (!mounted.current) return
-      if (failure instanceof ApiError && failure.status === 401) {
-        chooseFile(null)
-        setError('ログイン状態が変わりました。画面を開き直して、ファイルを選び直してください。')
-        return
+      if (failure instanceof ApiError) {
+        if (failure.status === 401) {
+          chooseFile(null)
+          setError('ログイン状態が変わりました。画面を開き直して、ファイルを選び直してください。')
+          return
+        }
+        const { code, fieldErrors } = failure.payload
+        if (code === 'avatar_object_missing' && attempt.current) {
+          attempt.current.stored = false
+          setStatus('')
+          setError('アップロードしたGVRMを確認できませんでした。「登録を再試行」を押して送信し直してください。')
+          return
+        }
+        if (fieldErrors?.file === 'invalid_gvrm' || fieldErrors?.byteSize === 'size_mismatch') {
+          chooseFile(file)
+          setError(fieldErrors.file === 'invalid_gvrm'
+            ? 'GVRMの形式を確認できませんでした。選択中のPLYを変換し直してください。'
+            : '送信したGVRMのサイズが一致しませんでした。選択中のPLYを変換し直してください。')
+          return
+        }
       }
       setStatus('')
       setError('登録を確認できませんでした。通信状態を確認し、「登録を再試行」を押してください。')
@@ -193,69 +220,104 @@ export function AvatarRegistration({ avatar, api }: { avatar: Me['avatar']; api:
   }
 
   return (
-    <>
-      <h1>{avatar ? '分身の差し替え' : '分身登録'}</h1>
-      <p>分身の登録状態 {activeAvatar ? '登録済み' : '未登録'}</p>
-      <h2>Scaniverseで撮影する</h2>
-      <ol>
-        <li>スプラットで撮影します。腕を体から少し離したAポーズで立ち、頭から足先まで入るように一周します。</li>
-        <li>必要に応じて背景をトリミングし、共有メニューの「Export Model」からPLY形式で端末に保存します。</li>
-        <li>保存したPLYを選んで変換します。登録時に送信するのは変換済みのGVRMだけです。</li>
-      </ol>
-      <AvatarCredits />
-      {saved ? (
-        <AppLink to={avatar ? '/settings' : '/fortune'}>{avatar ? '登録情報へ戻る' : 'オツゲへ進む'}</AppLink>
-      ) : (
-        <>
-          <label htmlFor="avatar-ply">PLYファイルを選択</label>{' '}
-          <input id="avatar-ply" type="file" disabled={busy} onChange={event => {
-            chooseFile(event.currentTarget.files?.[0] ?? null)
-            event.currentTarget.value = ''
-          }} />
-          {file && <p style={{ overflowWrap: 'anywhere' }}>選択中 {file.name}</p>}
-          <p>
-            <label htmlFor="avatar-conversion-mode">変換方式</label>{' '}
-            <select id="avatar-conversion-mode" value={mode} disabled={busy}
-              onChange={event => setUseGPU(event.currentTarget.value === 'GPU')}>
-              <option value="GPU">GPU</option>
-              <option value="CPU">CPU</option>
-            </select>
-          </p>
-          <p>
-            <label>
-              <input type="checkbox" checked={fitArms} disabled={busy}
-                onChange={event => setFitArms(event.currentTarget.checked)} />
-              腕の位置を自動補正する（おすすめ）
-            </label>
-          </p>
-          <button type="button" disabled={!file || busy} onClick={startConversion}>
-            {gvrm ? `${mode}で変換し直す` : error && file ? `${mode}で再試行` : `${mode}で変換する`}
-          </button>
-          {converting && <button type="button" onClick={cancelConversion}>変換をキャンセル</button>}
-        </>
-      )}
-      {status && <p role="status">{status}</p>}
-      {error && (
-        <div role="alert">
-          <p>{error}</p>
-          {!gvrm && <p>別のPLYで再試行できます。スマホで変換や表示ができない場合は、同じアカウントで対応するPCブラウザから登録してください。</p>}
-          {avatar && !saved && <p>差し替えは新しい分身の登録が確定してから反映されます。</p>}
-        </div>
-      )}
-      {request && (
-        <iframe key={request.run} ref={iframe} title="分身の3Dプレビュー" src={`${import.meta.env.BASE_URL}avatar-engine/index.html`}
-          style={{ width: '100%', height: 'clamp(16rem, 48dvh, 26rem)', border: 0 }}
-          aria-hidden={!gvrm} tabIndex={gvrm ? 0 : -1} />
-      )}
-      {gvrm && (
-        <>
-          <p>ドラッグで回転し、ピンチやスクロールで拡大できます。腕の見え方が気になる場合は、自動補正を切り替えて変換し直してください。</p>
-          {!currentPreview && <p>変更した設定で変換すると登録できます。</p>}
-          <button type="button" disabled={busy || !currentPreview} onClick={() => void register()}>
+    <div className="avatar-setup">
+      <SubHeader title={avatar ? 'アバターの差し替え' : 'アバター登録'} backTo={saved && !fromSettings ? '/fortune' : backTo} />
+      <div className="avatar-setup__body">
+        <h2>{avatar ? '分身を差し替える' : '分身を登録'}</h2>
+        {!saved && (
+          <>
+            <p className="avatar-setup__text">
+              外部アプリの<a href="https://scaniverse.com/" target="_blank" rel="noopener noreferrer">Scaniverse</a>で
+              撮影した自分の3DデータをPLY形式で書き出し、ここで端末内変換します。登録時に送信するのは変換済みのGVRMだけです。
+            </p>
+            <details className="avatar-setup__text">
+              <summary>撮影とPLY書き出しの手順</summary>
+              <ol>
+                <li>腕を体から少し離したAポーズで立ち、頭から足先まで入るように一周してスプラットで撮影します。</li>
+                <li>必要に応じて背景をトリミングし、共有メニューの「Export Model」からPLY形式で端末に保存します。</li>
+              </ol>
+            </details>
+
+            <input id="avatar-ply" className="avatar-setup__input" type="file" accept=".ply" disabled={busy} onChange={event => {
+              chooseFile(event.currentTarget.files?.[0] ?? null)
+              event.currentTarget.value = ''
+            }} />
+            <label htmlFor="avatar-ply" className="avatar-setup__pick">ファイルを選択</label>
+
+            <div className="avatar-setup__options">
+              <label htmlFor="avatar-conversion-mode">変換方式</label>
+              <select id="avatar-conversion-mode" value={mode} disabled={busy}
+                onChange={event => setUseGPU(event.currentTarget.value === 'GPU')}>
+                <option value="GPU">GPU</option>
+                <option value="CPU">CPU</option>
+              </select>
+              <label className="avatar-setup__correction">
+                <input type="checkbox" checked={fitArms} disabled={busy}
+                  onChange={event => setFitArms(event.currentTarget.checked)} />
+                腕の位置を自動補正する（おすすめ）
+              </label>
+            </div>
+
+            <div className="avatar-setup__preview" aria-label="プレビュー" role="region">
+              <span className="avatar-setup__preview-label">Preview</span>
+              <img className="avatar-setup__mark" src={decorativeMark} width={8.082} height={6.103} alt="" />
+              {request ? (
+                <iframe key={request.run} ref={iframe} className="avatar-setup__frame"
+                  title="分身の3Dプレビュー" src={`${import.meta.env.BASE_URL}avatar-engine/index.html`}
+                  aria-hidden={!gvrm} tabIndex={gvrm ? 0 : -1} />
+              ) : (
+                <p className="avatar-setup__status">
+                  {file ? `選択中：${file.name}` : avatar ? '分身は登録済みです。差し替える場合はファイルを選択してください。' : ''}
+                </p>
+              )}
+            </div>
+          </>
+        )}
+        {status && <p className="avatar-setup__text" role="status">{status}</p>}
+        {error && (
+          <div className="avatar-setup__text avatar-setup__error" role="alert">
+            <p>{error}</p>
+            {!gvrm && <p>別のPLYで再試行できます。スマホで変換や表示ができない場合は、同じアカウントで対応するPCブラウザから登録してください。</p>}
+            {avatar && !saved && <p>差し替えは新しい分身の登録が確定してから反映されます。</p>}
+          </div>
+        )}
+        {gvrm && (
+          <>
+            <p className="avatar-setup__text">ドラッグで回転し、ピンチやスクロールで拡大できます。腕の見え方が気になる場合は、自動補正を切り替えて変換し直してください。</p>
+            {!currentPreview && <p className="avatar-setup__text">変更した設定で変換すると登録できます。</p>}
+            <button type="button" className="avatar-setup__secondary" disabled={busy} onClick={startConversion}>
+              {`${mode}で変換し直す`}
+            </button>
+          </>
+        )}
+
+        {saved ? (
+          <ForwardLink to={fromSettings ? '/settings' : '/fortune'}>
+            {fromSettings ? '登録情報へ戻る' : 'オツゲへ進む'}
+          </ForwardLink>
+        ) : gvrm ? (
+          <ForwardButton type="button" disabled={busy || !currentPreview} onClick={() => void register()}>
             {attempt.current && error ? '登録を再試行' : activeAvatar ? 'この分身に差し替える' : 'この分身を登録する'}
-          </button>
-        </>
-      )}
-    </>
+          </ForwardButton>
+        ) : (
+          <ForwardButton type="button" disabled={!file || busy} onClick={startConversion}>
+            {error && file ? `${mode}で再試行` : `${mode}で変換する`}
+          </ForwardButton>
+        )}
+        {converting && (
+          <button type="button" className="avatar-setup__secondary" onClick={cancelConversion}>変換をキャンセル</button>
+        )}
+        {!saved && !busy && !fromSettings && (avatar || isMock) && (
+          <ForwardLink to="/fortune">
+            {avatar ? '登録済みの分身で進む' : '分身登録をスキップ（モック）'}
+          </ForwardLink>
+        )}
+
+        <section className="avatar-setup__credit" aria-labelledby="avatar-credit">
+          <h3 id="avatar-credit">Credit</h3>
+          <AvatarCredits />
+        </section>
+      </div>
+    </div>
   )
 }

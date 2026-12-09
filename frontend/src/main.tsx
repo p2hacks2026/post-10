@@ -35,7 +35,7 @@ async function start() {
       root.render(<main><p role="status">ログイン状態を確認しています…</p></main>)
       createLiveClient(url, key, base).observeRuntime(renderApp)
     } else {
-      renderApp({ api: null, signIn: null })
+      renderApp({ api: null, signIn: null, isAuthenticated: false })
     }
   } catch {
     root.render(<main><p role="alert">接続設定を確認してください。</p></main>)

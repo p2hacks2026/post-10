@@ -15,9 +15,10 @@ type AccountData =
   | { state: 'error'; unauthenticated: boolean }
   | { state: 'ready'; me: Me; latest?: LatestFortune; consent?: ConsentNotice }
 
-function nextSetup(me: Me) {
+function nextSetup(me: Me, isMock: boolean) {
   if (!me.profile.occupation || !me.profile.about || !me.consent.accepted) return '/setup'
-  if (!me.avatar) return '/setup/avatar'
+  // Only the mock allows skipping avatar registration while D-11 is undecided.
+  if (!isMock && !me.avatar) return '/setup/avatar'
   return '/fortune'
 }
 
@@ -27,7 +28,7 @@ export function AccountRoute({ screen }: { screen: Screen }) {
 }
 
 function AccountScreen({ screen }: { screen: Screen }) {
-  const { api } = useRuntime()
+  const { api, isMock = false } = useRuntime()
   const { search } = useLocation()
   const [data, setData] = useState<AccountData>({ state: 'loading' })
   const [revision, setRevision] = useState(0)
@@ -39,7 +40,7 @@ function AccountScreen({ screen }: { screen: Screen }) {
       if (!api) return
       try {
         const me = await api.getMe()
-        const latest = screen === 'fortune' && nextSetup(me) === '/fortune'
+        const latest = screen === 'fortune' && nextSetup(me, isMock) === '/fortune'
           ? await api.getLatestFortune() : undefined
         const consent = screen === 'setup' ? await api.getConsent() : undefined
         if (active) setData({ state: 'ready', me, latest, consent })
@@ -49,7 +50,7 @@ function AccountScreen({ screen }: { screen: Screen }) {
     }
     void load()
     return () => { active = false }
-  }, [api, screen, revision])
+  }, [api, isMock, screen, revision])
 
   function reload() {
     setData({ state: 'loading' })
@@ -65,13 +66,13 @@ function AccountScreen({ screen }: { screen: Screen }) {
   }
 
   const { me, latest, consent } = data
-  const next = nextSetup(me)
+  const next = nextSetup(me, isMock)
   if (screen === 'callback' || ((screen === 'fortune' || screen === 'settings') && next !== '/fortune')) {
     return <Navigate to={{ pathname: next, search }} replace />
   }
 
   if (screen === 'setup' && consent) return <ProfileSetup me={me} consent={consent} />
-  if (screen === 'avatar') return <AvatarRegistration avatar={me.avatar} api={api} />
+  if (screen === 'avatar') return <AvatarRegistration avatar={me.avatar} api={api} isMock={isMock} />
   if (screen === 'settings') return <EditProfile me={me} />
   if (latest) return <FortunePage me={me} latest={latest} onRefresh={reload} />
   return null

@@ -422,6 +422,12 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/otuge-api/index.ts"
 
+[functions.otuge-dispatch]
+enabled = true
+# The handler verifies the internal bearer secret before processing jobs.
+verify_jwt = false
+entrypoint = "./functions/otuge-dispatch/index.ts"
+
 [analytics]
 enabled = true
 port = 54327

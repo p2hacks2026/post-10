@@ -75,7 +75,7 @@ export type LatestFortune =
 
 export interface ErrorResponse {
   code: string
-  fieldErrors?: Partial<Record<keyof Profile, string>>
+  fieldErrors?: Partial<Record<keyof Profile | keyof AvatarUploadInput | 'file', string>>
 }
 
 export class ApiError extends Error {
