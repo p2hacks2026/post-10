@@ -1,6 +1,6 @@
 # 検証手順 — OTUGE Web MVP
 
-実装後に使う手順。開発ブランチのリポジトリ直下で実行する。コマンド名は実装時に整える前提で、現時点の設計ブランチにはアプリやテストの実行環境はない。
+開発ブランチのリポジトリ直下で実行する。FE単独の起動と各モック画面のURLは[フロントエンド開発手順](../../frontend/README.md)を参照。
 
 ## 準備と起動
 
@@ -9,20 +9,22 @@
 - 端末はAndroid ChromeとiPhone Safari、ユーザーはテスト用のA・B、素材は許可済みのPLY/GVRM/FBXを用意する。本人素材と秘密値はGitや報告に含めない。
 
 ```bash
-npm --prefix frontend install
+npm --prefix frontend ci
 npm --prefix frontend run dev
 npx supabase start
 npx supabase db reset --local
 npx supabase functions serve
 ```
 
-架空データの画面確認は最初の2コマンドで開始できる設計とする。DBリセットはテスト専用のローカル環境で実行する。Google認証と実端末の確認では、許可済みのコールバックを設定した開発用SupabaseとHTTPSフロントを使う。
+架空データの画面確認は最初の2コマンドで開始できる。DBリセットはテスト専用のローカル環境で実行する。Google認証と実端末の確認では、許可済みのコールバックを設定した開発用SupabaseとHTTPSフロントを使う。
 
 ```bash
-npm --prefix frontend run lint
 npm --prefix frontend run typecheck
-npm --prefix frontend test
 npm --prefix frontend run build
+
+# lint・単体テスト・E2Eのコマンドは後続タスクで追加
+npm --prefix frontend run lint
+npm --prefix frontend test
 npm --prefix frontend run test:e2e
 npx supabase test db
 ```

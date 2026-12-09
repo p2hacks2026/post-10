@@ -1,0 +1,27 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #232323;
+  background: #fafafa;
+  line-height: 1.6;
+}
+
+body { margin: 0; }
+.app-header, main, footer { padding: 1rem; }
+main { max-width: 42rem; margin: 0 auto; }
+.app-header { display: flex; justify-content: space-between; border-bottom: 1px solid #ddd; }
+nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+footer { border-top: 1px solid #ddd; text-align: center; }
+button, summary { font: inherit; }
+.card-placeholder {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  max-width: 22rem;
+  background: #e8e8e8;
+}
+
+.mock-nav {
+  border-bottom: 1px dashed #888;
+  padding: 0.5rem 1rem;
+}
+.mock-nav [aria-current] { font-weight: bold; }
