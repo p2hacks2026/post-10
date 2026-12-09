@@ -37,6 +37,8 @@
   padding: 18px var(--gutter);
 }
 .app-header.is-open .app-header__bar { background: var(--menu-bg); }
+/* Light header content on a light page (fortune screen, Figma main 16:247) needs the dark bar. */
+.app-shell[data-theme='light'] .app-header--light .app-header__bar { background: var(--color-ink); }
 .app-header__logo { display: block; }
 
 /* Two-line menu button. Open state matches the Figma X (lines at about +/-13deg). */

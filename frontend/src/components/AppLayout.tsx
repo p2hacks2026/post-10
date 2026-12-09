@@ -33,9 +33,10 @@ export function AppLayout() {
   const { pathname } = useLocation()
   const theme = themeFor(pathname)
   const entryPage = ['/', '/login', '/signup', '/setup', '/setup/avatar'].includes(pathname)
-  const showFooter = pathname !== '/fortune'
-  // Header content is light on the hero photo and on dark pages.
-  const lightHeader = theme !== 'light'
+  // Figma main (16:247): the fortune screen has a dark header and a credit-only footer (Footer variant 3).
+  const fortunePage = pathname === '/fortune'
+  // Header content is light on the hero photo, on dark pages and on the fortune screen.
+  const lightHeader = theme !== 'light' || fortunePage
   // The footer inverts the page: dark footer on light pages, light footer on dark pages.
   const lightFooter = theme === 'dark'
   const signedIn = accountPages.includes(pathname)
@@ -47,8 +48,8 @@ export function AppLayout() {
         <SiteHeader key={pathname} overlay={theme === 'hero'} light={lightHeader} links={menuLinks} pathname={pathname}
           showSignOut={signedIn} />
         <main className={entryPage ? 'app-main app-main--bleed' : 'app-main'}><Outlet /></main>
-        {showFooter && (
-          <footer className={`app-footer${lightFooter ? ' app-footer--light' : ''}`}>
+        <footer className={`app-footer${lightFooter ? ' app-footer--light' : ''}`}>
+          {!fortunePage && (
             <div className="app-footer__top">
               <img src={lightFooter ? logoDark : logoLight} width={112} height={24} alt="OTUGE" />
               <nav aria-label="フッター">
@@ -57,13 +58,13 @@ export function AppLayout() {
                   : <AppLink key={to} to={to}>{label}</AppLink>)}
               </nav>
             </div>
-            <div className="app-footer__bottom">
-              <img className="app-footer__rule" src={lightFooter ? footerRuleOnLight : footerRuleOnDark}
-                width={354} height={0.5} alt="" />
-              <small>©2026 pops7 All Rights Reserved.</small>
-            </div>
-          </footer>
-        )}
+          )}
+          <div className="app-footer__bottom">
+            <img className="app-footer__rule" src={lightFooter ? footerRuleOnLight : footerRuleOnDark}
+              width={354} height={0.5} alt="" />
+            <small>©2026 pops7 All Rights Reserved.</small>
+          </div>
+        </footer>
       </div>
     </PageThemeContext.Provider>
   )
