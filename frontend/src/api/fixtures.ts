@@ -76,6 +76,11 @@ export const scenarios = {
     label: '生成エラー', path: '/fortune', fortune: waiting,
     me: { ...registered, initialStatus: 'failed' }
   },
+  nextWaiting: { label: '公開待ち', path: '/fortune', me: registered, fortune: waiting },
+  // 描画失敗は FortunePage が開発用モックでだけ再現する（描画処理の接続まで）
+  renderFailed: { label: '描画失敗', path: '/fortune', me: registered, fortune: published },
+  // 画像URLの読込失敗も FortunePage が開発用モックでだけ再現する（描画処理の接続まで）
+  imageFailed: { label: '画像読込失敗', path: '/fortune', me: registered, fortune: published },
   expired: { label: '認証切れ', path: '/fortune', me: null, fortune: waiting },
   settings: { label: '登録情報編集', path: '/settings', me: registered, fortune: published }
 } satisfies Record<string, Scenario>
