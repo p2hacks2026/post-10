@@ -1,7 +1,12 @@
 -- OTUGE Fortune Target Time (Issue #15)
 -- Adds the predicted moment (target_at) to fortune slots and a suitable JST time window to poses.
---  * The target day is the JST day after the publish day; the time is drawn in 5-minute steps
---    from the pose's window when the run is claimed (generation start) and kept for retries.
+--  * The target day is always the JST day after the day the run starts. The time is drawn in
+--    5-minute steps from the pose's window when the run is claimed (generation start).
+--  * A retry on the same JST day keeps the slot, pose and moment. A retry on a later JST day keeps
+--    the slot and pose but draws a new moment for the new "tomorrow".
+--  * A run whose target day is no longer "tomorrow" (it crossed JST midnight) is never sent or
+--    published; it is returned to 'failed' so the same slot can be retried.
+--  * A published slot's body, moment, dates and pose are frozen.
 --  * The body stays date-free in the DB. GET /fortunes/latest composes "M月D日 HH:MM、本文".
 --  * Existing rows stay valid: NULL windows mean the whole day, NULL target_at means a legacy
 --    slot whose body is returned unchanged.
@@ -168,6 +173,19 @@ AS $$
   END;
 $$;
 
+-- True while the moment is still "tomorrow" relative to p_now in JST.
+CREATE OR REPLACE FUNCTION public.otuge_target_is_current(
+  p_target_at timestamptz,
+  p_now timestamptz
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path = public, pg_temp
+AS $$
+  SELECT (p_target_at AT TIME ZONE 'Asia/Tokyo')::date = (p_now AT TIME ZONE 'Asia/Tokyo')::date + 1;
+$$;
+
 -- ============================================================================
 -- 4. Claim: fix the target moment at generation start (scheduled -> generating)
 -- ============================================================================
@@ -263,12 +281,15 @@ BEGIN
     RETURN jsonb_build_object('claimed', false, 'reason', 'no_active_pose');
   END IF;
 
-  -- Reuse the moment fixed on a previous attempt (retry keeps date and time), else draw one
-  -- for the JST day after today from the pose's window.
-  v_target_at := COALESCE(
-    v_slot.target_at,
-    public.otuge_pick_target_at(v_today_jst + 1, v_pose.window_start, v_pose.window_end, random())
-  );
+  -- Same JST day as the previous attempt: keep its moment. Otherwise (first run, or a retry on a
+  -- later day) draw a new moment for the JST day after today from the same pose's window.
+  IF v_slot.target_at IS NOT NULL AND public.otuge_target_is_current(v_slot.target_at, p_now) THEN
+    v_target_at := v_slot.target_at;
+  ELSE
+    v_target_at := public.otuge_pick_target_at(
+      v_today_jst + 1, v_pose.window_start, v_pose.window_end, random()
+    );
+  END IF;
 
   v_run_token := gen_random_uuid();
   v_expires_at := p_now + make_interval(secs => GREATEST(COALESCE(p_lease_seconds, 60), 10));
@@ -345,7 +366,7 @@ END;
 $$;
 
 -- ============================================================================
--- 5. Complete: dates follow the fixed target moment (generating -> ready -> published)
+-- 5. Complete: publish only while the moment is still tomorrow (generating -> ready -> published)
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION public.complete_initial_fortune_slot(
@@ -421,16 +442,27 @@ BEGIN
     RETURN jsonb_build_object('completed', false, 'reason', 'consent_invalid');
   END IF;
 
-  -- The target day is the one fixed at claim time; the publish day is the day before it
-  -- (fortune_slots_dates_pair_check). published_at still records the real publication time.
-  -- Legacy runs claimed before 0003 have no target_at and keep the old "today + 1" rule.
-  IF v_slot.target_at IS NOT NULL THEN
-    v_target_jst := (v_slot.target_at AT TIME ZONE 'Asia/Tokyo')::date;
-    v_publish_jst := v_target_jst - 1;
-  ELSE
-    v_publish_jst := v_today_jst;
-    v_target_jst := v_today_jst + 1;
+  -- The run crossed JST midnight: its moment is no longer "tomorrow". Never publish a past
+  -- prediction. Return the same slot to 'failed' (retryable; the retry draws a new moment) and
+  -- drop the run token so this result can never be confirmed later.
+  IF v_slot.target_at IS NOT NULL AND NOT public.otuge_target_is_current(v_slot.target_at, p_now) THEN
+    UPDATE public.fortune_generation_inputs SET profile_snapshot = NULL WHERE fortune_slot_id = v_slot.id;
+    UPDATE public.fortune_slots
+    SET status = 'failed',
+        body = NULL,
+        body_source = NULL,
+        llm_error_code = NULL,
+        run_token = NULL,
+        run_token_expires_at = NULL
+    WHERE id = v_slot.id;
+    RETURN jsonb_build_object('completed', false, 'reason', 'target_date_expired');
   END IF;
+
+  -- Publish day = the real JST day of publication (= initial success day); target day = next day,
+  -- which equals target_at's JST day after the check above. Legacy runs claimed before 0003 have
+  -- no target_at and follow the same day rule.
+  v_publish_jst := v_today_jst;
+  v_target_jst := v_today_jst + 1;
 
   UPDATE public.fortune_slots
   SET status = 'ready',
@@ -463,6 +495,86 @@ BEGIN
   );
 END;
 $$;
+
+-- ============================================================================
+-- 5b. Preflight before contacting the LLM: also require the moment to still be "tomorrow"
+-- ============================================================================
+
+-- Adds p_now (simulated clock for tests). The 0002 signature is replaced; 0003 was not applied to
+-- the shared project when this changed, so callers only ever see this version there.
+DROP FUNCTION public.initial_fortune_can_generate(uuid, uuid, uuid, bigint, text, text);
+
+CREATE FUNCTION public.initial_fortune_can_generate(
+  p_slot_id uuid,
+  p_user_id uuid,
+  p_run_token uuid,
+  p_generation bigint,
+  p_required_notice_version text,
+  p_required_fields_version text,
+  p_now timestamptz DEFAULT now()
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.user_delivery_states d
+    JOIN public.fortune_slots f ON f.user_id = d.user_id
+    JOIN public.fortune_generation_inputs i ON i.fortune_slot_id = f.id
+    WHERE d.user_id = p_user_id
+      AND d.initial_completed_date IS NULL
+      AND d.generation = p_generation
+      AND public.otuge_delivery_is_active(d, (p_now AT TIME ZONE 'Asia/Tokyo')::date)
+      AND f.id = p_slot_id
+      AND f.slot_kind = 'initial'
+      AND f.status = 'generating'
+      AND f.generation = p_generation
+      AND f.run_token = p_run_token
+      AND f.run_token_expires_at > p_now
+      AND (f.target_at IS NULL OR public.otuge_target_is_current(f.target_at, p_now))
+      AND i.run_token = p_run_token
+      AND i.consent_notice_version = p_required_notice_version
+      AND i.consent_fields_version = p_required_fields_version
+      AND i.profile_snapshot IS NOT NULL
+      AND public.otuge_consent_is_valid(p_user_id, p_required_notice_version, p_required_fields_version)
+  );
+$$;
+
+-- ============================================================================
+-- 5c. Published slots are frozen (body, moment, dates, pose, avatar, status)
+-- ============================================================================
+
+-- published_at and prerendered_image_key stay writable for the internal publish/attach steps.
+CREATE OR REPLACE FUNCTION public.enforce_published_fortune_immutability()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF OLD.status = 'published'
+     AND (NEW.status IS DISTINCT FROM OLD.status
+          OR NEW.body IS DISTINCT FROM OLD.body
+          OR NEW.body_source IS DISTINCT FROM OLD.body_source
+          OR NEW.target_at IS DISTINCT FROM OLD.target_at
+          OR NEW.target_date IS DISTINCT FROM OLD.target_date
+          OR NEW.publish_date IS DISTINCT FROM OLD.publish_date
+          OR NEW.pose_version_id IS DISTINCT FROM OLD.pose_version_id
+          OR NEW.avatar_version_id IS DISTINCT FROM OLD.avatar_version_id) THEN
+    RAISE EXCEPTION 'published fortune content is immutable'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER fortune_slots_enforce_published_immutability
+  BEFORE UPDATE ON public.fortune_slots
+  FOR EACH ROW
+  EXECUTE FUNCTION public.enforce_published_fortune_immutability();
 
 -- ============================================================================
 -- 6. Latest fortune: compose the date into body and expose targetAt (JST ISO 8601)
@@ -521,5 +633,9 @@ $$;
 
 REVOKE ALL ON FUNCTION public.otuge_pick_target_at(date, time, time, double precision) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.otuge_compose_fortune_body(timestamptz, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.otuge_target_is_current(timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.initial_fortune_can_generate(uuid, uuid, uuid, bigint, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.otuge_pick_target_at(date, time, time, double precision) TO service_role;
 GRANT EXECUTE ON FUNCTION public.otuge_compose_fortune_body(timestamptz, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.otuge_target_is_current(timestamptz, timestamptz) TO service_role;
+GRANT EXECUTE ON FUNCTION public.initial_fortune_can_generate(uuid, uuid, uuid, bigint, text, text, timestamptz) TO service_role;

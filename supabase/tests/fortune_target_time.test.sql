@@ -139,44 +139,187 @@ SELECT ok((SELECT publish_date IS NULL AND target_date IS NULL FROM fortune_slot
   'Publish and target dates are not set until publication');
 
 -- ============================================================================
--- 4. Retry keeps the same moment, pose, and stores the fallback draft unmodified
+-- 4. Retry and JST day boundary (simulated clock, past dates so publications are visible)
 -- ============================================================================
 
-SELECT is(reserve_initial_fortune_slot(:'u4', 'notice', 'fields')->>'outcome', 'reserved', 'Reserve slot for u4');
-SELECT claim_initial_fortune_slot(:'u4', 'notice', 'fields') AS c4 \gset
+\set u5 '00000000-0000-0000-0000-0000000000a5'
+\set u6 '00000000-0000-0000-0000-0000000000a6'
+\set u7 '00000000-0000-0000-0000-0000000000a7'
+\set u8 '00000000-0000-0000-0000-0000000000a8'
+\set u9 '00000000-0000-0000-0000-0000000000a9'
+\set u10 '00000000-0000-0000-0000-0000000000b0'
+SELECT pg_temp.ready_user(:'u5') AS ready \gset
+SELECT pg_temp.ready_user(:'u6') AS ready \gset
+SELECT pg_temp.ready_user(:'u7') AS ready \gset
+SELECT pg_temp.ready_user(:'u8') AS ready \gset
+SELECT pg_temp.ready_user(:'u9') AS ready \gset
+SELECT pg_temp.ready_user(:'u10') AS ready \gset
+
+-- 4a. Same JST day retry (u4): 10:00 JST start fails, 12:00 JST retry keeps slot, pose and moment.
+SELECT is(reserve_initial_fortune_slot(:'u4', 'notice', 'fields', '2025-12-10 01:00+00')->>'outcome', 'reserved',
+  'u4 reserved at 10:00 JST');
+SELECT claim_initial_fortune_slot(:'u4', 'notice', 'fields', 60, '2025-12-10 01:00+00') AS c4 \gset
 SELECT (SELECT target_at FROM fortune_slots WHERE user_id = :'u4') AS first_target \gset
 SELECT is(fail_initial_fortune_slot((:'c4'::jsonb->>'slot_id')::uuid, :'u4',
   (:'c4'::jsonb->>'run_token')::uuid, 1)->>'failed', 'true', 'The first run fails');
-SELECT is(retry_failed_initial_fortune_slot(:'u4', 'notice', 'fields')->>'outcome', 'retried', 'Retry reschedules');
+SELECT is(retry_failed_initial_fortune_slot(:'u4', 'notice', 'fields', '2025-12-10 03:00+00')->>'outcome', 'retried',
+  'Same-day retry reschedules the same slot');
+SELECT claim_initial_fortune_slot(:'u4', 'notice', 'fields', 60, '2025-12-10 03:00+00') AS r4 \gset
+SELECT is(:'r4'::jsonb->>'slot_id', :'c4'::jsonb->>'slot_id', 'Same-day retry uses the same slot');
 SELECT is((SELECT target_at FROM fortune_slots WHERE user_id = :'u4'), :'first_target'::timestamptz,
-  'Retry scheduling keeps target_at');
-SELECT claim_initial_fortune_slot(:'u4', 'notice', 'fields', 60, now() + interval '3 days') AS r4 \gset
-SELECT is((SELECT target_at FROM fortune_slots WHERE user_id = :'u4'), :'first_target'::timestamptz,
-  'A later re-claim reuses the same target moment');
-SELECT is(:'r4'::jsonb->>'target_time', :'c4'::jsonb->>'target_time', 'The LLM receives the same time on retry');
-SELECT is(:'r4'::jsonb->>'draft_body', :'c4'::jsonb->>'draft_body', 'The same pose draft is reused');
+  'Same-day retry keeps target_at');
+SELECT is(:'r4'::jsonb->>'target_time', :'c4'::jsonb->>'target_time', 'Same-day retry sends the same time to the LLM');
+SELECT is(:'r4'::jsonb->>'draft_body', :'c4'::jsonb->>'draft_body', 'Same-day retry keeps the pose and its draft');
 
+-- Fallback publication on the same day.
 SELECT is(complete_initial_fortune_slot((:'r4'::jsonb->>'slot_id')::uuid, :'u4', (:'r4'::jsonb->>'run_token')::uuid, 1,
-  :'r4'::jsonb->>'draft_body', 'fallback_draft', 'timeout', 'notice', 'fields')->>'completed', 'true',
+  :'r4'::jsonb->>'draft_body', 'fallback_draft', 'timeout', 'notice', 'fields', '2025-12-10 03:00:20+00')->>'completed', 'true',
   'Fallback publishes');
 SELECT is((SELECT body FROM fortune_slots WHERE user_id = :'u4'), '  布団の中で、明日の目覚ましを一つ増やしている。  ',
   'Fallback draft is stored unmodified and without a date');
-SELECT ok((SELECT target_date = (target_at AT TIME ZONE 'Asia/Tokyo')::date AND publish_date = target_date - 1
-  AND published_at IS NOT NULL FROM fortune_slots WHERE user_id = :'u4'),
-  'Dates follow the fixed moment; published_at is separate');
+SELECT ok((SELECT f.publish_date = '2025-12-10' AND f.target_date = '2025-12-11'
+    AND (f.target_at AT TIME ZONE 'Asia/Tokyo')::date = f.target_date
+    AND (f.published_at AT TIME ZONE 'Asia/Tokyo')::date = f.publish_date
+    AND d.initial_completed_date = f.publish_date
+  FROM fortune_slots f JOIN user_delivery_states d USING (user_id) WHERE f.user_id = :'u4'),
+  'publish_date = JST day of published_at = initial_completed_date; target_date = next day = target_at day');
 
 SELECT get_latest_fortune(:'u4') AS latest4 \gset
 SELECT is(:'latest4'::jsonb->'fortune'->>'body',
   (SELECT to_char(target_at AT TIME ZONE 'Asia/Tokyo', 'FMMM"月"FMDD"日" HH24:MI') FROM fortune_slots WHERE user_id = :'u4')
     || '、布団の中で、明日の目覚ましを一つ増やしている。',
-  'Latest body is "M月D日 HH:MM、本文" for the fallback too');
+  'Fallback is shown as "M月D日 HH:MM、原案"');
 SELECT is(:'latest4'::jsonb->'fortune'->>'targetAt',
   (SELECT to_char(target_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD"T"HH24:MI:SS"+09:00"') FROM fortune_slots WHERE user_id = :'u4'),
   'targetAt is returned as JST ISO 8601');
 SELECT is(get_latest_fortune(:'u4'), :'latest4'::jsonb, 'Re-reading returns the identical result');
 
+-- Published content is frozen.
+SELECT throws_ok($$UPDATE fortune_slots SET body = '書き換え。' WHERE user_id = '00000000-0000-0000-0000-0000000000a4'$$,
+  '23514', 'published fortune content is immutable', 'Published body cannot change');
+SELECT throws_ok($$UPDATE fortune_slots SET target_at = target_at + interval '5 minutes' WHERE user_id = '00000000-0000-0000-0000-0000000000a4'$$,
+  '23514', 'published fortune content is immutable', 'Published target_at cannot change');
+SELECT throws_ok($$UPDATE fortune_slots SET pose_version_id = NULL WHERE user_id = '00000000-0000-0000-0000-0000000000a4'$$,
+  '23514', NULL, 'Published pose cannot change');
+SELECT lives_ok($$UPDATE fortune_slots SET prerendered_image_key = user_id || '/initial.png' WHERE user_id = '00000000-0000-0000-0000-0000000000a4'$$,
+  'An image can still be attached to the published slot');
+SELECT is(get_latest_fortune(:'u4')->'fortune'->>'body', :'latest4'::jsonb->'fortune'->>'body',
+  'Attaching an image keeps the published body and moment');
+SELECT is(retry_failed_initial_fortune_slot(:'u4', 'notice', 'fields', '2025-12-11 03:00+00')->>'reason',
+  'initial_completed', 'A published initial slot is never retried');
+
+-- 4b. Next-day retry (u5): failed on Dec 10 JST, retried Dec 11 JST -> targets Dec 12, same slot and pose.
+SELECT is(reserve_initial_fortune_slot(:'u5', 'notice', 'fields', '2025-12-10 01:00+00')->>'outcome', 'reserved', 'u5 reserved');
+SELECT claim_initial_fortune_slot(:'u5', 'notice', 'fields', 60, '2025-12-10 01:00+00') AS c5 \gset
+SELECT (SELECT pose_version_id FROM fortune_slots WHERE user_id = :'u5') AS pose5 \gset
+SELECT is(:'c5'::jsonb->>'target_date', '2025-12-11', 'First run targets Dec 11');
+SELECT is(fail_initial_fortune_slot((:'c5'::jsonb->>'slot_id')::uuid, :'u5', (:'c5'::jsonb->>'run_token')::uuid, 1)->>'failed',
+  'true', 'u5 first run fails');
+SELECT is(retry_failed_initial_fortune_slot(:'u5', 'notice', 'fields', '2025-12-11 00:00+00')->>'outcome', 'retried',
+  'Next-day retry reschedules');
+SELECT claim_initial_fortune_slot(:'u5', 'notice', 'fields', 60, '2025-12-11 00:00+00') AS r5 \gset
+SELECT is(:'r5'::jsonb->>'slot_id', :'c5'::jsonb->>'slot_id', 'Next-day retry uses the same slot');
+SELECT is((SELECT pose_version_id FROM fortune_slots WHERE user_id = :'u5'), :'pose5'::uuid, 'Next-day retry keeps the pose');
+SELECT is(:'r5'::jsonb->>'target_date', '2025-12-12', 'Next-day retry targets the new tomorrow (Dec 12)');
+SELECT ok((:'r5'::jsonb->>'target_time')::time <= '02:00' OR (:'r5'::jsonb->>'target_time')::time >= '22:00',
+  'The new moment is drawn from the same pose window');
+SELECT is(complete_initial_fortune_slot((:'r5'::jsonb->>'slot_id')::uuid, :'u5', (:'r5'::jsonb->>'run_token')::uuid, 1,
+  '寝ている。', 'llm', NULL, 'notice', 'fields', '2025-12-11 00:00:30+00')->>'completed', 'true', 'Next-day retry publishes');
+SELECT ok((SELECT f.publish_date = '2025-12-11' AND f.target_date = '2025-12-12' AND d.initial_completed_date = '2025-12-11'
+  FROM fortune_slots f JOIN user_delivery_states d USING (user_id) WHERE f.user_id = :'u5'),
+  'Next-day retry: success day Dec 11, target Dec 12');
+SELECT is(get_latest_fortune(:'u5')->'fortune'->>'body',
+  to_char((SELECT target_at FROM fortune_slots WHERE user_id = :'u5') AT TIME ZONE 'Asia/Tokyo', '"12月12日 "HH24:MI') || '、寝ている。',
+  'A short LLM body is shown with the new date');
+
+-- 4c. Retry three days later (u6): the old Dec 11 prediction is never published.
+SELECT is(reserve_initial_fortune_slot(:'u6', 'notice', 'fields', '2025-12-10 01:00+00')->>'outcome', 'reserved', 'u6 reserved');
+SELECT claim_initial_fortune_slot(:'u6', 'notice', 'fields', 60, '2025-12-10 01:00+00') AS c6 \gset
+SELECT is(fail_initial_fortune_slot((:'c6'::jsonb->>'slot_id')::uuid, :'u6', (:'c6'::jsonb->>'run_token')::uuid, 1)->>'failed',
+  'true', 'u6 first run fails');
+SELECT is(retry_failed_initial_fortune_slot(:'u6', 'notice', 'fields', '2025-12-13 01:00+00')->>'outcome', 'retried',
+  'Retry three days later reschedules');
+SELECT claim_initial_fortune_slot(:'u6', 'notice', 'fields', 60, '2025-12-13 01:00+00') AS r6 \gset
+SELECT is(:'r6'::jsonb->>'target_date', '2025-12-14', 'Three days later the target is Dec 14, not Dec 11');
+SELECT is(complete_initial_fortune_slot((:'r6'::jsonb->>'slot_id')::uuid, :'u6', (:'r6'::jsonb->>'run_token')::uuid, 1,
+  '湯を沸かす。', 'llm', NULL, 'notice', 'fields', '2025-12-13 01:00:30+00')->>'completed', 'true', 'u6 publishes');
+SELECT ok(get_latest_fortune(:'u6')->'fortune'->>'body' LIKE '12月14日 %、湯を沸かす。', 'Shown date is Dec 14');
+SELECT ok((SELECT target_date = '2025-12-14' AND publish_date = '2025-12-13' FROM fortune_slots WHERE user_id = :'u6'),
+  'No past prediction is published');
+
+-- 4d. Start at 23:59 JST, LLM answers after 00:00 JST (u7).
+SELECT is(reserve_initial_fortune_slot(:'u7', 'notice', 'fields', '2025-12-20 14:59:00+00')->>'outcome', 'reserved', 'u7 reserved');
+SELECT claim_initial_fortune_slot(:'u7', 'notice', 'fields', 120, '2025-12-20 14:59:00+00') AS c7 \gset
+SELECT is(:'c7'::jsonb->>'target_date', '2025-12-21', 'Started 23:59 JST Dec 20 -> targets Dec 21');
+SELECT ok(initial_fortune_can_generate((:'c7'::jsonb->>'slot_id')::uuid, :'u7', (:'c7'::jsonb->>'run_token')::uuid, 1,
+  'notice', 'fields', '2025-12-20 14:59:30+00'), 'Before midnight the run may contact the LLM');
+SELECT ok(NOT initial_fortune_can_generate((:'c7'::jsonb->>'slot_id')::uuid, :'u7', (:'c7'::jsonb->>'run_token')::uuid, 1,
+  'notice', 'fields', '2025-12-20 15:00:05+00'), 'After midnight the stale run must not contact the LLM');
+SELECT is(complete_initial_fortune_slot((:'c7'::jsonb->>'slot_id')::uuid, :'u7', (:'c7'::jsonb->>'run_token')::uuid, 1,
+  '古い予言。', 'llm', NULL, 'notice', 'fields', '2025-12-20 15:00:10+00')->>'reason', 'target_date_expired',
+  'A result arriving at 00:00:10 JST for "Dec 21" is not published');
+SELECT ok((SELECT status = 'failed' AND body IS NULL AND run_token IS NULL AND published_at IS NULL
+  FROM fortune_slots WHERE user_id = :'u7'), 'The slot returns to failed (retryable) and drops the old token');
+SELECT ok((SELECT profile_snapshot IS NULL FROM fortune_generation_inputs WHERE user_id = :'u7'),
+  'The profile snapshot of the stale run is cleared');
+SELECT is(get_latest_fortune(:'u7'), '{"status":"waiting"}'::jsonb, 'Nothing is shown for the stale run');
+SELECT is(complete_initial_fortune_slot((:'c7'::jsonb->>'slot_id')::uuid, :'u7', (:'c7'::jsonb->>'run_token')::uuid, 1,
+  '古い予言。', 'llm', NULL, 'notice', 'fields', '2025-12-20 15:00:20+00')->>'reason', 'stale_run',
+  'The old token cannot be confirmed later');
+SELECT is(retry_failed_initial_fortune_slot(:'u7', 'notice', 'fields', '2025-12-20 15:01:00+00')->>'outcome', 'retried',
+  'The same slot can be retried');
+SELECT claim_initial_fortune_slot(:'u7', 'notice', 'fields', 60, '2025-12-20 15:01:00+00') AS r7 \gset
+SELECT is(:'r7'::jsonb->>'slot_id', :'c7'::jsonb->>'slot_id', 'Retry after midnight keeps the slot');
+SELECT is(:'r7'::jsonb->>'target_date', '2025-12-22', 'Retry after midnight targets Dec 22');
+SELECT is(complete_initial_fortune_slot((:'c7'::jsonb->>'slot_id')::uuid, :'u7', (:'c7'::jsonb->>'run_token')::uuid, 1,
+  '古い予言。', 'llm', NULL, 'notice', 'fields', '2025-12-20 15:01:05+00')->>'reason', 'stale_run',
+  'The old token cannot overwrite the new run');
+SELECT is(complete_initial_fortune_slot((:'r7'::jsonb->>'slot_id')::uuid, :'u7', (:'r7'::jsonb->>'run_token')::uuid, 1,
+  :'r7'::jsonb->>'draft_body', 'fallback_draft', 'timeout', 'notice', 'fields', '2025-12-20 15:01:10+00')->>'completed', 'true',
+  'The new run publishes (fallback)');
+SELECT ok((SELECT f.publish_date = '2025-12-21' AND f.target_date = '2025-12-22' AND d.initial_completed_date = '2025-12-21'
+    AND (f.published_at AT TIME ZONE 'Asia/Tokyo')::date = '2025-12-21' AND f.body_source = 'fallback_draft'
+  FROM fortune_slots f JOIN user_delivery_states d USING (user_id) WHERE f.user_id = :'u7'),
+  'Success day is the real publish day (Dec 21), target Dec 22');
+SELECT ok(get_latest_fortune(:'u7')->'fortune'->>'body' LIKE '12月22日 %、布団の中で、明日の目覚ましを一つ増やしている。',
+  'Fallback after midnight is shown with the new date');
+SELECT is((SELECT count(*) FROM fortune_slots WHERE user_id = :'u7'), 1::bigint, 'Still exactly one initial slot');
+
+-- 4e. Paused slot resumed on a later day (u8) draws a new moment; same slot and pose.
+SELECT is(reserve_initial_fortune_slot(:'u8', 'notice', 'fields', '2025-12-10 01:00+00')->>'outcome', 'reserved', 'u8 reserved');
+SELECT claim_initial_fortune_slot(:'u8', 'notice', 'fields', 60, '2025-12-10 01:00+00') AS c8 \gset
+SELECT is(fail_initial_fortune_slot((:'c8'::jsonb->>'slot_id')::uuid, :'u8', (:'c8'::jsonb->>'run_token')::uuid, 1)->>'failed',
+  'true', 'u8 run fails');
+UPDATE fortune_slots SET status = 'paused' WHERE user_id = :'u8';
+SELECT is(reserve_initial_fortune_slot(:'u8', 'notice', 'fields', '2025-12-12 01:00+00')->>'outcome', 'resumed_scheduled',
+  'Paused slot resumes on a later day');
+SELECT claim_initial_fortune_slot(:'u8', 'notice', 'fields', 60, '2025-12-12 01:00+00') AS r8 \gset
+SELECT is(:'r8'::jsonb->>'target_date', '2025-12-13', 'Resumed run targets the day after resumption');
+
+-- 4f. Consent revoked while generating (u9): no send, no publish, even near midnight.
+SELECT is(reserve_initial_fortune_slot(:'u9', 'notice', 'fields', '2025-12-10 01:00+00')->>'outcome', 'reserved', 'u9 reserved');
+SELECT claim_initial_fortune_slot(:'u9', 'notice', 'fields', 60, '2025-12-10 01:00+00') AS c9 \gset
+DELETE FROM llm_consents WHERE user_id = :'u9';
+SELECT ok(NOT initial_fortune_can_generate((:'c9'::jsonb->>'slot_id')::uuid, :'u9', (:'c9'::jsonb->>'run_token')::uuid, 1,
+  'notice', 'fields', '2025-12-10 01:00:10+00'), 'Revoked consent blocks the send');
+SELECT is(complete_initial_fortune_slot((:'c9'::jsonb->>'slot_id')::uuid, :'u9', (:'c9'::jsonb->>'run_token')::uuid, 1,
+  '原案。', 'fallback_draft', 'timeout', 'notice', 'fields', '2025-12-10 01:00:20+00')->>'reason', 'consent_invalid',
+  'Revoked consent blocks publication');
+
+-- 4g. Legacy run claimed before 0003 (u10: target_at NULL while generating) still completes.
+SELECT is(reserve_initial_fortune_slot(:'u10', 'notice', 'fields', '2025-12-10 01:00+00')->>'outcome', 'reserved', 'u10 reserved');
+SELECT claim_initial_fortune_slot(:'u10', 'notice', 'fields', 60, '2025-12-10 01:00+00') AS c10 \gset
+UPDATE fortune_slots SET target_at = NULL WHERE user_id = :'u10';
+SELECT is(complete_initial_fortune_slot((:'c10'::jsonb->>'slot_id')::uuid, :'u10', (:'c10'::jsonb->>'run_token')::uuid, 1,
+  '旧来の本文。', 'llm', NULL, 'notice', 'fields', '2025-12-10 01:00:20+00')->>'completed', 'true', 'Legacy in-flight run publishes');
+SELECT ok((SELECT publish_date = '2025-12-10' AND target_date = '2025-12-11' AND target_at IS NULL
+  FROM fortune_slots WHERE user_id = :'u10'), 'Legacy run uses the publish day + 1 rule');
+SELECT is(get_latest_fortune(:'u10')->'fortune'->>'body', '旧来の本文。', 'Legacy published body is returned as stored');
+SELECT ok(get_latest_fortune(:'u10')->'fortune' ? 'targetAt'
+  AND get_latest_fortune(:'u10')->'fortune'->'targetAt' = 'null'::jsonb, 'Legacy targetAt is null');
+
 -- ============================================================================
--- 5. Composition rules and legacy data
+-- 5. Composition rules and constraints
 -- ============================================================================
 
 SELECT is(otuge_compose_fortune_body('2026-12-11 04:25+00', '普段通話することは少ない人と、ぎこちなく通話する。'),
@@ -189,17 +332,16 @@ SELECT is(otuge_compose_fortune_body('2026-12-11 04:25+00', '13:25、寝てい�
   'A body that already has a time is not prefixed twice');
 SELECT is(otuge_compose_fortune_body(NULL, '旧来の本文。'), '旧来の本文。', 'Legacy slots keep their body');
 
--- A legacy published slot (before 0003: no target_at) is still returned unchanged.
-UPDATE fortune_slots SET target_at = NULL WHERE user_id = :'u4';
-SELECT is(get_latest_fortune(:'u4')->'fortune'->>'body', '  布団の中で、明日の目覚ましを一つ増やしている。  ',
-  'Legacy published body is returned as stored');
-SELECT ok(get_latest_fortune(:'u4')->'fortune' ? 'targetAt'
-  AND get_latest_fortune(:'u4')->'fortune'->'targetAt' = 'null'::jsonb, 'Legacy targetAt is null');
-
 SELECT throws_ok($$UPDATE fortune_slots SET target_at = target_at + interval '1 minute'
   WHERE user_id = '00000000-0000-0000-0000-0000000000a1'$$, '23514', NULL, 'target_at must be on a 5-minute mark');
-SELECT throws_ok($$UPDATE fortune_slots SET target_at = date_trunc('hour', now()) - interval '30 days'
-  WHERE user_id = '00000000-0000-0000-0000-0000000000a4'$$, '23514', NULL, 'target_at must lie on target_date (JST)');
+INSERT INTO auth.users (id) VALUES ('00000000-0000-0000-0000-0000000000b1');
+SELECT throws_ok($$INSERT INTO fortune_slots (user_id, slot_kind, status, publish_date, target_date, target_at)
+  VALUES ('00000000-0000-0000-0000-0000000000b1', 'initial', 'scheduled', '2025-12-10', '2025-12-11', '2025-12-12 03:00+00')$$,
+  '23514', 'new row for relation "fortune_slots" violates check constraint "fortune_slots_target_at_check"',
+  'target_at must lie on target_date (JST)');
+SELECT lives_ok($$INSERT INTO fortune_slots (user_id, slot_kind, status, publish_date, target_date, target_at)
+  VALUES ('00000000-0000-0000-0000-0000000000b1', 'initial', 'scheduled', '2025-12-10', '2025-12-11', '2025-12-11 03:00+00')$$,
+  'A matching target_at and target_date is accepted');
 
 -- ============================================================================
 -- 6. Access control regression
