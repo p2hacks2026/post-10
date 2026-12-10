@@ -4,7 +4,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
 SET LOCAL search_path TO public, extensions;
 SET LOCAL timezone TO 'UTC';
-SELECT plan(96);
+SELECT plan(121);
 
 \set a '00000000-0000-0000-0000-0000000000d1'
 \set b '00000000-0000-0000-0000-0000000000d2'
@@ -172,7 +172,7 @@ SELECT is(get_latest_fortune(:'a', '2026-12-10 15:07+00')->>'status', 'published
 SELECT (pg_temp.slot(:'a')).body AS body_a, get_latest_fortune(:'a', '2026-12-10 15:07+00') AS latest_a \gset
 
 -- ============================================================================
--- 5. Stop after publication: hide but keep; resume shows the same result next day
+-- 5. Stop after publication: hide but keep; never show it again after resuming (D-02)
 -- ============================================================================
 
 INSERT INTO fortune_slots (user_id, slot_kind, status, publish_date, target_date,
@@ -201,13 +201,23 @@ SELECT is(get_latest_fortune(:'a', '2026-12-11 03:01+00'), '{"status":"stopped"}
   'Stopped hides the published latest fortune');
 SELECT throws_ok($$UPDATE fortune_slots SET body = 'x' WHERE user_id = '00000000-0000-0000-0000-0000000000d1'
   AND slot_kind = 'initial'$$, '23514', NULL, 'Published content stays immutable');
+SELECT throws_ok($$UPDATE fortune_slots SET generation = generation + 1
+  WHERE user_id = '00000000-0000-0000-0000-0000000000d1' AND slot_kind = 'initial'$$, '23514', NULL,
+  'The generation of a published slot is immutable (it decides visibility)');
+SELECT ok((pg_temp.slot(:'a')).generation < pg_temp.gen(:'a'),
+  'The stop leaves the published slot in an older generation');
 
 SELECT is(set_delivery_enabled(:'a', true, '2026-12-11 03:05+00')->>'resumeOn', '2026-12-12',
   'Resume after publication starts 12/12');
-SELECT is(get_latest_fortune(:'a', '2026-12-11 14:59+00'), '{"status":"stopped"}'::jsonb,
-  'Still hidden at 12/11 23:59 JST');
-SELECT is(get_latest_fortune(:'a', '2026-12-11 15:00+00'), :'latest_a'::jsonb,
-  'The same published fortune is visible again from 12/12 00:00 JST');
+SELECT is(get_latest_fortune(:'a', '2026-12-11 14:59:59+00'), '{"status":"stopped"}'::jsonb,
+  'Still hidden at 12/11 23:59:59 JST (waiting for resume)');
+SELECT is(get_latest_fortune(:'a', '2026-12-11 15:00+00'), '{"status":"waiting"}'::jsonb,
+  'From 12/12 00:00 JST: waiting for a new result, the pre-stop fortune is not shown again');
+SELECT is(get_latest_fortune(:'a', '2026-12-12 14:59:59+00'), '{"status":"waiting"}'::jsonb,
+  'The pre-stop fortune stays hidden for the whole resume day');
+SELECT ok((pg_temp.slot(:'a')).status = 'published' AND (pg_temp.slot(:'a')).body = :'body_a'
+  AND (SELECT latest_fortune_slot_id FROM user_delivery_states WHERE user_id = :'a') = :'slot_a'::uuid,
+  'The pre-stop result and the latest ID are still kept internally');
 
 -- Stop while waiting for resume, then resume again on the same day: still the next day only.
 SELECT is(set_delivery_enabled(:'a', false, '2026-12-11 04:00+00')->>'outcome', 'stopped',
@@ -216,6 +226,39 @@ SELECT is((SELECT resume_on FROM user_delivery_states WHERE user_id = :'a'), NUL
   'Stop clears the pending resume date');
 SELECT is(set_delivery_enabled(:'a', true, '2026-12-11 04:01+00')->>'resumeOn', '2026-12-12',
   'Resume again on the same day keeps the next day');
+SELECT is(get_latest_fortune(:'a', '2026-12-11 15:00+00'), '{"status":"waiting"}'::jsonb,
+  'After a second stop/resume the pre-stop fortune is still not shown');
+
+-- A new result of the current generation is published after resuming (stands in for the future
+-- daily run, which publishes with the current generation like complete_initial_fortune_slot).
+INSERT INTO fortune_slots (user_id, slot_kind, status, generation, publish_date, target_date,
+  scheduled_generate_at, scheduled_publish_at, avatar_version_id, pose_version_id, body, body_source,
+  published_at)
+SELECT :'a', 'daily', 'published', pg_temp.gen(:'a'), '2026-12-12', '2026-12-13',
+  '2026-12-11 23:00+00', '2026-12-11 23:30+00', avatar_version_id, pose_version_id, '再開後の予言', 'llm',
+  '2026-12-11 23:30+00'
+FROM fortune_slots WHERE id = :'slot_a'
+RETURNING id AS slot_new \gset
+UPDATE user_delivery_states SET latest_fortune_slot_id = :'slot_new' WHERE user_id = :'a';
+SELECT is(get_latest_fortune(:'a', '2026-12-11 23:29+00'), '{"status":"waiting"}'::jsonb,
+  'Before the new publication time: still waiting');
+SELECT is(get_latest_fortune(:'a', '2026-12-11 23:30+00')->'fortune'->>'id', :'slot_new',
+  'The new result published after resuming is shown');
+SELECT is(get_latest_fortune(:'a', '2026-12-11 23:30+00')->'fortune'->>'body', '再開後の予言',
+  'It carries the new body');
+
+-- Third cycle: stop and resume again; the post-resume result is hidden too and never comes back.
+SELECT is(set_delivery_enabled(:'a', false, '2026-12-12 01:00+00')->>'outcome', 'stopped', 'Third stop');
+SELECT is(get_latest_fortune(:'a', '2026-12-12 01:01+00'), '{"status":"stopped"}'::jsonb,
+  'Third stop hides the post-resume result');
+SELECT is(set_delivery_enabled(:'a', true, '2026-12-12 01:05+00')->>'resumeOn', '2026-12-13',
+  'Third resume starts 12/13');
+SELECT is(get_latest_fortune(:'a', '2026-12-12 14:59:59+00'), '{"status":"stopped"}'::jsonb,
+  'Third cycle: still stopped at 12/12 23:59:59 JST');
+SELECT is(get_latest_fortune(:'a', '2026-12-12 15:00+00'), '{"status":"waiting"}'::jsonb,
+  'Third cycle: from 12/13 00:00 JST neither older result is shown');
+SELECT is((SELECT count(*) FROM fortune_slots WHERE user_id = :'a' AND status = 'published'), 2::bigint,
+  'Both published results are kept internally');
 
 -- ============================================================================
 -- 6. Stop after the body was confirmed but before publication (ready), and from failed
@@ -268,39 +311,83 @@ SELECT is((SELECT count(*) FROM resume_due_initial_fortune_slots('notice', 'fiel
 SELECT is((pg_temp.slot(:'f')).status, 'scheduled', 'F: initial slot scheduled');
 
 -- ============================================================================
--- 7. Storage follows the delivery state (D-02); active avatar remains readable
+-- 7. Storage follows the delivery state and the generation rule (D-02); active avatar stays readable
 -- ============================================================================
+-- Storage policies use the real clock (now()), so the published times are moved just before now().
 
-UPDATE user_delivery_states SET delivery_enabled = true, resume_on = NULL WHERE user_id = :'a';
-UPDATE fortune_slots SET published_at = now() - interval '1 minute' WHERE id = :'slot_a';
-UPDATE fortune_slots SET prerendered_image_key = :'a' || '/initial.png' WHERE id = :'slot_a';
--- Make the published avatar differ from the active one so only the "published latest" path applies.
+\set av2 'aaaaaaaa-0000-0000-0000-0000000000d1'
+\set av3 'aaaaaaaa-0000-0000-0000-0000000000d2'
 INSERT INTO avatar_versions (id, user_id, object_key, byte_size, status, registered_at)
-VALUES ('aaaaaaaa-0000-0000-0000-0000000000d1', :'a', :'a' || '/avatar-2.gvrm', 12, 'ready', now());
-UPDATE profiles SET active_avatar_version_id = 'aaaaaaaa-0000-0000-0000-0000000000d1' WHERE user_id = :'a';
+VALUES (:'av2', :'a', :'a' || '/avatar-2.gvrm', 12, 'ready', now()),
+       (:'av3', :'a', :'a' || '/avatar-3.gvrm', 12, 'ready', now());
+-- The active avatar is avatar-3, so the other avatars are readable only through a latest result.
+UPDATE profiles SET active_avatar_version_id = :'av3' WHERE user_id = :'a';
 SELECT (SELECT object_key FROM avatar_versions WHERE id = (pg_temp.slot(:'a')).avatar_version_id) AS old_avatar_key \gset
+UPDATE user_delivery_states SET delivery_enabled = true, resume_on = NULL WHERE user_id = :'a';
+UPDATE fortune_slots SET published_at = now() - interval '1 minute', prerendered_image_key = :'a' || '/initial.png'
+WHERE id = :'slot_a';
 
+-- 7a. Delivery is active again, but the latest ID still points to a pre-stop result.
+UPDATE user_delivery_states SET latest_fortune_slot_id = :'slot_a' WHERE user_id = :'a';
+SELECT is(get_latest_fortune(:'a')->>'status', 'waiting', 'Active again with only a pre-stop result: waiting');
 SELECT set_config('request.jwt.claim.sub', :'a', true);
 SELECT set_config('request.jwt.claims', json_build_object('sub', :'a', 'role', 'authenticated')::text, true);
 SET LOCAL ROLE authenticated;
-SELECT ok(can_read_fortune_image_object('fortune-images', :'a' || '/initial.png'),
-  'Active: latest image readable');
-SELECT ok(can_read_avatar_object('avatars', :'old_avatar_key'), 'Active: avatar of the latest readable');
-RESET ROLE;
-UPDATE user_delivery_states SET delivery_enabled = false WHERE user_id = :'a';
-SET LOCAL ROLE authenticated;
 SELECT ok(NOT can_read_fortune_image_object('fortune-images', :'a' || '/initial.png'),
-  'Stopped: latest image not readable');
+  'Active again: the pre-stop image is not readable');
 SELECT ok(NOT can_read_avatar_object('avatars', :'old_avatar_key'),
-  'Stopped: avatar reachable only through the latest is not readable');
+  'Active again: an avatar reachable only through the pre-stop result is not readable');
+SELECT ok(can_read_avatar_object('avatars', :'a' || '/avatar-3.gvrm'), 'The active avatar is readable');
+RESET ROLE;
+
+-- 7b. A result of the current generation (with avatar-2) becomes the latest.
+INSERT INTO fortune_slots (user_id, slot_kind, status, generation, publish_date, target_date,
+  scheduled_generate_at, scheduled_publish_at, avatar_version_id, pose_version_id, body, body_source,
+  published_at, prerendered_image_key)
+VALUES (:'a', 'daily', 'published', pg_temp.gen(:'a'), '2026-12-14', '2026-12-15',
+  '2026-12-13 23:00+00', '2026-12-13 23:30+00', :'av2', :'pose', '現在の世代', 'llm',
+  now() - interval '1 minute', :'a' || '/current.png')
+RETURNING id AS slot_cur \gset
+UPDATE user_delivery_states SET latest_fortune_slot_id = :'slot_cur' WHERE user_id = :'a';
+SELECT is(get_latest_fortune(:'a')->'fortune'->>'id', :'slot_cur', 'The current-generation result is shown');
+SET LOCAL ROLE authenticated;
+SELECT ok(can_read_fortune_image_object('fortune-images', :'a' || '/current.png'),
+  'Active: the current latest image is readable');
 SELECT ok(can_read_avatar_object('avatars', :'a' || '/avatar-2.gvrm'),
+  'Active: the avatar of the current latest is readable');
+SELECT ok(NOT can_read_fortune_image_object('fortune-images', :'a' || '/initial.png'),
+  'Active: the pre-stop image stays unreadable');
+SELECT ok(NOT can_read_avatar_object('avatars', :'old_avatar_key'),
+  'Active: the pre-stop avatar stays unreadable');
+RESET ROLE;
+
+-- 7c. Stop: everything reachable through the latest is closed; the active avatar stays readable.
+SELECT set_delivery_enabled(:'a', false);
+SET LOCAL ROLE authenticated;
+SELECT ok(NOT can_read_fortune_image_object('fortune-images', :'a' || '/current.png'),
+  'Stopped: latest image not readable');
+SELECT ok(NOT can_read_avatar_object('avatars', :'a' || '/avatar-2.gvrm'),
+  'Stopped: avatar reachable only through the latest is not readable');
+SELECT ok(can_read_avatar_object('avatars', :'a' || '/avatar-3.gvrm'),
   'Stopped: the active avatar stays readable for editing');
 RESET ROLE;
-UPDATE user_delivery_states SET delivery_enabled = true,
-  resume_on = (now() AT TIME ZONE 'Asia/Tokyo')::date + 1 WHERE user_id = :'a';
+
+-- 7d. Resume: waiting for the resume day, then the resume day itself.
+SELECT set_delivery_enabled(:'a', true);
 SET LOCAL ROLE authenticated;
-SELECT ok(NOT can_read_fortune_image_object('fortune-images', :'a' || '/initial.png'),
+SELECT ok(NOT can_read_fortune_image_object('fortune-images', :'a' || '/current.png'),
   'Waiting for resume: latest image not readable');
+RESET ROLE;
+-- Simulate reaching the resume day (resume_on = today JST).
+UPDATE user_delivery_states SET resume_on = (now() AT TIME ZONE 'Asia/Tokyo')::date WHERE user_id = :'a';
+SELECT is(get_latest_fortune(:'a')->>'status', 'waiting', 'Resume day: the pre-stop result is not shown');
+SET LOCAL ROLE authenticated;
+SELECT ok(NOT can_read_fortune_image_object('fortune-images', :'a' || '/current.png'),
+  'Resume day: the pre-stop image does not become readable again');
+SELECT ok(NOT can_read_avatar_object('avatars', :'a' || '/avatar-2.gvrm'),
+  'Resume day: the pre-stop avatar does not become readable again');
+SELECT ok(can_read_avatar_object('avatars', :'a' || '/avatar-3.gvrm'),
+  'Resume day: the active avatar is readable');
 
 -- ============================================================================
 -- 8. Access control: clients cannot call the delivery RPCs

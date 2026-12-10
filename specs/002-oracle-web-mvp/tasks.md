@@ -63,7 +63,7 @@
 
 **単独確認** 模擬時計で予約から公開まで進め、JST日付の境界、期限切れ、複数実行、未公開分の非公開を確認できる。
 
-- [ ] T017 [US5] `supabase/migrations/0005_fortune_cron.sql`（`0004` は T020 が先に使用） と `supabase/functions/otuge-dispatch/schedule.ts` に通常枠、生成と公開の締切、Cronを実装する。同じ処理で置き換えた結果・期限切れの枠・参照のなくなった素材を回収する。data-model.md の `オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.公開日・対象日` と `利用者の配信状態.通常枠の最終確保日` を適用。依存 T013。D-01（決定）: 通常公開は JST 08:00以上22:00未満、22:00以降に未公開の日次分は破棄、初回生成は対象外。
+- [ ] T017 [US5] `supabase/migrations/<次の空き番号>_fortune_cron.sql`（`0004` は T020 が使用。次の `0005` は静止ポーズAPIを優先する予定のため、番号はマージ順で決める） と `supabase/functions/otuge-dispatch/schedule.ts` に通常枠、生成と公開の締切、Cronを実装する。同じ処理で置き換えた結果・期限切れの枠・参照のなくなった素材を回収する。日次枠は確保・公開時に現在の配信世代（`fortune_slots.generation`）を持たせる（D-02の表示判定に使うため）。data-model.md の `オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.公開日・対象日` と `利用者の配信状態.通常枠の最終確保日` を適用。依存 T013。D-01（決定）: 通常公開は JST 08:00以上22:00未満、22:00以降に未公開の日次分は破棄、初回生成は対象外。
 - [ ] T018 [US5] `supabase/tests/schedule.test.sql` で生成直前のプロフィール・分身編集、取得後の編集、日付越え、締切前後と重複防止を確認する。依存 T017。
 
 ## Phase 9 — US-07 登録情報編集（P2・MVP必須）
@@ -78,7 +78,7 @@
 
 - [x] T020 [US8] `supabase/migrations/0004_delivery_control.sql` と `supabase/functions/otuge-api/delivery.ts` に配信世代の変更、初回枠保留、翌日の同じ初回枠での復帰を実装する。data-model.md の `利用者の配信状態.停止状態`、`利用者の配信状態.世代番号`、`利用者の配信状態.再開日`、`オツゲ枠.状態`、`オツゲ枠.世代番号`、`オツゲ枠.実行トークンと期限` を適用。依存 T013、T017。
 - [ ] T021 [P] [US8] `frontend/src/delivery/DeliveryControls.tsx` に登録情報・メニュー・停止中画面の操作を実装する。依存 T004、T019、T014。T020とはfixtureで並行可能。
-- [x] T022 [US8] `supabase/tests/delivery.test.sql`（HTTP経由は `delivery_smoke.py`） で初回の生成途中・本文確定後の停止、旧トークン拒否、再開日当日と翌日、同意不足からの復帰を検証する。依存 T020。
+- [x] T022 [US8] `supabase/tests/delivery.test.sql`（HTTP経由は `delivery_smoke.py`） で初回の生成途中・本文確定後の停止、旧トークン拒否、再開日当日と翌日、同意不足からの復帰、停止前の公開分を再開後に再表示しないこと（JST境界・再開後の新しい公開・停止と再開の繰り返し・Storageの旧画像と旧分身の拒否）を検証する。依存 T020。
 
 ## Phase 11 — US-09 ログアウト（P2・MVP必須）
 

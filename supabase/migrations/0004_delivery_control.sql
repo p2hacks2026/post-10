@@ -14,7 +14,15 @@
 --    i.e. the future Cron) puts a paused initial slot back to 'scheduled' through
 --    reserve_initial_fortune_slot. The next claim follows the 0003 date rule: same pose, new moment
 --    for the new "tomorrow".
---  * Published rows are untouched (0003 immutability trigger stays in force).
+--  * Published rows are untouched (0003 immutability trigger stays in force; 0004 also freezes
+--    their generation).
+--  * D-02 (decided 2026-12-10, extended): a fortune published before a stop is never shown again,
+--    even after resuming. The latest result is visible only while its slot generation equals the
+--    current delivery generation. Every stop advances the delivery generation, and a slot can only
+--    be published with the current generation (0002/0003 complete_* check), so results from before
+--    the last stop drop out of GET /fortunes/latest and of the Storage "latest" path. After the
+--    resume day the API reports 'waiting' until a new result of the current generation is
+--    published. Old rows and latest_fortune_slot_id are kept unchanged (no new column needed).
 -- 0001-0003 are already applied to the shared dev project, so this file only adds and replaces.
 
 -- ============================================================================
@@ -200,7 +208,8 @@ END;
 $$;
 
 -- ============================================================================
--- 4. GET /fortunes/latest: hide the latest fortune while stopped or waiting to resume (D-02)
+-- 4. GET /fortunes/latest: hide the latest fortune while stopped or waiting to resume, and
+--    never show a result published before the last stop (D-02)
 -- ============================================================================
 
 -- Adds p_now (simulated clock for tests). The 0003 signature is replaced so PostgREST keeps a
@@ -251,6 +260,7 @@ AS $$
     LEFT JOIN public.fortune_slots f
       ON f.id = d.latest_fortune_slot_id AND f.user_id = d.user_id
       AND f.status = 'published' AND f.published_at <= p_now
+      AND f.generation = d.generation
     LEFT JOIN public.avatar_versions a
       ON a.id = f.avatar_version_id AND a.user_id = d.user_id AND a.status = 'ready'
     LEFT JOIN public.pose_versions p ON p.id = f.pose_version_id
@@ -259,7 +269,8 @@ AS $$
 $$;
 
 -- ============================================================================
--- 5. Storage: the latest fortune image (and an avatar readable only through it) follow D-02
+-- 5. Storage: the latest fortune image (and an avatar readable only through it) follow D-02,
+--    including the generation rule (no access to results published before the last stop)
 -- ============================================================================
 
 -- The active avatar stays readable (needed for editing); only the "published latest" path is gated.
@@ -297,6 +308,7 @@ AS $$
             JOIN public.fortune_slots fs
               ON fs.id = uds.latest_fortune_slot_id
              AND fs.user_id = uds.user_id
+             AND fs.generation = uds.generation
             WHERE uds.user_id = auth.uid()
               AND public.otuge_delivery_is_active(uds, (now() AT TIME ZONE 'Asia/Tokyo')::date)
               AND fs.status = 'published'
@@ -329,6 +341,7 @@ AS $$
       JOIN public.fortune_slots fs
         ON fs.id = uds.latest_fortune_slot_id
        AND fs.user_id = uds.user_id
+       AND fs.generation = uds.generation
       WHERE uds.user_id = auth.uid()
         AND public.otuge_delivery_is_active(uds, (now() AT TIME ZONE 'Asia/Tokyo')::date)
         AND fs.status = 'published'
@@ -336,6 +349,35 @@ AS $$
         AND fs.published_at <= now()
         AND fs.prerendered_image_key = p_object_name
     );
+$$;
+
+-- ============================================================================
+-- 5b. Published slots also keep their generation (the D-02 visibility rule depends on it)
+-- ============================================================================
+
+-- Same as 0003 plus generation. published_at and prerendered_image_key stay writable.
+CREATE OR REPLACE FUNCTION public.enforce_published_fortune_immutability()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF OLD.status = 'published'
+     AND (NEW.status IS DISTINCT FROM OLD.status
+          OR NEW.body IS DISTINCT FROM OLD.body
+          OR NEW.body_source IS DISTINCT FROM OLD.body_source
+          OR NEW.target_at IS DISTINCT FROM OLD.target_at
+          OR NEW.target_date IS DISTINCT FROM OLD.target_date
+          OR NEW.publish_date IS DISTINCT FROM OLD.publish_date
+          OR NEW.pose_version_id IS DISTINCT FROM OLD.pose_version_id
+          OR NEW.avatar_version_id IS DISTINCT FROM OLD.avatar_version_id
+          OR NEW.generation IS DISTINCT FROM OLD.generation) THEN
+    RAISE EXCEPTION 'published fortune content is immutable'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  RETURN NEW;
+END;
 $$;
 
 -- ============================================================================

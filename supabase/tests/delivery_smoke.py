@@ -115,11 +115,16 @@ def main():
     assert me["delivery"] == waiting, me
     assert api("GET", "/fortunes/latest", jwt=token) == {"status": "stopped"}
 
-    # Simulate the resume day by moving the stored date to today: the same result is visible again.
+    # Simulate the resume day by moving the stored date to today. D-02: the fortune published before
+    # the stop is never shown again; the API waits for a new result. The old row is kept internally.
     send(base, "PATCH", f"/rest/v1/user_delivery_states?user_id=eq.{owner_id}", 204, service, service,
          {"resume_on": today.isoformat()})
     assert api("GET", "/me", jwt=token)["delivery"] == {"enabled": True, "resumeOn": None}
-    assert api("GET", "/fortunes/latest", jwt=token) == latest
+    assert api("GET", "/fortunes/latest", jwt=token) == {"status": "waiting"}
+    _, kept = send(base, "GET",
+                   f"/rest/v1/fortune_slots?id=eq.{latest['fortune']['id']}&select=status,body",
+                   200, service, service)
+    assert kept and kept[0]["status"] == "published", kept
     assert api("PUT", "/delivery", payload={"enabled": True}, jwt=token) == {"enabled": True, "resumeOn": None}
 
     # A user who stops before the initial fortune exists: nothing starts while stopped.
