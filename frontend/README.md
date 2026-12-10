@@ -23,6 +23,7 @@ npm run dev
 | 生成エラー・認証切れ | `/fortune?scenario=failed`、`/fortune?scenario=expired` | `src/pages/FortunePage.tsx`、`src/auth/AccountRoute.tsx` |
 | 公開待ち（初回済み・次の公開前） | `/fortune?scenario=nextWaiting` | `src/pages/FortunePage.tsx` |
 | 画像の描画失敗 | `/fortune?scenario=renderFailed` | `src/pages/FortunePage.tsx`（描画処理の接続までは開発用モックでだけ再現） |
+| 画像URLの読込失敗 | `/fortune?scenario=imageFailed` | `src/pages/FortunePage.tsx`（描画処理の接続までは開発用モックでだけ再現） |
 | 登録情報編集 | `/settings?scenario=settings` | `src/pages/EditProfile.tsx` |
 
 シナリオはURLで共有できる。架空のデータに対する変更はメモリ内に保存し、再読み込みで初期状態に戻る。生成エラーでは再試行から生成中へ、配信停止中では再開操作から再開待ちへ遷移する。オツゲのチェキは仮の表示領域。画面は骨格なので、フォームと変換、描画・PNG保存は以下の担当タスクで実装する。
