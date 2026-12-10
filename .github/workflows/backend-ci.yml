@@ -3,7 +3,7 @@
 # - クラウドの Supabase には接続せず、ランナー内のローカル Supabase だけを使う。
 # - 実 OpenAI API は呼ばない（模擬LLM）。Secrets は一切参照しない。
 # - FE のみ・無関係な文書のみの変更では重いジョブを省略するが、
-#   最後の result ジョブは必ず完了するため、必須チェックにしても Pending のまま残らない。
+#   最後の backend-ci-result ジョブは必ず完了するため、必須チェックにしても Pending のまま残らない。
 name: Backend CI
 
 on:
@@ -151,9 +151,10 @@ jobs:
         if: always()
         run: bash supabase/scripts/backend-ci.sh stop
 
-  result:
-    # 必須チェックにする場合はこのジョブ（result）を指定する。
-    name: result
+  backend-ci-result:
+    # 必須チェックにする場合はこのジョブ名（backend-ci-result）を指定する。
+    # FE 側 CI とチェック名が重複しないよう、BE 固有の名前にしている。
+    name: backend-ci-result
     needs: [changes, deno, supabase]
     if: always()
     runs-on: ubuntu-24.04
@@ -166,14 +167,26 @@ jobs:
           DENO: ${{ needs.deno.result }}
           SUPABASE: ${{ needs.supabase.result }}
         run: |
-          echo "changes=$CHANGES backend=$BACKEND deno=$DENO supabase=$SUPABASE"
+          echo "changes=${CHANGES:-<empty>} backend=${BACKEND:-<empty>} deno=${DENO:-<empty>} supabase=${SUPABASE:-<empty>}"
+          # 1. 変更判定ジョブが成功していなければ失敗
           if [[ "$CHANGES" != "success" ]]; then
-            echo "::error::変更判定ジョブが失敗しました"; exit 1
+            echo "::error::変更判定ジョブ（changes）が成功していません: ${CHANGES:-<empty>}"; exit 1
           fi
-          if [[ "$BACKEND" != "true" ]]; then
-            echo "BE 関連の変更がないためテストを省略しました（成功扱い）"; exit 0
-          fi
-          if [[ "$DENO" != "success" || "$SUPABASE" != "success" ]]; then
-            echo "::error::BE テストが成功していません（deno=$DENO, supabase=$SUPABASE）"; exit 1
-          fi
-          echo "BE テストはすべて成功しました"
+          case "$BACKEND" in
+            true)
+              # 2. BE 関連の変更あり: 全テストの成功を要求（skipped・cancelled も失敗扱い）
+              if [[ "$DENO" == "success" && "$SUPABASE" == "success" ]]; then
+                echo "BE テストはすべて成功しました"
+              else
+                echo "::error::BE テストが成功していません（deno=${DENO:-<empty>}, supabase=${SUPABASE:-<empty>}）"; exit 1
+              fi
+              ;;
+            false)
+              # 3. BE 関連の変更なし: このときだけテストの省略を許可
+              echo "BE 関連の変更がないためテストを省略しました（成功扱い）"
+              ;;
+            *)
+              # 4. 空文字・未定義・想定外の値は失敗
+              echo "::error::変更判定の出力 backend が想定外の値です: '${BACKEND}'"; exit 1
+              ;;
+          esac
