@@ -77,7 +77,8 @@ mask_local_keys() {
   supabase_status_json | "${PY[@]}" -c '
 import json, sys
 for key, value in json.load(sys.stdin).items():
-    if isinstance(value, str) and any(w in key.upper() for w in ("KEY", "SECRET", "JWT", "PASSWORD", "DB_URL", "S3")):
+    # "local" のような短い値までマスクするとログが読めなくなるため、16文字以上だけを対象にする。
+    if isinstance(value, str) and len(value) >= 16 and any(w in key.upper() for w in ("KEY", "SECRET", "JWT", "PASSWORD", "DB_URL", "S3")):
         print(f"::add-mask::{value}")
 '
 }
