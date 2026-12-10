@@ -296,7 +296,7 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
           <p className="avatar-setup__text">ドラッグで回転し、ピンチやスクロールで拡大できます。腕の見え方が気になる場合は、自動補正を切り替えて変換し直してください。</p>
           {!currentPreview && <p className="avatar-setup__text">変更した設定で変換すると登録できます。</p>}
           <button type="button" className="avatar-setup__secondary" disabled={busy} onClick={startConversion}>
-            {`${mode}で変換し直す`}
+            再度変換しなおす
           </button>
         </>
       )}
