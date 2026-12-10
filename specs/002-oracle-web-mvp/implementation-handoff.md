@@ -39,7 +39,7 @@ FEはBEの完成やSupabaseの環境構築を待たず、以下を満たす構�
 2. **BE Step 2**: プロフィール保存・版付きLLM同意API（`PUT /profile`・`GET/PUT /llm-consent`）と非公開GVRMアップロード予約・確定API（`POST /avatars/uploads` & `finish`）（T009・T011）＋作成済み開発用Supabaseの実接続確認
 3. **BE Step 3**: OpenAI `gpt-6-luna` 実API 5件疎通確認、LLMアダプター（`body_source`・`llm_error_code`・非機密 `[OTUGE_ALERT]` による全件原案フォールバック検知付き）、初回枠一意生成・再試行API、公開済み最新オツゲ取得API（T012・T013・T015）
 4. **12/10 FE・BE結合（T016）**: 実機スマホでGoogleログイン→プロフィール→同意→分身登録→初回自動生成→本人画像＋LLM予言表示→PNG保存を通す
-5. **BE Step 4（12/10結合後〜12/11）**: 通常日次生成Cron・締切（`0003_fortune_cron.sql`）と配信停止・翌日再開（`0004_delivery.sql`・`PUT /delivery`）（T017・T018・T020・T022）、主要MVP結合確認（T027）
+5. **BE Step 4（12/10結合後〜12/11）**: 通常日次生成Cron・締切（`0004_fortune_cron.sql`）と配信停止・翌日再開（`0005_delivery.sql`・`PUT /delivery`）（T017・T018・T020・T022）、主要MVP結合確認（T027）
 
 ## 5. レビューとPR統合順
 
