@@ -25,28 +25,20 @@ import {
   handlePutProfile,
 } from "./profile.ts";
 
+import {
+  type AvatarSummaryResponse,
+  computeInitialStatus,
+  type DeliveryResponse,
+  handlePutDelivery,
+  type InitialStatus,
+  toDeliveryResponse,
+} from "./delivery.ts";
 import { handleGetLatestFortune } from "./fortune.ts";
 import { handlePostInitialRetry } from "./initial.ts";
-
-type InitialStatus =
-  | "missing_requirements"
-  | "processing"
-  | "failed"
-  | "paused"
-  | "completed";
 
 interface ConsentSummaryResponse {
   version: string;
   accepted: boolean;
-}
-
-interface AvatarSummaryResponse {
-  id: string;
-}
-
-interface DeliveryResponse {
-  enabled: boolean;
-  resumeOn: string | null;
 }
 
 interface MeResponse {
@@ -55,61 +47,6 @@ interface MeResponse {
   avatar: AvatarSummaryResponse | null;
   delivery: DeliveryResponse;
   initialStatus: InitialStatus;
-}
-
-function computeInitialStatus(params: {
-  profile: ProfilePayload;
-  consentAccepted: boolean;
-  avatar: AvatarSummaryResponse | null;
-  delivery: DeliveryResponse;
-  initialCompletedDate: string | null;
-  initialSlotStatus: string | null;
-  currentJstDate: string;
-}): InitialStatus {
-  const {
-    profile,
-    consentAccepted,
-    avatar,
-    delivery,
-    initialCompletedDate,
-    initialSlotStatus,
-    currentJstDate,
-  } = params;
-
-  if (initialCompletedDate !== null || initialSlotStatus === "published") {
-    return "completed";
-  }
-
-  const isDeliverySuspended = !delivery.enabled ||
-    (delivery.resumeOn !== null && delivery.resumeOn > currentJstDate);
-
-  const hasAllRequirements = Boolean(
-    profile.occupation?.trim() &&
-      profile.about?.trim() &&
-      consentAccepted &&
-      avatar !== null,
-  );
-
-  if (initialSlotStatus !== null) {
-    if (isDeliverySuspended) {
-      return "paused";
-    }
-    if (initialSlotStatus === "paused") {
-      return hasAllRequirements ? "paused" : "missing_requirements";
-    }
-    if (initialSlotStatus === "failed") {
-      return "failed";
-    }
-    return "processing";
-  }
-
-  if (!hasAllRequirements) {
-    return "missing_requirements";
-  }
-  if (isDeliverySuspended) {
-    return "paused";
-  }
-  return "processing";
 }
 
 async function handleGetMe(
@@ -203,10 +140,7 @@ async function handleGetMe(
       consentRes.data.allowed_fields_version === config.consent.fieldsVersion,
   );
 
-  const delivery: DeliveryResponse = {
-    enabled: deliveryRes.data?.delivery_enabled ?? true,
-    resumeOn: deliveryRes.data?.resume_on ?? null,
-  };
+  const delivery = toDeliveryResponse(deliveryRes.data, getJstDateString());
 
   const initialSlot = initialSlotRes.data;
   const leaseExpired = initialSlot?.status === "generating" &&
@@ -218,7 +152,6 @@ async function handleGetMe(
     delivery,
     initialCompletedDate: deliveryRes.data?.initial_completed_date ?? null,
     initialSlotStatus: leaseExpired ? "failed" : initialSlot?.status ?? null,
-    currentJstDate: getJstDateString(),
   });
 
   return {
@@ -317,6 +250,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const result = await handleGetLatestFortune(ownerUserId, config);
       return jsonResponse(200, result, corsHeaders);
+    }
+
+    if (routePath === "/delivery") {
+      if (req.method !== "PUT") {
+        throw new ApiError(405, "method_not_allowed");
+      }
+      const delivery = await handlePutDelivery(req, ownerUserId, config);
+      return jsonResponse(200, delivery, corsHeaders);
     }
 
     if (routePath === "/initial/retry") {

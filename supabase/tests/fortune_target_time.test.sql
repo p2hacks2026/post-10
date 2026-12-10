@@ -355,7 +355,7 @@ SELECT ok(NOT has_function_privilege('authenticated',
   'public.otuge_pick_target_at(date,time,time,double precision)', 'EXECUTE'), 'Clients cannot call the picker');
 SELECT ok(NOT has_function_privilege('authenticated',
   'public.otuge_compose_fortune_body(timestamptz,text)', 'EXECUTE'), 'Clients cannot call the composer');
-SELECT ok(NOT has_function_privilege('authenticated', 'public.get_latest_fortune(uuid)', 'EXECUTE'),
+SELECT ok(NOT has_function_privilege('authenticated', 'public.get_latest_fortune(uuid,timestamptz)', 'EXECUTE'),
   'Clients still cannot call the latest RPC with an arbitrary owner');
 SELECT ok(NOT has_function_privilege('authenticated',
   'public.claim_initial_fortune_slot(uuid,text,text,integer,timestamptz)', 'EXECUTE'),
@@ -363,7 +363,7 @@ SELECT ok(NOT has_function_privilege('authenticated',
 RESET ROLE;
 SELECT ok(NOT has_function_privilege('anon',
   'public.otuge_pick_target_at(date,time,time,double precision)', 'EXECUTE'), 'Anonymous cannot call the picker');
-SELECT ok(has_function_privilege('service_role', 'public.get_latest_fortune(uuid)', 'EXECUTE'),
+SELECT ok(has_function_privilege('service_role', 'public.get_latest_fortune(uuid,timestamptz)', 'EXECUTE'),
   'service_role keeps access to the latest RPC after replacement');
 SELECT ok(has_function_privilege('service_role',
   'public.claim_initial_fortune_slot(uuid,text,text,integer,timestamptz)', 'EXECUTE'),
