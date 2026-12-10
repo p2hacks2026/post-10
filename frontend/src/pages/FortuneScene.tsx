@@ -1,0 +1,196 @@
+import { useEffect, useRef } from 'react'
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+
+const MODEL_URL = '/models/polaroidAnimation.glb'
+// 床面で見せる範囲（glb の単位）。チェキ幅0.2 を Figma の 402px 中 174px に合わせた横幅
+export const VIEW_WIDTH = 0.462
+// 画面上端に来る床の z 座標。下の STAGE_BOTTOM と合わせて本文の位置を決める
+export const VIEW_TOP = -0.23
+const DEVELOP_SECONDS = 2
+// チェキ（Plane.002: 0.2 × 0.3185）上の写真面。テクスチャ Group 25 の暗い領域に合わせた寸法
+const PHOTO = { width: 0.168, height: 0.232, z: -0.021, y: 0.005 }
+
+export type SceneMode = 'idle' | 'play' | 'done'
+
+function gradientTexture() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 164
+  canvas.height = 225
+  const ctx = canvas.getContext('2d')!
+  const g = ctx.createLinearGradient(0, 0, canvas.width, canvas.height)
+  g.addColorStop(0, '#ffe99e')
+  g.addColorStop(0.5, '#8178ff')
+  g.addColorStop(1, '#ff009b')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  return texture
+}
+
+/**
+ * カメラからチェキが出てくる .glb を真上から描く。
+ * idle: チェキはカメラの中 / play: 排出→現像 / done: 完成した静止状態
+ */
+export function FortuneScene({ mode, photo, failed, onDevelop, onDeveloped, onError, onPhotoLoad, onPhotoError }: {
+  mode: SceneMode
+  photo: string | null
+  failed: boolean
+  onDevelop: () => void
+  onDeveloped: () => void
+  onError: () => void
+  onPhotoLoad: (url: string) => void
+  onPhotoError: (url: string) => void
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const photoMaterial = useRef<THREE.MeshBasicMaterial>(null)
+  // 写真面に貼る画像（仮のグラデーションか静止画）。描画失敗中は外して灰色にするので別に持つ
+  const photoMap = useRef<THREE.Texture>(null)
+  const redraw = useRef<() => void>(() => {})
+  const callbacks = useRef({ onDevelop, onDeveloped, onError, onPhotoLoad, onPhotoError })
+  callbacks.current = { onDevelop, onDeveloped, onError, onPhotoLoad, onPhotoError }
+
+  useEffect(() => {
+    const canvas = canvasRef.current!
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+    } catch {
+      callbacks.current.onError()
+      return
+    }
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    renderer.setClearColor('#e6e6e6')
+    const scene = new THREE.Scene()
+    const camera = new THREE.PerspectiveCamera(20, 1, 0.1, 10)
+    camera.up.set(0, 0, -1) // 画面の上を -z（カメラ側）にする
+    photoMap.current = gradientTexture()
+    const material = new THREE.MeshBasicMaterial({ map: photoMap.current, transparent: true, opacity: 0 })
+    photoMaterial.current = material
+    let mixer: THREE.AnimationMixer | null = null
+    let frame = 0
+    let disposed = false
+
+    const draw = () => renderer.render(scene, camera)
+    function resize() {
+      const { clientWidth: w, clientHeight: h } = canvas
+      if (!w || !h) return
+      renderer.setSize(w, h, false)
+      const viewHeight = VIEW_WIDTH * h / w
+      const distance = viewHeight / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+      const centerZ = VIEW_TOP + viewHeight / 2
+      camera.aspect = w / h
+      camera.position.set(0, distance, centerZ)
+      camera.lookAt(0, 0, centerZ)
+      camera.updateProjectionMatrix()
+      draw()
+    }
+    redraw.current = draw
+    const observer = new ResizeObserver(resize)
+    observer.observe(canvas)
+
+    new GLTFLoader().load(MODEL_URL, gltf => {
+      if (disposed) return
+      // ライティングは各テクスチャに焼き込み済みなので、ライトなしでそのまま表示する
+      gltf.scene.traverse(object => {
+        if (object instanceof THREE.Mesh) {
+          const baked = object.material as THREE.MeshStandardMaterial
+          object.material = new THREE.MeshBasicMaterial({ map: baked.map })
+          baked.dispose()
+        }
+      })
+      const cheki = gltf.scene.getObjectByName('Plane001') ?? gltf.scene.getObjectByName('Plane.001')
+      const photoMesh = new THREE.Mesh(new THREE.PlaneGeometry(PHOTO.width, PHOTO.height), material)
+      photoMesh.rotation.x = -Math.PI / 2
+      photoMesh.position.set(0, PHOTO.y, PHOTO.z)
+      cheki?.add(photoMesh)
+      scene.add(gltf.scene)
+
+      const clip = gltf.animations[0]
+      mixer = new THREE.AnimationMixer(gltf.scene)
+      const action = mixer.clipAction(clip).play()
+      // 再生終了で止まらないよう、時刻を直接指定して姿勢を決める
+      const seek = (time: number) => {
+        action.time = time
+        mixer!.update(0)
+      }
+
+      if (mode !== 'play') {
+        seek(mode === 'done' ? clip.duration : 0)
+        material.opacity = mode === 'done' ? 1 : 0
+        resize()
+        return
+      }
+      let start: number | null = null
+      let developing = false
+      const tick = (now: number) => {
+        start ??= now
+        const elapsed = (now - start) / 1000
+        seek(Math.min(elapsed, clip.duration))
+        if (elapsed >= clip.duration) {
+          if (!developing) {
+            developing = true
+            callbacks.current.onDevelop()
+          }
+          material.opacity = Math.min((elapsed - clip.duration) / DEVELOP_SECONDS, 1)
+        }
+        draw()
+        if (material.opacity < 1) frame = requestAnimationFrame(tick)
+        else callbacks.current.onDeveloped()
+      }
+      resize()
+      frame = requestAnimationFrame(tick)
+    }, undefined, () => { if (!disposed) callbacks.current.onError() })
+
+    return () => {
+      disposed = true
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      mixer?.stopAllAction()
+      scene.traverse(object => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose()
+          const used = object.material as THREE.MeshBasicMaterial
+          used.map?.dispose()
+          used.dispose()
+        }
+      })
+      photoMap.current?.dispose()
+      material.dispose()
+      renderer.dispose()
+      photoMaterial.current = null
+      redraw.current = () => {}
+    }
+  }, [mode])
+
+  // 静止画が届いたら写真面だけ差し替える（予言・ポーズは再取得しない）
+  useEffect(() => {
+    if (!photo) return
+    let cancelled = false
+    new THREE.TextureLoader().load(photo, texture => {
+      const material = photoMaterial.current
+      if (cancelled || !material) return texture.dispose()
+      texture.colorSpace = THREE.SRGBColorSpace
+      photoMap.current?.dispose()
+      photoMap.current = texture
+      if (material.map) material.map = texture
+      material.needsUpdate = true
+      redraw.current()
+      callbacks.current.onPhotoLoad(photo)
+    }, undefined, () => { if (!cancelled) callbacks.current.onPhotoError(photo) })
+    return () => { cancelled = true }
+  }, [photo])
+
+  // 描画失敗時は写真面を灰色一色にする（Figma 143:262 main_Re_draft の Photo Frame）
+  useEffect(() => {
+    const material = photoMaterial.current
+    if (!material) return
+    material.map = failed ? null : photoMap.current
+    material.color.set(failed ? '#c4c4c4' : '#fff')
+    material.needsUpdate = true
+    redraw.current()
+  }, [failed, mode])
+
+  return <canvas ref={canvasRef} className="fortune-scene" aria-hidden="true" />
+}

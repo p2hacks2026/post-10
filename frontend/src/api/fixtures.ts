@@ -27,7 +27,7 @@ const published: LatestFortune = {
     id: 'fixture-1',
     publishDate: '2026-12-10',
     targetDate: '2026-12-11',
-    body: '駅の階段で思わず決めた妙なポーズを見て、知らない誰かが先に笑い、いつもの通勤路が少しだけ楽しくなりそう。',
+    body: '12月11日 21:35、OTUGEを開発中。',
     render: {
       avatar: { bucket: 'avatars', objectKey: 'fixture/avatar.gvrm' },
       pose: { poseId: 'pose_001', assetUrl: '/examples/pose.fbx', frameSeconds: 0.35, cameraId: 'default' },
@@ -76,6 +76,13 @@ export const scenarios = {
     label: '生成エラー', path: '/fortune', fortune: waiting,
     me: { ...registered, initialStatus: 'failed' }
   },
+  nextWaiting: { label: '公開待ち', path: '/fortune', me: registered, fortune: waiting },
+  // 描画失敗は FortunePage が開発用モックでだけ再現する（描画処理の接続まで）
+  renderFailed: { label: '描画失敗', path: '/fortune', me: registered, fortune: published },
+  // 画像URLの読込失敗も FortunePage が開発用モックでだけ再現する（描画処理の接続まで）
+  imageFailed: { label: '画像読込失敗', path: '/fortune', me: registered, fortune: published },
+  // 保存失敗は FortunePage が開発用モックでだけ再現する（保存処理の接続まで）
+  saveFailed: { label: '保存失敗', path: '/fortune', me: registered, fortune: published },
   expired: { label: '認証切れ', path: '/fortune', me: null, fortune: waiting },
   settings: { label: '登録情報編集', path: '/settings', me: registered, fortune: published }
 } satisfies Record<string, Scenario>

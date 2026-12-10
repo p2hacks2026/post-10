@@ -20,7 +20,8 @@ export function MockApp() {
     api,
     isAuthenticated: scenarios[scenario].me !== null,
     isMock: true,
-    async signIn() { await navigate('/auth/callback?scenario=setup') }
+    async signIn() { await navigate('/auth/callback?scenario=setup') },
+    async signOut() { await navigate('/?scenario=guest') }
   }
 
   return (

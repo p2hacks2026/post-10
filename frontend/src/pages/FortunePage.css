@@ -1,0 +1,190 @@
+/* Figma main_draft (33:774) 幅402px基準 */
+.fortune {
+  margin: -1rem; /* main の余白を打ち消して背景を端まで敷く */
+  min-height: 100svh;
+  padding-bottom: 3rem;
+  background: #e6e6e6;
+  color: #222;
+  font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
+  text-align: center;
+  overflow: hidden;
+  position: relative;
+  /* 本文の領域の高さ（13px・行間1.5で3行＋下余白8px）。保存ボタンの位置を状態によらずそろえる */
+  --fortune-text-height: calc(13px * 1.5 * 3 + 8px);
+}
+.fortune > * { position: relative; }
+
+/* .glb を描く背景。床の上にカメラとチェキがある */
+.fortune > .fortune-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* 画面上端から本文までの空き。FortuneScene の VIEW_WIDTH : (チェキ下端0.444 + 本文までの70px相当0.08 − VIEW_TOP) */
+.fortune-stage { position: relative; aspect-ratio: 462 / 754; }
+/* チェキがないとき。Figma で文言はヘッダー下端から329px */
+.fortune-stage[data-short] { aspect-ratio: 462 / 378; }
+/* 生成中・公開待ち・生成失敗：チェキのステージと本文の分の高さをとり、保存ボタンを公開済みと同じ位置に置く */
+.fortune-top[data-align-save] {
+  aspect-ratio: 462 / 754;
+  margin-bottom: var(--fortune-text-height);
+}
+
+.fortune .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 3D表示できない端末向けの仮カメラ。排出口の位置だけ合わせる */
+.fortune-camera {
+  position: relative;
+  width: min(328px, 82%);
+  height: 168px;
+  margin: 0 auto;
+  border-radius: 0 0 24px 24px;
+  background: linear-gradient(#4a4a4a, #2b2b2b);
+  box-shadow: 0 6px 12px rgb(0 0 0 / 0.25);
+}
+.fortune-camera-slot {
+  position: absolute;
+  inset: auto 6% 28px;
+  height: 10px;
+  border-radius: 2px;
+  background: #111;
+}
+
+.fortune-cheki {
+  width: 174px;
+  height: 277px;
+  margin: 56px auto 48px;
+  padding: 19px 13px 0;
+  box-sizing: border-box;
+  rotate: 1.77deg;
+  background: linear-gradient(168.58deg, #d9d9d9 5.63%, #c9c9c9 58.92%, #bfbfbf 76.23%, #a9a9a9 97.99%);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.25);
+}
+/* シェーダー（Moving gradient）の3色を静止グラデーションにしたもの */
+.fortune-photo {
+  display: grid;
+  place-items: center;
+  height: 200px;
+  background: linear-gradient(160deg, #ffe99e, #8178ff 50%, #ff009b);
+  box-shadow: inset 0 1px 1.5px rgb(0 0 0 / 0.2);
+}
+/* Figma 143:262 main_Re_draft: 描画失敗時の写真面 */
+.fortune-photo[data-failed] { background: #c4c4c4; }
+.fortune-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* 本文が2行でも3行でも、下の保存ボタンの位置が変わらないように高さを確保する */
+.fortune-text { min-height: var(--fortune-text-height); transition: opacity 1.5s; }
+.fortune-text[data-hidden] { opacity: 0; }
+
+.fortune-body {
+  max-width: 354px;
+  margin: 0 auto 8px;
+  padding: 0 24px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+}
+
+/* Figma 138:161「画像を保存」120×36 */
+.fortune-button {
+  min-width: 120px;
+  min-height: 36px;
+  margin-top: 12px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 8px;
+  background: #222;
+  color: #ccc;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+}
+.fortune-button:disabled { opacity: 0.5; }
+.fortune-save { margin-top: 0; }
+/* 3D表示できない端末の生成中などでは、文言のすぐ下に間をあけて置く */
+.fortune-top:not([data-align-save]) + .fortune-save { margin-top: 24px; }
+
+.fortune-message { margin: 0 24px; }
+.fortune-camera ~ .fortune-message { margin-top: 56px; }
+
+/* Figma 139:163 / 141:187 の 21px の状態文言 */
+.fortune-status {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+}
+.fortune-status-failed { margin: 0; font-weight: 400; }
+/* Figma 141:205「再試行」 */
+.fortune-retry {
+  min-width: 113px;
+  min-height: 0;
+  height: 34px;
+  padding: 0 24px;
+  font-size: 13px;
+}
+.fortune-status-failed + .fortune-retry { margin-top: 68px; }
+
+/* Figma 89:649 main_stop_draft: 見出し・説明・「配信を再開」を16px ずつあけて並べる */
+.fortune-status-stopped { margin: 0; }
+.fortune-note {
+  margin: 16px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+}
+.fortune-note + .fortune-retry { margin-top: 16px; }
+
+/* 保存失敗・配信操作の失敗（Figma 未作成のため仮）。ボタンの下に出し、ボタンはそのまま再試行に使う */
+.save-card-error,
+.action-error {
+  margin: 8px 24px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+}
+
+/* Figma 147:210 RetryBlock（C案）: 文言と「再試行」を10px あけて縦に並べ、写真面の中央に置く */
+.fortune-photo-retry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.fortune-photo-retry p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.fortune-photo-retry .fortune-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+}
+/* 3D表示: glb の最終ポーズの写真面の中心（z≈0.264、7°傾きで x が約2.2px右）に置く。ステージに対する割合 */
+.fortune-stage > .fortune-photo-retry {
+  position: absolute;
+  top: 65.5%;
+  left: 50.55%;
+  translate: -50% -50%;
+  rotate: 7deg;
+}
+/* CSS のチェキは .fortune-cheki ごと傾くので、写真面の中央に置くだけでよい */

@@ -4,6 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 import io
 import json
+import os
+import re
+import shlex
 import struct
 import subprocess
 import time
@@ -61,7 +64,9 @@ def send(base, method, path, expected, key=None, token=None, payload=None, data=
 
 def main():
     status = json.loads(subprocess.check_output(
-        ["npx", "supabase", "status", "--output-format", "json"], text=True
+        # CI pins the CLI version via OTUGE_SUPABASE_CLI; local runs keep using npx.
+        [*shlex.split(os.environ.get("OTUGE_SUPABASE_CLI", "npx supabase")),
+         "status", "--output-format", "json"], text=True
     ))
     base = status["API_URL"]
     assert urlparse(base).hostname in ("127.0.0.1", "localhost")
@@ -178,8 +183,17 @@ def main():
     fortune = latest["fortune"]
     display_date = datetime.now(ZoneInfo("Asia/Tokyo")).date()
     assert fortune["publishDate"] == display_date.isoformat()
-    assert fortune["targetDate"] == (display_date + timedelta(days=1)).isoformat()
-    assert 40 <= len(fortune["body"]) <= 60
+    target_date = display_date + timedelta(days=1)
+    assert fortune["targetDate"] == target_date.isoformat()
+    # targetAt is the fixed JST moment; body is "M月D日 HH:MM、本文" composed once by the BE.
+    target_at = datetime.fromisoformat(fortune["targetAt"])
+    assert target_at.utcoffset() == timedelta(hours=9), fortune["targetAt"]
+    assert target_at.date() == target_date and target_at.minute % 5 == 0 and target_at.second == 0
+    prefix = f"{target_at.month}月{target_at.day}日 {target_at:%H:%M}、"
+    assert fortune["body"].startswith(prefix), fortune["body"]
+    caption = fortune["body"][len(prefix):]
+    assert 4 <= len(caption) <= 55 and caption.endswith("。"), caption
+    assert not re.match(r"^\d{1,2}月|^\d{1,2}:", caption), "date must not be added twice"
     assert fortune["render"] == {
         "avatar": {"bucket": upload["bucket"], "objectKey": upload["objectKey"]},
         "pose": {"poseId": "pose_001", "assetUrl": "/examples/pose.fbx",

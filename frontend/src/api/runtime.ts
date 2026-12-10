@@ -6,6 +6,8 @@ export interface Runtime {
   signIn: (() => Promise<void>) | null
   isAuthenticated: boolean
   isMock?: boolean
+  /** Ends the session. Live wiring comes from the Google auth / logout issue. */
+  signOut?: () => Promise<void>
 }
 
 export const RuntimeContext = createContext<Runtime>({ api: null, signIn: null, isAuthenticated: false })
