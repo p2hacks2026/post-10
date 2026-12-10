@@ -6,11 +6,12 @@
 
 | 担当 | 範囲 |
 | --- | --- |
-| `issy-088` | BE（`supabase/`）、LLM、インフラ、ポーズデータの準備、全体の統括 |
-| `shun-god` | FE統括、FEレビュー、FE CI、GVRM変換、分身の描画、FEの統合 |
-| `oliveoiler` | 入口（Hero・ログイン・新規登録）、プロフィール、登録情報変更、共通UI |
-| `DAVM26` | オツゲ画面、チェキ演出、関連UI |
-| デザイナー2名 | ビジュアル、コンテンツ、発表資料、動画、READMEを中心とした制作 |
+| `issy-088` | BE（`supabase/`）、LLM、インフラ、Cloudflareを含むデプロイ管理、ポーズデータの準備、全体の統括 |
+| `shun-god` | FE統括、FE実装レビュー、FE CI、分身の変換・描画、FEの統合 |
+| `oliveoiler`（デザイナー） | 入口（Hero・ログイン・新規登録）、プロフィール、登録情報変更、共通UI。ビジュアル・コンテンツ・発表資料・動画・README |
+| `DAVM26`（デザイナー） | オツゲ画面、チェキ演出、関連UI。ビジュアル・コンテンツ・発表資料・動画・README |
+
+チームは上記の4人。
 
 各Issueの担当者はIssueの記載を正とする。担当外の変更が必要なときは担当者と調整する。
 
@@ -57,14 +58,14 @@ GitHubでPRを作り、baseが `integration/mvp` であることを確認する�
 ### CIとレビュー
 
 - BE CIは `integration/mvp`・`main` 宛てのPRでGitHub Actionsが自動実行する。FEだけの変更では重いジョブを省略し、`backend-ci-result` だけが完了する。詳しくは[BE CI](backend-ci.md)。
-- FE CI（`.github/workflows/frontend-ci.yml`）は未作成で、`shun-god` が担当する。それまではPRに `npm run typecheck`・`npm run build` の結果を書く。
+- FE CI（`.github/workflows/frontend-ci.yml`）は未作成で、構築とレビューは `shun-god` が担当する。それまではPRに `npm run typecheck`・`npm run build` の結果を書く。
 - FEのPRは `shun-god`、BEのPRは `issy-088` が確認する。
 
 ### マージとクラウド反映
 
 Gitへのマージとクラウドへの反映は別の作業。マージ後もクラウドは自動では変わらない。
 
-- FE: Cloudflare Workersで配信する。反映はFE統括が管理する。
+- FE: Cloudflare Workersで配信し、配信元は `integration/mvp` とする運用。Cloudflareの管理は `issy-088`。
 - BE: Supabaseへのマイグレーション適用・Edge Functionsのデプロイ・Secrets設定は `issy-088` が手動で行う。共有環境に適用済みのマイグレーションは変更せず、新しい番号で追加する。
 
 ## Issueの書き方

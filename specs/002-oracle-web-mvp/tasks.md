@@ -4,18 +4,18 @@
 
 12/10に初回登録からスマホで静止画と本文まで。12/11に通常公開・停止再開・編集・ログアウト・PNG保存を含む主要MVPを完了。12/12は統合確認・修正・発表準備、23:59 JSTコードフリーズ。[P] は同じフェーズで独立したファイルへ並行着手できる作業。カッコ内のIssueは既存検証やデザインの参照先で、実装の担当割当を兼ねない。
 
-**チェックの基準（2026-12-10 確認、`integration/mvp` `821a918`）** コードと自動テストが `integration/mvp` にあり、完了条件を確認できたものだけをチェックする。チェックはクラウドへの反映や実機確認を意味しない。開発環境への反映状況は[引き継ぎ資料](implementation-handoff.md#開発環境の状況)を参照する。
+**チェックの基準（2026-12-10 確認、`integration/mvp` `c33ebe8`）** コードと自動テストが `integration/mvp` にあり、完了条件を確認できたものだけをチェックする。チェックはクラウドへの反映や実機確認を意味しない。開発環境への反映状況は[引き継ぎ資料](implementation-handoff.md#開発環境の状況)を参照する。
 
 | 状態 | タスク |
 | --- | --- |
-| 一部実装・完了判定待ち | T002（ローカル設定は実装済み。クラウドはGoogleログインとDBまで確認、Storageは未確認）、T007（画面はマージ済み。実API分岐・ログアウトは #26）、T008（モックで実装済み。性別・生年月日の必須化がD-13で未決）、T010（PR #35 レビュー中）、T014（画面・演出は #36 でマージ済み。静止画描画は #28）、T019（モックで実装済み。分身差し替えは #35、実API未確認）、T021・T024の保存ボタン（PR #39 レビュー中。BEの `PUT /delivery` は未実装） |
+| 一部実装・完了判定待ち | T002（ローカル設定は実装済み。クラウドはGoogleログインとDBまで確認、Storageは未確認）、T007（画面はマージ済み。実API分岐・ログアウトは #26）、T008（モックで実装済み。性別・生年月日の必須化がD-13で未決）、T010（PR #35 レビュー中）、T014（画面・演出は #36、本文表示は #40 でマージ済み。静止ポーズの適用と透過描画・背景合成は #28、静止ポーズJSONのAPIは未実装）、T019（モックで実装済み。分身差し替えは #35、実API未確認）、T021・T024の保存ボタン（PR #39 レビュー中。BEの `PUT /delivery` は未実装） |
 | T012の補足 | アダプターは実装済み。開発環境は `OTUGE_LLM_MODE=mock` で、実OpenAI接続は未実施 |
 
 ## Phase 1 — セットアップ
 
 - [x] T001 [P] `frontend/package.json`（npm・`package-lock.json`）、`frontend/vite.config.ts`、`frontend/wrangler.jsonc`、`frontend/.env.example`、`frontend/src/App.tsx` にReact SPA、主要画面の最小ルーティング骨格（`/`・`/login`・`/signup`・`/setup`・`/fortune`・`/settings`）、検査コマンド、架空データの起動とCloudflare配信の土台を用意する。
 - [ ] T002 [P] `supabase/config.toml` と `supabase/functions/_shared/config.ts` にローカルSupabaseを用意し、作成済みプロジェクトでGoogle認証コールバック、DB、非公開Storageへの接続を確認する。実接続の条件は plan.md の着手条件を使う。
-- [ ] T003 [P] `.github/workflows/frontend-ci.yml` にLint・型・テスト・ビルドを組み込む。プレビューは架空データを既定とし、mainへのマージでフロントを配信する設定を用意する。
+- [ ] T003 [P] `.github/workflows/frontend-ci.yml` にLint・型・テスト・ビルドを組み込む。プレビューは架空データを既定とする。FE CIの構築とレビューは `shun-god`。フロントの配信はCloudflare Workersで `integration/mvp` を配信元とする運用で、Cloudflareの管理は `issy-088`。
 
 ## Phase 2 — 並行開発の土台
 
@@ -63,7 +63,7 @@
 
 **単独確認** 模擬時計で予約から公開まで進め、JST日付の境界、期限切れ、複数実行、未公開分の非公開を確認できる。
 
-- [ ] T017 [US5] `supabase/migrations/0004_fortune_cron.sql` と `supabase/functions/otuge-dispatch/schedule.ts` に通常枠、生成と公開の締切、Cronを実装する。同じ処理で置き換えた結果・期限切れの枠・参照のなくなった素材を回収する。data-model.md の `オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.公開日・対象日` と `利用者の配信状態.通常枠の最終確保日` を適用。依存 T013。D-01の暫定値は上書き可能な設定とし、公開運用前に確定。
+- [ ] T017 [US5] `supabase/migrations/0004_fortune_cron.sql` と `supabase/functions/otuge-dispatch/schedule.ts` に通常枠、生成と公開の締切、Cronを実装する。同じ処理で置き換えた結果・期限切れの枠・参照のなくなった素材を回収する。data-model.md の `オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.公開日・対象日` と `利用者の配信状態.通常枠の最終確保日` を適用。依存 T013。D-01（決定）: 通常公開は JST 08:00以上22:00未満、22:00以降に未公開の日次分は破棄、初回生成は対象外。
 - [ ] T018 [US5] `supabase/tests/schedule.test.sql` で生成直前のプロフィール・分身編集、取得後の編集、日付越え、締切前後と重複防止を確認する。依存 T017。
 
 ## Phase 9 — US-07 登録情報編集（P2・MVP必須）

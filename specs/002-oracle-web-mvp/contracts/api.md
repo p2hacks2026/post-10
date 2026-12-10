@@ -53,7 +53,7 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 }
 ```
 
-`render.pose` はFBXを直接参照する現行の形。静止ポーズデータへの切り替えは検証中で、決まるまで変更しない（[画面・描画契約](client-render.md#3d描画の方針2026-12-10)）。`image` がある場合は認証付きで取得する `{ bucket, objectKey }`。事前描画がなければ `null` で同じ描画入力を使う。未ログイン・認証切れは `401 { code: "unauthenticated" }`、入力不足は `422 { code: "invalid_input", fieldErrors: { occupation: "required" } }` をfixtureに含める。URL・Bucket名・素材キーの例は実環境の値ではない。
+`render.pose` は現在の実装（FBX参照）の形。静止ポーズJSON（`otuge-static-pose-v1`）・カメラ設定・背景IDを含む形へ切り替える方針が決定済みだが、具体的なJSON構造は未確定・未実装。確定時にこの契約を先に更新する（[画面・描画契約](client-render.md#3d描画の方針)）。`image` がある場合は認証付きで取得する `{ bucket, objectKey }`。事前描画がなければ `null` で同じ描画入力を使う。未ログイン・認証切れは `401 { code: "unauthenticated" }`、入力不足は `422 { code: "invalid_input", fieldErrors: { occupation: "required" } }` をfixtureに含める。URL・Bucket名・素材キーの例は実環境の値ではない。
 
 ### モック独立動作と実API切替（FE・BE境界）
 

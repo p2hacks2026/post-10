@@ -35,7 +35,7 @@ AIエージェントが最初に読む案内。細かな進捗はここに書か
 ## クラウド反映
 
 - Gitへのマージとクラウドへの反映は別の作業。マージしただけでは開発用環境は変わらない。
-- FEはCloudflare Workersで配信する。Supabase（マイグレーション・Edge Functions・Secrets）への反映は担当者の手動作業。
+- FEはCloudflare Workersで配信し、配信元は `integration/mvp` とする運用（管理は `issy-088`）。Supabase（マイグレーション・Edge Functions・Secrets）への反映は手動。
 - 共有環境に適用済みのマイグレーションは変更しない。修正は新しい番号のマイグレーションで行う。適用状況は[引き継ぎ資料](specs/002-oracle-web-mvp/implementation-handoff.md#開発環境の状況)で確認する。
 
 ## 報告
