@@ -1,0 +1,197 @@
+# ポーズの描画データ契約（静止ポーズJSON）
+
+`GET /fortunes/latest` の `render.pose` と、DBの `pose_versions.display_settings` の形を定める。実装は `supabase/migrations/0005_static_pose_render.sql`。[API契約](api.md)・[画面と描画](client-render.md#3d描画の方針)から参照する。
+
+## 用語：ポーズ（素材）とシチュエーション
+
+2026-12-10 決定。1つの静止ポーズに、複数の予言原案・背景・時間帯を用意する。
+
+| 用語 | 識別子 | 中身 | DBでの置き場所 |
+| --- | --- | --- | --- |
+| ポーズ（素材） | `poseId`（例: `pose_dev_apose`） | 骨格データ（静止ポーズJSON） | `pose_versions.display_settings.poseId` と `display_settings.staticPose` |
+| シチュエーション | `scenarioId`（例: `scn_dev_apose_evening`） | 説明・原案・時間帯・カメラ・背景 | `pose_versions` の1行。**列名は `pose_id` のままだが、中身は scenarioId** |
+
+- MVPでは既存の `pose_versions` を使い、**1行＝1シチュエーション**として登録する。新しいテーブル・カラムはない。
+- 同じ骨格データを複数のシチュエーションで使うときは、各行の `display_settings` に同じ `poseId` と同じ `staticPose` を入れる。
+- 抽選・オツゲ枠への固定・版の管理は、シチュエーション（行）単位で行う。
+
+## 方針
+
+- 描画データ（素材の `poseId`・静止ポーズ・カメラ・背景ID）は、シチュエーションの版ごとに `pose_versions.display_settings`（jsonb）に入れる。
+- **ポーズ・シチュエーションのIDと数はコード・DBスキーマに書かない。** 追加は `pose_versions` に行を追加するだけで、APIとDBスキーマの変更は要らない。
+- 同じFBX（同じ抽出元）から複数の静止ポーズを登録できる。抽出元の記録（`asset_url`・`frame_seconds`）に一意制約はない。
+- シチュエーションごとに、カメラ・背景・説明（`description`）・原案（`draft_body`）・時間帯（`window_start`・`window_end`）を別々に設定できる。
+- 登録済みの版は変更できない（DBのトリガーで拒否）。直すときは同じ scenarioId（`pose_id` 列）で `revision` を1つ上げた行を追加し、古い版を `is_active = false` にする。**骨格データを直す場合は、素材の `poseId` も新しいものにする**（例: `pose_walk_0733` → `pose_walk_0733_fix1`）。同じ `poseId` は常に同じ骨格データを指すようにする（FEのキャッシュキーになるため）。
+- シチュエーションは生成開始時（実行権の確保時）に `is_active = true` の行から選ばれ、オツゲ枠に固定される。公開済みのオツゲは、新しい版を追加しても**元の版の描画データ**で表示される。
+- 利用条件を確認していない素材は `is_active = true` にしない（配信対象にしない）。リポジトリにも入れない。
+
+## `display_settings` の形
+
+空の `{}` は「描画データのない旧ポーズ」（例: 仮ポーズ `pose_001`）。それ以外は次の形だけを受け付ける（CHECK制約 `pose_versions_render_settings_check`）。
+
+```json
+{
+  "renderFormat": "otuge-pose-render-v1",
+  "poseId": "pose_dev_apose",
+  "backgroundId": "bg_dev_gradient",
+  "camera": {
+    "width": 672, "height": 928, "fov": 34, "near": 0.01, "far": 100,
+    "position": [1.38, 0.88, 3.45], "lookAt": [0.0, 0.8, 0.0],
+    "scaleWithAvatar": true, "referenceModelScale": 0.894
+  },
+  "staticPose": {
+    "format": "otuge-static-pose-v1",
+    "coordinateSystem": "vrm1-normalized-humanoid",
+    "hipsPosition": { "yRatio": 1.0, "inPlace": true },
+    "bones": { "hips": [0, 0, 0, 1], "leftUpperArm": [0, 0, -0.5, 0.866025] }
+  }
+}
+```
+
+| パス | 必須 | 検証内容 |
+| --- | --- | --- |
+| 全体 | | object。16KiB以下。トップレベルは上の5キーだけ（不明なキーは拒否） |
+| `renderFormat` | 必須 | 文字列 `otuge-pose-render-v1` |
+| `poseId` | 必須 | 素材（骨格データ）のID。`^[a-z0-9_]{1,64}$` |
+| `backgroundId` | 必須 | `^[a-z0-9_]{1,64}$` |
+| `camera` | 必須 | object。キーは下記だけ |
+| `camera.width`・`height` | 必須 | 整数 64〜2048 |
+| `camera.fov` | 必須 | 数値 1〜120（垂直画角、度） |
+| `camera.near`・`far` | 必須 | `0 < near < far <= 10000` |
+| `camera.position`・`lookAt` | 必須 | 数値3要素、各 \|x\| ≤ 100。同じ値は不可 |
+| `camera.scaleWithAvatar` | 必須 | boolean |
+| `camera.referenceModelScale` | `scaleWithAvatar: true` のとき必須 | 数値 0〜100（0は不可） |
+| `staticPose` | 必須 | object。キーは `format`・`coordinateSystem`・`hipsPosition`・`bones` だけ（抽出メタ情報 `sourceClipName` などは拒否） |
+| `staticPose.format` | 必須 | `otuge-static-pose-v1` |
+| `staticPose.coordinateSystem` | 必須 | `vrm1-normalized-humanoid` |
+| `staticPose.hipsPosition` | 必須（null可） | null（腰の位置を変えない）か `{ yRatio, inPlace?, xzRatio? }`。`yRatio` は 0〜3（0は不可）、`inPlace` は boolean、`xzRatio` は数値2要素（\|x\| ≤ 10） |
+| `staticPose.bones` | 必須 | 1〜55件。キーはVRM 1.0のヒューマノイドボーン名だけ。値は四元数 `[qx, qy, qz, qw]`（各要素 \|x\| ≤ 1、長さ 1±0.001） |
+
+JSONの `null`、型の違い（数値の代わりの文字列など）、必須キーの欠落は、どの階層でも拒否する。数値は小数6桁に丸めて登録する。
+
+## APIの `render.pose`
+
+```json
+{
+  "scenarioId": "scn_dev_apose_station",
+  "poseId": "pose_dev_apose",
+  "cameraId": "cheki_fullbody_angle",
+  "backgroundId": "bg_dev_gradient",
+  "camera": { "...": "display_settings.camera と同じ" },
+  "staticPose": { "...": "display_settings.staticPose と同じ" }
+}
+```
+
+- `scenarioId` は `pose_versions.pose_id`、`poseId` は `display_settings.poseId`（素材のID）。旧ポーズは `poseId` が無いため、`scenarioId` と同じ値（行の `pose_id`）を返す（旧APIの `poseId` と同じ値）。
+- 返すのは上の6キーだけ。`display_settings` をまるごと返さない（`renderFormat` も返さない）。
+- 返さないもの: `assetUrl`・`frameSeconds`（旧APIにはあった）、`description`・`draftBody`・`licenseNote`・`creditText`・`revision`・時間帯・`is_active`・ポーズ版の行ID。
+- 旧ポーズの結果は `backgroundId`・`camera`・`staticPose` が `null`。本文などは通常どおり返す。3つは「すべて値あり」か「すべて null」のどちらか。
+- FE用の完全な応答例（架空の値）: [新方式](fixtures/fortune-latest-static-pose.json)・[旧ポーズ](fixtures/fortune-latest-legacy-pose.json)。新方式の例は開発用seed `pose_dev_apose` と同じ値（HTTP結合テストで一致を確認）。
+
+## FEでの扱い（#28）
+
+| 状況 | 表示 |
+| --- | --- |
+| `staticPose` が null（旧ポーズ）、または `format`・`coordinateSystem` が想定外 | 写真面は既定背景のプレースホルダー。本文は通常どおり。画像の再試行と保存は出さない |
+| 未知の `backgroundId` | FE内の既定背景で描画を続ける（失敗扱いにしない） |
+| 描画失敗（GVRM取得・WebGL・タイムアウトなど） | 既存の画像失敗表示と再試行。APIは再取得しない |
+| `bones` に知らないボーン名 | 無視する。各四元数は正規化してから適用する |
+| 同じ `poseId` の結果 | 骨格データが同じなので、ポーズ適用の結果をキャッシュしてよい（キャッシュキーは `poseId`）。背景・カメラは `scenarioId` ごとに違うことがある |
+| `scaleWithAvatar: true` | `k = avatar.modelScale / referenceModelScale` を `position`・`lookAt` に掛ける |
+
+背景IDの解決表（例: `bg_dev_gradient` はグラデーション）はFEが持つ。背景素材は自作または許諾済みのものに限る。BEは背景のURLを返さない。
+
+## 開発用データ
+
+- `supabase/seeds/dev/static_pose_dev.sql`: 架空の自作ポーズ `pose_dev_apose`（A字の立ち姿。オイラー角から手計算。FBX由来ではない）を、2つのシチュエーション `scn_dev_apose_station`（終日）と `scn_dev_apose_evening`（17:00〜19:55）で使う。背景はどちらも `bg_dev_gradient`。マイグレーションではないので、本番用DBには入らない。何度実行しても同じ結果。
+- `supabase/seeds/dev/dev_disable_legacy_poses.sql`: 描画データのない旧ポーズ（`display_settings = '{}'`）の `is_active` を false にする。描画できる有効なポーズが1件もなければ中止する。ポーズの内容は変えない。
+
+ローカルでの実行（リポジトリ直下。`project_id` が `otuge` の場合）:
+
+```bash
+docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/seeds/dev/static_pose_dev.sql
+docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/seeds/dev/dev_disable_legacy_poses.sql
+```
+
+最後に表示される一覧で、`scn_dev_apose_station`・`scn_dev_apose_evening` が有効（`t`）、`pose_001` が無効（`f`）になっていれば成功。以後に生成される初回のオツゲは、どちらかのシチュエーション（骨格は `pose_dev_apose`）を使う。すでに公開済みのオツゲは元のポーズのまま。
+
+## 正式なポーズの一括登録（スクリプトは別PR）
+
+管理画面は作らない。ポーズ定義JSON（一覧表）から検証済みのSQLを作り、内容を確認してから手動で適用する。
+
+### 入力: ポーズ定義JSON（git管理外）
+
+```json
+{
+  "manifestVersion": 1,
+  "poses": [
+    {
+      "poseId": "pose_walk_0733",
+      "staticPoseFile": "poses/walking-0733-static-pose.json",
+      "sourceLabel": "static-pose:walking@0.733",
+      "frameSeconds": 0.733,
+      "licenseStatus": "confirmed",
+      "licenseNote": "（利用条件の確認結果）",
+      "creditText": "（クレジット）"
+    }
+  ],
+  "scenarios": [
+    {
+      "scenarioId": "scn_walk_station_evening",
+      "revision": 1,
+      "poseId": "pose_walk_0733",
+      "cameraId": "cheki_fullbody_angle",
+      "camera": { "width": 672, "height": 928, "fov": 34, "near": 0.01, "far": 100,
+                  "position": [1.38, 0.88, 3.45], "lookAt": [0, 0.8, 0],
+                  "scaleWithAvatar": true, "referenceModelScale": 0.894 },
+      "backgroundId": "bg_station_evening",
+      "description": "（LLMに渡すポーズの説明）",
+      "draftBody": "（120字以内の原案）",
+      "windowStart": "17:00",
+      "windowEnd": "19:55",
+      "active": true
+    }
+  ]
+}
+```
+
+- `poses` は素材（骨格データ）、`scenarios` はシチュエーション。1つの `poseId` を複数の `scenarios` から参照してよい。
+- 同じFBXの別フレームは、別の `poseId`・別の `staticPoseFile` として登録する。
+- ポーズ・シチュエーションの数とIDの一覧はこのファイルだけが持つ。
+
+### スクリプトの仕様
+
+| 項目 | 内容 |
+| --- | --- |
+| 置き場所・実行 | リポジトリの `scripts/poses/build-pose-sql.mjs`（Node.js、外部依存なし）。入力と出力はgit管理外のパスを引数で受け取る |
+| 抽出 | 静止ポーズJSONから `format`・`coordinateSystem`・`hipsPosition`（`yRatio`・`inPlace`・`xzRatio`）・`bones` だけを取り出す。`sourceClipName` などの抽出メタ情報は捨てる |
+| 正規化 | 四元数を正規化し、数値を小数6桁に丸める。VRM 1.0 のボーン名以外は警告して除く |
+| 検証 | DBのCHECK制約と同じ規則を先に検査する（`display_settings` の全項目、`backgroundId` の形式、原案1〜120字、時間帯は両方なしか両方5分刻み、`scenarioId` と `revision` の重複、16KiB以下）。`scenarios[].poseId` が `poses` にあること |
+| 出力する行 | シチュエーション1件につき `pose_versions` 1行。`pose_id` 列に scenarioId、`display_settings.poseId` に素材のID、`asset_url`・`frame_seconds`・`license_note`・`credit_text` は素材から写す |
+| 骨格データの一貫性 | 同じ `poseId` の行は同じ `staticPose` になることを、DBの既存行とも突き合わせて確認する（違えばエラー。骨格を直すときは新しい `poseId` にする） |
+| 利用条件 | 素材の `licenseStatus` が `confirmed` 以外なら、その素材を使うシチュエーションをすべて `is_active = false` で出力し、警告を表示する（配信対象にしない） |
+| 出力 | 1つのトランザクションの SQL。`INSERT ... ON CONFLICT (pose_id, revision) DO NOTHING`。何度実行しても同じ結果 |
+| 版の切り替え | `active: true` のシチュエーションは、同じ scenarioId の古い版を `is_active = false` にする文を付ける（新しい版の行が存在する場合だけ） |
+| 確認用 | 末尾に、有効なポーズの一覧と `octet_length(display_settings::text)` を表示する SELECT を付ける |
+| 試験 | 正常な例・不正な例の単体テスト（Node.js の `node:test`）。試験データは架空のポーズだけを使う |
+
+### 流れ
+
+1. 静止ポーズJSONを抽出する（開発者のローカル。git管理外）
+2. ポーズ定義JSONを書く（素材ごとの利用条件、シチュエーションごとのカメラ・背景・説明・原案・時間帯）
+3. スクリプトでSQLを作り、内容を確認する
+4. ローカルDBで適用して、HTTP結合テストか画面で確認する
+5. 共有環境に適用する（`issy-088` が SQL Editor で実行）
+6. 旧ポーズを抽選対象から外す（`dev_disable_legacy_poses.sql` と同じ操作）
+
+## MVPの制約（既存テーブルを使うことによるもの）
+
+| 制約 | 影響 | 対応 |
+| --- | --- | --- |
+| 骨格データは行ごとにコピーされる | 1件約3KB。シチュエーション数×3KBで、数十件なら問題ない | 許容。必要になったら素材テーブルに分ける（新しいマイグレーション） |
+| 同じ `poseId` の骨格データの一致はDBで検査しない | 登録ミスで、同じ `poseId` なのに骨格が違う行ができうる | 一括登録スクリプトで検査する。骨格を直すときは新しい `poseId` にする |
+| 列名 `pose_id` の中身が scenarioId | 読み違えやすい | この資料とマイグレーションのコメントに明記。列名の変更はしない |
+| 抽選は有効な行（シチュエーション）から均等 | シチュエーションの多い素材ほど選ばれやすい。時間帯は選んだ後に決まる | 抽選の改善は別作業 |
+| 素材の利用条件は行ごとの `license_note` | 素材単位でまとめて無効にする操作がない | `UPDATE pose_versions SET is_active = false WHERE display_settings->>'poseId' = '<poseId>'` で無効にできる |
+
+利用条件の確認が済むまで、抽出したポーズJSONと生成したSQLはリポジトリ・公開URL・資料に載せない。

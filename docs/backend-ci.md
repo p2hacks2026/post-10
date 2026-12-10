@@ -67,7 +67,7 @@ BEに関係する変更として扱うファイルは次のとおりです（ワ
 
 **テストを増やすときは、上の命名規則でファイルを置くだけでCIに自動で加わります。** ワークフローの修正は不要です。逆に、対象ファイルが1件も見つからない場合は「テストが消えた」とみなしてCIを失敗させます。
 
-2026年12月10日時点の件数: 単体テスト33件、pgTAP 332件、結合テスト2本（`initial_flow_smoke.py`・`delivery_smoke.py`）。
+2026年12月11日時点の件数: 単体テスト33件、pgTAP 460件、結合テスト3本（`delivery_smoke.py`・`initial_flow_smoke.py`・`static_pose_smoke.py`。この順で実行）。`static_pose_smoke.py` は開発用seed（`supabase/seeds/dev/`）をローカルDBのコンテナへ `docker exec psql` で入れて確認し、最後にポーズの `is_active` を元に戻す。FE用fixture（`specs/002-oracle-web-mvp/contracts/fixtures/`）とseedの一致もここで確認するが、fixtureだけを変えたPRではBE CIが動かない点に注意。
 
 ### 固定しているバージョン
 

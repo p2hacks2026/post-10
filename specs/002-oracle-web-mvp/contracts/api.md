@@ -46,14 +46,25 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
     "body": "12月11日 13:25、普段通話することは少ない人と、ぎこちなく通話する。",
     "render": {
       "avatar": { "bucket": "avatars", "objectKey": "fixture/avatar.gvrm" },
-      "pose": { "poseId": "pose_001", "assetUrl": "/examples/pose.fbx", "frameSeconds": 0.35, "cameraId": "default" },
+      "pose": {
+        "scenarioId": "scn_dev_apose_station",
+        "poseId": "pose_dev_apose",
+        "cameraId": "cheki_fullbody_angle",
+        "backgroundId": "bg_dev_gradient",
+        "camera": { "width": 672, "height": 928, "fov": 34, "near": 0.01, "far": 100,
+                    "position": [1.38, 0.88, 3.45], "lookAt": [0.0, 0.8, 0.0],
+                    "scaleWithAvatar": true, "referenceModelScale": 0.894 },
+        "staticPose": { "format": "otuge-static-pose-v1", "coordinateSystem": "vrm1-normalized-humanoid",
+                        "hipsPosition": { "yRatio": 1.0, "inPlace": true },
+                        "bones": { "hips": [0, 0, 0, 1], "leftUpperArm": [0, 0, -0.5, 0.866025] } }
+      },
       "image": null
     }
   }
 }
 ```
 
-`render.pose` は現在の実装（FBX参照）の形。静止ポーズJSON（`otuge-static-pose-v1`）・カメラ設定・背景IDを含む形へ切り替える方針が決定済みだが、具体的なJSON構造は未確定・未実装。確定時にこの契約を先に更新する（[画面・描画契約](client-render.md#3d描画の方針)）。`image` がある場合は認証付きで取得する `{ bucket, objectKey }`。事前描画がなければ `null` で同じ描画入力を使う。未ログイン・認証切れは `401 { code: "unauthenticated" }`、入力不足は `422 { code: "invalid_input", fieldErrors: { occupation: "required" } }` をfixtureに含める。URL・Bucket名・素材キーの例は実環境の値ではない。
+`render.pose` は `{ scenarioId, poseId, cameraId, backgroundId, camera, staticPose }`（`0005_static_pose_render.sql`）。`scenarioId` はシチュエーション（原案・背景・時間帯の組）、`poseId` は素材（骨格データ）のIDで、同じ `poseId` を複数のシチュエーションが使う。各項目の形・検証規則・FEでの扱いは[ポーズの描画データ契約](pose-render.md)に定める。旧ポーズ（描画データなし、例: 仮ポーズ `pose_001`）の結果は `backgroundId`・`camera`・`staticPose` が `null`、`poseId` は `scenarioId` と同じ値で、本文は通常どおり返す。旧APIの `assetUrl`・`frameSeconds` は返さない。fixtureにそのまま使える完全な応答例（架空の値）: [新方式](fixtures/fortune-latest-static-pose.json)・[旧ポーズ](fixtures/fortune-latest-legacy-pose.json)。`image` がある場合は認証付きで取得する `{ bucket, objectKey }`。事前描画がなければ `null` で同じ描画入力を使う。未ログイン・認証切れは `401 { code: "unauthenticated" }`、入力不足は `422 { code: "invalid_input", fieldErrors: { occupation: "required" } }` をfixtureに含める。URL・Bucket名・素材キーの例は実環境の値ではない。
 
 ### モック独立動作と実API切替（FE・BE境界）
 
@@ -67,6 +78,7 @@ FEはBEの完成やSupabase構築を待たず、以下の切替境界で完全�
 
 - 内部Cronは認証済み経路でEdge Functionを呼ぶ。時刻を注入できる経路はローカル試験に限定する。内部処理は配信可能日・期限・世代・同意を確認し、取得の取引でプロフィール・分身・ポーズを固定する。外部送信直前に配信状態と同意を再検査し、本文・画像の保存と公開は実行トークンと世代が一致する場合に限る。
 - 配信停止・再開（`0004_delivery_control.sql`）: `set_delivery_enabled` が利用者行をロックして停止・再開を行う。停止は配信世代を進め、初回の `scheduled / generating / ready / failed` を `paused` にし（同じID・ポーズ・分身を保持、本文・実行トークン・固定入力を破棄）、未公開の通常枠を削除する。`otuge-dispatch` を `userId` なしで呼ぶと、`resume_due_initial_fortune_slots` が再開日を迎えた利用者の登録条件を再確認し、保留中の初回枠を同じIDで `scheduled` に戻す（停止中に登録が揃い枠がない利用者は初回枠を確保する）。その後の実行権確保は0003の日付規則（同じポーズ、再開した日の翌日の日時を選び直す）に従う。D-02の表示判定は配信世代で行う: `get_latest_fortune` と Storage の最新分経由の読み取り（事前描画画像・最新分だけが参照する過去の分身）は、最新IDの枠の `generation` が利用者の現在の世代と一致する場合だけ許可する。停止のたびに世代が進むため、停止前の公開分は再開後も読めない。公開済み枠の `generation` は変更不可（0004でトリガーに追加）。現在の有効な分身は従来どおり読める。
+- 静止ポーズの描画データ（`0005_static_pose_render.sql`）: `pose_versions` の1行を1シチュエーションとし（`pose_id` 列＝scenarioId）、`display_settings` に `{ renderFormat, poseId, backgroundId, camera, staticPose }`（`poseId` は素材のID）を入れ、CHECK制約（`otuge_pose_render_settings_is_valid`）で形を固定する（空の `{}` は旧ポーズ）。`get_latest_fortune` は0004の定義（`p_now`、停止中・再開待ちの `stopped`、配信世代が一致する結果だけを返す判定、本文の日時合成、`service_role` だけが実行可）を保ち、`render.pose` だけを差し替える。ポーズの版は変更不可で、公開済み枠の `pose_version_id` も変更不可なので、公開済みのオツゲは常に同じ描画データで再表示される。
 - 初回の内部処理: 実行権の確保（`claim_initial_fortune_slot`）で予言対象日時を確定し、外部送信直前の確認（`initial_fortune_can_generate`）と本文確定（`complete_initial_fortune_slot`）では対象日が「その時点のJST日付の翌日」であることも検査する。日付をまたいだ実行は送信せず、確定時は `target_date_expired` を返して初回枠を `failed` に戻し、実行トークンを無効化する。
 - LLMアダプターは明示済みの最小限のプロフィール、ポーズ説明、予言原案、アプリが確定した予言対象日（`targetDate`: `YYYY-MM-DD`）・時刻（`targetTime`: `HH:MM`）と、追加連携採用時のみ同意済みの予定タイトルを受け取る。指示文は #4 で検証したチェキ観察文プロンプト（`CHEKI_INSTRUCTIONS`）を基にし、LLMは日時を含まない本文だけを `{"fortune": "..."}` で返す。出力は改行・URL・日時の先頭付与・占い調の主語・敬体/推量/過去形・句点なし・4〜55文字の範囲外を決定論的に拒否し、`invalid_output` として原案へ切り替える。第一候補はOpenAI `gpt-6-luna`（Responses API・`reasoning.effort="none"`・Structured Outputs `json_schema` `strict: true`・`store: false`）。成功時は本文のみ、失敗時は `configuration / upstream_auth / rate_limit / timeout / upstream / invalid_output` の分類を返す。内部のオツゲ枠に `body_source`（`llm` / `fallback_draft`）と `llm_error_code` を記録し、`configuration / upstream_auth` や連続フォールバック時は非機密の構造化ログ（`[OTUGE_ALERT]`）を出力して、API設定ミスによる全件原案表示を運営が即座に把握できるようにする（利用者APIには生のエラーを返さない）。送信するデータや分類の採否は[技術調査](../research.md)による。
 - 利用者JWTには生成枠・生成入力の直接取得を許さない。APIは最新ID・所有者・公開状態・公開時刻をサーバーで確認してから結果を返す。Storageも認証付きの本人・公開済み最新分を検査し、公開前の画像取得・一覧・署名URL発行を拒否する。

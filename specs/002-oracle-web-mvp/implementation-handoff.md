@@ -45,9 +45,9 @@
 | --- | --- |
 | FEの実API接続の完成（Google認証の分岐・ログアウト） | #26・T007・T023 |
 | 分身の静止画描画（静止ポーズの適用・透過描画・背景合成） | #28・T014 |
-| 静止ポーズJSON（`otuge-static-pose-v1`）のDB格納と `GET /fortunes/latest` への追加 | [3D描画の方針](#3d描画の方針) |
+| 正式なポーズの一括登録スクリプト（ポーズ定義JSON → 検証済みSQL。仕様は[ポーズの描画データ契約](contracts/pose-render.md#正式なポーズの一括登録スクリプトは別pr)） | #6 |
 | チェキと本文のPNG保存 | #29・T024 |
-| 通常の日次生成・公開とCronによる復旧（番号は着手時の次の空き番号。次の `0005` は静止ポーズAPIを優先する予定、D-01に従う）。日次枠も確保・公開時に現在の配信世代を持たせる（D-02の表示判定に使う）。Cronは `otuge-dispatch` を `userId` なしで呼び、停止明けの初回枠の再開（`0004` の `resume_due_initial_fortune_slots`）も同じ呼び出しで行う | T017・T018 |
+| 通常の日次生成・公開とCronによる復旧（番号は着手時の次の空き番号。`0005` は静止ポーズAPIが使用、D-01に従う）。日次枠も確保・公開時に現在の配信世代を持たせる（D-02の表示判定に使う）。Cronは `otuge-dispatch` を `userId` なしで呼び、停止明けの初回枠の再開（`0004` の `resume_due_initial_fortune_slots`）も同じ呼び出しで行う | T017・T018 |
 | FE CI（`shun-god`） | T003 |
 | 実機での通し確認 | #30・T016 |
 | 追加目標: PWA・通知、Calendar、PC事前描画 | #9・#10・#11 |
@@ -65,7 +65,7 @@
 | 対象 | 状況 |
 | --- | --- |
 | 反映したコード | PR #37 のマージコミット `b31430a` |
-| 開発用Supabase DB | マイグレーション `0001`〜`0003` を適用済み。**適用済みのファイルは変更しない** |
+| 開発用Supabase DB | マイグレーション `0001`〜`0003` を適用済み（`0004`・`0005` は未適用）。**適用済みのファイルは変更しない** |
 | Edge Functions | `otuge-api`・`otuge-dispatch` を反映済み |
 | LLM | `OTUGE_LLM_MODE=mock`。実OpenAI接続は未実施 |
 | 初回生成 | クラウドでの初回生成は未検証 |
@@ -85,28 +85,38 @@ Supabaseへの反映は `issy-088` が手動で行う。Gitにマージされて
 - 静止ポーズJSONはSupabase DBに格納し、`GET /fortunes/latest` の応答に含める。カメラ設定と背景IDも渡す。
 - 背景はポーズごとに事前指定する。アバターを透過で描画し、FEで背景と合成する。
 - 写真面の比率は 21:29。672×928px は暫定の描画解像度。合成済み画像をチェキ表示とPNG保存に使う。
-- ポーズはデザイナーの希望で最低8種類。既存FBXのフレームを制作時に選ぶ。
+- ポーズはデザイナーの希望で最低8種類。既存FBXのフレームを制作時に選ぶ。ポーズ数は固定しない。
+- 1つの静止ポーズに複数の予言原案・背景・時間帯（シチュエーション）を用意する。素材の `poseId` とシチュエーションの `scenarioId` を区別する（2026-12-10 決定）。
 
 ### 検証の結果
 
 - Walking 1種類について、PR #35 のCC0素体で作ったGVRMで、静止ポーズの再現と透過描画に成功した（開発者のローカル検証）。
 
+- 静止ポーズJSON・カメラ設定・背景IDのDB格納とAPI（`0005_static_pose_render.sql`）を実装した（`feat/static-pose-render`）。1つの静止ポーズ（素材 `poseId`）を複数のシチュエーション（`scenarioId`、原案・背景・時間帯の組）で使う。MVPでは `pose_versions` の1行を1シチュエーションとして登録する（2026-12-10 決定）。形は[ポーズの描画データ契約](contracts/pose-render.md)。開発用の架空ポーズ `pose_dev_apose` はseed（`supabase/seeds/dev/`）で入れる。
+
 ### 未完了
 
-- APIの具体的なJSON構造の確定と実装（BE・FE）
-- 全9ポーズ候補の検証と最終選定
+- FEの描画実装（#28）。型とfixtureは[ポーズの描画データ契約](contracts/pose-render.md)と `contracts/fixtures/` を使う
+- 正式なポーズの選定と登録（ポーズ数は固定しない。「手作りお告げ.pdf」にないポーズも追加する）
 - 異なる人物のGVRM・スマホ実機での確認
 - 派生ポーズデータ（FBXから抽出したJSON）の利用条件の確認
 
-### 現在のAPIと採用予定の区別
+### APIの現状
 
-| | 現在の実装（`integration/mvp`） | 採用予定（未実装） |
+| | `0005` 適用後 | 共有環境（`0005` 未適用の間） |
 | --- | --- | --- |
-| DB | `pose_versions` にFBXの参照・フレーム時刻・`camera_id` | 静止ポーズJSON・カメラ設定・背景IDを格納（新しい番号のマイグレーションで追加） |
-| `GET /fortunes/latest` の `render.pose` | `{ poseId, assetUrl, frameSeconds, cameraId }` | 静止ポーズJSON・カメラ設定・背景IDを含む形。具体的な構造は未確定 |
-| FE | FBXを読み込む描画は未実装 | 静止ポーズを適用して透過描画し、背景と合成（#28） |
+| DB | `pose_versions.display_settings` に背景ID・カメラ設定・静止ポーズJSON（CHECK制約で形を固定） | 描画データなし |
+| `GET /fortunes/latest` の `render.pose` | `{ scenarioId, poseId, cameraId, backgroundId, camera, staticPose }`（旧ポーズは3項目が `null`） | 旧形式 `{ poseId, assetUrl, frameSeconds, cameraId }` |
+| FE | 静止ポーズを適用して透過描画し、背景と合成（#28、未実装） | |
 
-JSON構造を決めたら、先に[API契約](contracts/api.md)を更新してからBE・FEを実装する。
+### 共有環境への反映手順（`issy-088` が手動で行う）
+
+1. `0004` が未適用なら先に適用する（マイグレーションは番号順に適用する）。
+2. 事前確認: `SELECT pose_id, revision FROM pose_versions WHERE display_settings <> '{}'::jsonb;` が0行であること（1行でもあると制約の追加で失敗する）。
+3. `0005_static_pose_render.sql` を適用する（`supabase db push` か SQL Editor）。
+4. Edge Functions（`otuge-api`）の再デプロイは不要（SQL関数だけを変更）。ただし `0004` と同時に反映する場合は `0004` の手順に従って再デプロイする。
+5. 確認: 適用後の `GET /fortunes/latest` で、既存の結果の `render.pose` が `{ scenarioId: "pose_001", poseId: "pose_001", cameraId: "default", backgroundId: null, camera: null, staticPose: null }` になる。
+6. 開発用ポーズを使う場合だけ、`supabase/seeds/dev/static_pose_dev.sql` → `dev_disable_legacy_poses.sql` の順にSQL Editorで実行する（本番用DBでは実行しない）。
 
 ## その他の決定と未決
 

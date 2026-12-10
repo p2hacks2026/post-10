@@ -196,8 +196,10 @@ def main():
     assert not re.match(r"^\d{1,2}月|^\d{1,2}:", caption), "date must not be added twice"
     assert fortune["render"] == {
         "avatar": {"bucket": upload["bucket"], "objectKey": upload["objectKey"]},
-        "pose": {"poseId": "pose_001", "assetUrl": "/examples/pose.fbx",
-                 "frameSeconds": 0.35, "cameraId": "default"},
+        # pose_001 is a legacy pose without render settings (0005): render fields are null,
+        # the body is still shown. assetUrl / frameSeconds are no longer returned.
+        "pose": {"scenarioId": "pose_001", "poseId": "pose_001", "cameraId": "default",
+                 "backgroundId": None, "camera": None, "staticPose": None},
         "image": None,
     }
     _, downloaded = send(base, "GET",
