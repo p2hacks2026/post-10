@@ -17,7 +17,7 @@ export function SaveCardButton({ onSave, className }: { onSave?: () => Promise<v
 
   return (
     <>
-      <button className={className} disabled={!onSave || state === 'saving'} onClick={() => void save()}>
+      <button type="button" className={className} disabled={!onSave || state === 'saving'} onClick={() => void save()}>
         {state === 'saving' ? '保存中...' : '画像を保存'}
       </button>
       {state === 'failed' && <p className="save-card-error" role="alert">保存できませんでした。もう一度試してください。</p>}

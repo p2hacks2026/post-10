@@ -28,7 +28,7 @@ export function DeliveryControls({ delivery, onChanged, className }: {
 
   return (
     <>
-      <button className={className} disabled={pending} onClick={() => void toggle()}>
+      <button type="button" className={className} disabled={pending} onClick={() => void toggle()}>
         {delivery.enabled ? '配信を停止' : '配信を再開'}
       </button>
       {failed && <p className="action-error" role="alert">操作に失敗しました。もう一度試してください。</p>}
