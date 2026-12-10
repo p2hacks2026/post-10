@@ -2,7 +2,11 @@
 .edit__body {
   display: flex;
   flex-direction: column;
+  /* A fieldset, so every control can be disabled while saving. */
+  min-width: 0;
+  margin: 0;
   padding: 48px var(--gutter) 87px;
+  border: 0;
 }
 
 .edit__delivery h2 {
@@ -61,6 +65,7 @@
   line-height: 1.5;
   letter-spacing: var(--tracking-body);
 }
+.edit__avatar .avatar-setup__input:disabled + .avatar-setup__pick { cursor: default; opacity: 0.5; }
 /* Figma 125:167: #ddd preview with a dark, half-transparent label. */
 .edit__avatar .avatar-setup__preview { background: #ddd; }
 .edit__avatar .avatar-setup__preview-label { color: rgba(34, 34, 34, 0.5); }
