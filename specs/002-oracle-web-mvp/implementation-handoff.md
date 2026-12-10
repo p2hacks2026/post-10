@@ -1,48 +1,119 @@
-# OTUGE 実装への引き継ぎ（FE・BE独立開発版）
+# OTUGE 実装の引き継ぎ
 
-[仕様](spec.md) · [計画](plan.md) · [実装タスク](tasks.md) · [APIとモック切替契約](contracts/api.md#並行開発用の契約) · [描画契約](contracts/client-render.md) · [担当別のAI依頼文](agent-prompts.md) · [検証手順](quickstart.md)
+[仕様](spec.md) · [計画](plan.md) · [実装タスク](tasks.md) · [API契約](contracts/api.md) · [画面・描画契約](contracts/client-render.md) · [AI依頼文](agent-prompts.md) · [検証手順](quickstart.md) · [チーム運用](../../docs/team.md)
 
-## 1. 全員共通の開発起点とディレクトリ境界
+この資料は変化する状況をまとめる。各節の確認日より後の変化はIssue・PRで確認する。恒久的な仕様は[仕様](spec.md)と契約を正とする。
 
-- **唯一の起点ブランチ**: `origin/integration/mvp`（PR #1・#12・#14 の全仕様・設計・契約を含む最新コミット）。実装PRの宛先も `integration/mvp` に統一する。仕様・設計PRのマージを待たずに今すぐ並行開始できる。
-- **FEとBEの完全分離（競合ゼロの設計）**:
-  - **FE担当範囲**: `frontend/**`、`.github/workflows/frontend-ci.yml`（およびFE側の検証 `spikes/glb-print/` 等）。
-  - **BE担当範囲**: `supabase/**`（`config.toml`、`migrations/`、`functions/`、`tests/`）。
-  - **共有するのは契約のみ**: [contracts/api.md](contracts/api.md) と [contracts/client-render.md](contracts/client-render.md)。
+## 開発の起点とディレクトリ境界
 
-## 2. 体制と委任範囲（※メンバー合意確認前の提案を含む）
+- 起点とPRの宛先は `integration/mvp`。`main` は提出用で、[PR #1](https://github.com/p2hacks2026/post-10/pull/1)（`002-oracle-web-mvp` → `main`、Draft）と `integration/mvp` → `main` の最終統合は未完了。
+- FE: `frontend/`（FE CIを作る場合は `.github/workflows/frontend-ci.yml`）。BE: `supabase/`、`.github/workflows/backend-ci.yml`。共有するのは[API契約](contracts/api.md)と[画面・描画契約](contracts/client-render.md)。
+- 担当は[チーム運用](../../docs/team.md#担当)を参照する。
 
-> **注意**: 以下のFE統括委任は 2026-12-09 時点の本人の希望・提案であり、エンジニアB・デザイナーとの合意確認後に正式確定とする。既存のIssue担当（#3: `shun-god`、#5・#6: `oliveoiler`・`DAVM26`）は尊重する。
+## 実装状況
 
-| 領域 | 担当（提案） | 責任範囲 |
+**2026-12-10 確認、`integration/mvp` `c33ebe8`。** 「実装済み」はコードとテストが `integration/mvp` にあること。クラウドでの動作は[開発環境の状況](#開発環境の状況)で別に扱う。
+
+### マージ済み
+
+| PR | 内容 | 検証の範囲 |
 | --- | --- | --- |
-| **FE統括・3D** | エンジニアB（`shun-god`） | `frontend/` の初期構築・内部設計・実装方針、既存実装済みの3D変換処理（ライセンス解決済み）と静止画描画の統合、デザイナーへの画面実装指示、FEのIssue作成・進捗管理、FE関連PRのレビュー・マージ判断 |
-| **画面・デザイン・素材** | デザイナー2人（`oliveoiler`・`DAVM26`） | Figma基準の画面実装、素材・GLB・演出、初回用ポーズ・予言原案1組の先行共有（#5・#6）、発表準備（#8） |
-| **BE・DB・認証・LLM・インフラ** | 本人（`issy-088`）＋Antigravity | `supabase/` 全体の実装、Google認証・RLS・非公開Storage、OpenAI `gpt-6-luna` 生成と異常検知、FE・BE結合（12/10） |
+| #16 | BE基盤: ローカルSupabase設定、`0001_otuge_core.sql`（DB・RLS・非公開Storage）、`otuge-api` 認証境界と `GET /me` | ローカルのpgTAP |
+| #17 | BE初回導線: `PUT /profile`、`GET/PUT /llm-consent`、GVRMアップロード予約・確定、初回枠の確保・生成・公開（`0002`）、`POST /initial/retry`、`GET /fortunes/latest`、LLMアダプター（模擬／OpenAI切替、原案フォールバック、`[OTUGE_ALERT]`） | ローカルのpgTAP・Deno単体・スモーク（模擬LLM・架空データ） |
+| #18 | FE基盤: React/Vite、ルーティング、API型とfixture、mock/live切替、Cloudflare Workers設定 | モックでの画面確認・ビルド |
+| #31 | Hero・ログイン・新規登録・初回登録・分身登録画面（Figma準拠）、メニュー | モック・幅402px |
+| #32 | 共通ヘッダー・メニュー・フッターの仕上げ。ログアウトの受け口（実処理は未接続） | モック・幅402px |
+| #33 | プロフィール入力部品の共通化、同意文の版更新への対応 | モック・幅402px |
+| #34 | 登録情報変更画面（プロフィール編集、配信停止・再開の選択、分身ファイル選択の受け口） | モック・幅402px |
+| #36 | オツゲ画面: 静止チェキ・本文・生成中・失敗・公開待ち・描画失敗、GLBによる新着演出 | モック・幅402px |
+| #37 | 予言対象日時（方式E、`0003_fortune_target_time.sql`）とチェキ観察文プロンプト | ローカルのpgTAP・Deno単体・スモーク |
+| #38 | BE CI（GitHub Actions、必須チェック `backend-ci-result`） | GitHub Actionsで成功 |
+| #40 | オツゲ本文をAPIの `body` のまま表示（日付の二重表示を解消） | モック |
 
-- エンジニアBは既に3D変換処理のライセンス課題解決および変換処理を実装済みとの報告がある（GitHub未push）。**FE側での重複検証・重複実装は行わず**、エンジニアBが既存の変換実装をそのまま組み込める形で `frontend/` を構築する。
+### 開いているPR（2026-12-10 確認）
 
-## 3. FE独立開発の必須条件
+| PR | 担当 | 内容 |
+| --- | --- | --- |
+| #35 | `shun-god` | PLYの端末内変換を分身登録・差し替えにつなぐ（#27）。CC0素体を同梱 |
+| #39 | `DAVM26` | 保存ボタンと配信停止・再開の操作（#24）。PNG生成本体は #29 |
+| #13 | `issy-088` | #4 のLLM比較の検証コード（Draft、宛先 `002-oracle-web-mvp`） |
+| #1 | `issy-088` | 仕様レビュー（Draft、宛先 `main`） |
 
-FEはBEの完成やSupabaseの環境構築を待たず、以下を満たす構成で進める（内部構成はFE統括に委任）。
+### 未実装
 
-1. Supabaseの環境構築が不要
-2. APIキーが不要
-3. Google認証なしで全画面を確認できる
-4. BEが未完成でも開発できる
-5. モックデータで主要状態（未ログイン・登録途中・待機・失敗・公開済み・停止中）を再現できる
-6. 後から `VITE_API_MODE=live` と `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` の設定だけで実APIへ切り替えられる
+| 項目 | 関連 |
+| --- | --- |
+| FEの実API接続の完成（Google認証の分岐・ログアウト） | #26・T007・T023 |
+| 分身の静止画描画（静止ポーズの適用・透過描画・背景合成） | #28・T014 |
+| 静止ポーズJSON（`otuge-static-pose-v1`）のDB格納と `GET /fortunes/latest` への追加 | [3D描画の方針](#3d描画の方針) |
+| チェキと本文のPNG保存 | #29・T024 |
+| BEの配信停止・再開（`PUT /delivery`、`0005`）。FE（#34・#39）は呼び出し側のみ | T020・T022 |
+| 通常の日次生成・公開とCronによる復旧（`0004`、D-01に従う） | T017・T018 |
+| FE CI（`shun-god`） | T003 |
+| 実機での通し確認 | #30・T016 |
+| 追加目標: PWA・通知、Calendar、PC事前描画 | #9・#10・#11 |
 
-## 4. BEの実装順序（FE引き渡し後）
+### 実装と仕様の食い違い（要対応）
 
-1. **BE Step 1（着手最優先）**: ローカルSupabase設定（`config.toml`・`_shared/config.ts`）、コアDB・RLS・非公開Storageポリシー（`0001_otuge_core.sql`）、CORS対応 `otuge-api` 共通基盤と `GET /me`（T002・T005・T006）
-2. **BE Step 2**: プロフィール保存・版付きLLM同意API（`PUT /profile`・`GET/PUT /llm-consent`）と非公開GVRMアップロード予約・確定API（`POST /avatars/uploads` & `finish`）（T009・T011）＋作成済み開発用Supabaseの実接続確認
-3. **BE Step 3**: OpenAI `gpt-6-luna` 実API 5件疎通確認、LLMアダプター（`body_source`・`llm_error_code`・非機密 `[OTUGE_ALERT]` による全件原案フォールバック検知付き）、初回枠一意生成・再試行API、公開済み最新オツゲ取得API（T012・T013・T015）
-4. **12/10 FE・BE結合（T016）**: 実機スマホでGoogleログイン→プロフィール→同意→分身登録→初回自動生成→本人画像＋LLM予言表示→PNG保存を通す
-5. **BE Step 4（12/10結合後〜12/11）**: 通常日次生成Cron・締切（`0003_fortune_cron.sql`）と配信停止・翌日再開（`0004_delivery.sql`・`PUT /delivery`）（T017・T018・T020・T022）、主要MVP結合確認（T027）
+- FEの初回登録は性別・生年月日を必須にしている（仕様では任意、D-13で未決）。
+- オツゲ画面にクレジットのみのフッターがある（PR #32、Figma準拠）。仕様 FR-006 は「フッターなし」。[デザイン受け渡し](../../docs/design.md#オツゲ画面の判断事項1210時点)で未決として扱う。
+- 本文の日付の二重表示は PR #40 で解消済み。
 
-## 5. レビューとPR統合順
+## 開発環境の状況
 
-1. **仕様・設計レーン**: **PR #12**（`002-oracle-web-mvp ← docs/2-implementation-prep`）→ **PR #14**（baseを `002-oracle-web-mvp` へ変更してマージ）→ **PR #1**（4人合意をIssue #2へ記録後にDraft解除して `main` へマージ）。
-2. **実装レーン（独立）**: すべてのFE・BE実装PRは `integration/mvp` を起点・宛先とする。PR #1が `main` に入った後、`integration/mvp → main` で実装差分を統合する。
-3. **検証レーン（独立）**: Issue #4 の **PR #13**（`feat/4-fortune-quality`）は検証記録用として独立管理する。
+**2026-12-10 時点、プロダクトオーナー提供の情報。** 恒久的な仕様ではない。
+
+| 対象 | 状況 |
+| --- | --- |
+| 反映したコード | PR #37 のマージコミット `b31430a` |
+| 開発用Supabase DB | マイグレーション `0001`〜`0003` を適用済み。**適用済みのファイルは変更しない** |
+| Edge Functions | `otuge-api`・`otuge-dispatch` を反映済み |
+| LLM | `OTUGE_LLM_MODE=mock`。実OpenAI接続は未実施 |
+| 初回生成 | クラウドでの初回生成は未検証 |
+| 公開URL（Cloudflare Workers） | Googleログインとプロフィール登録まで確認済み。分身登録以降は未確認 |
+| FEの配信元 | `integration/mvp` を使う運用方針。Cloudflareの管理は `issy-088` |
+
+Supabaseへの反映は `issy-088` が手動で行う。Gitにマージされても上表は自動では変わらない。
+
+## 3D描画の方針
+
+**2026-12-10 決定。** 恒久的な内容は[画面・描画契約](contracts/client-render.md#3d描画の方針)にも記載している。
+
+### 採用
+
+- `shun-god` のGVRM変換実装（PR #35、CC0素体）を使う。本人のPLYは端末内で変換し、送信しない。
+- ポーズは `otuge-static-pose-v1` 形式の静止ポーズJSONで扱う。FBXは開発時にポーズを抽出する素材として使い、スマホへ生のFBXを配信しない。
+- 静止ポーズJSONはSupabase DBに格納し、`GET /fortunes/latest` の応答に含める。カメラ設定と背景IDも渡す。
+- 背景はポーズごとに事前指定する。アバターを透過で描画し、FEで背景と合成する。
+- 写真面の比率は 21:29。672×928px は暫定の描画解像度。合成済み画像をチェキ表示とPNG保存に使う。
+- ポーズはデザイナーの希望で最低8種類。既存FBXのフレームを制作時に選ぶ。
+
+### 検証の結果
+
+- Walking 1種類について、PR #35 のCC0素体で作ったGVRMで、静止ポーズの再現と透過描画に成功した（開発者のローカル検証）。
+
+### 未完了
+
+- APIの具体的なJSON構造の確定と実装（BE・FE）
+- 全9ポーズ候補の検証と最終選定
+- 異なる人物のGVRM・スマホ実機での確認
+- 派生ポーズデータ（FBXから抽出したJSON）の利用条件の確認
+
+### 現在のAPIと採用予定の区別
+
+| | 現在の実装（`integration/mvp`） | 採用予定（未実装） |
+| --- | --- | --- |
+| DB | `pose_versions` にFBXの参照・フレーム時刻・`camera_id` | 静止ポーズJSON・カメラ設定・背景IDを格納（新しい番号のマイグレーションで追加） |
+| `GET /fortunes/latest` の `render.pose` | `{ poseId, assetUrl, frameSeconds, cameraId }` | 静止ポーズJSON・カメラ設定・背景IDを含む形。具体的な構造は未確定 |
+| FE | FBXを読み込む描画は未実装 | 静止ポーズを適用して透過描画し、背景と合成（#28） |
+
+JSON構造を決めたら、先に[API契約](contracts/api.md)を更新してからBE・FEを実装する。
+
+## その他の決定と未決
+
+- 予言対象日時は方式Eを採用（生成開始のJST日付の翌日、ポーズの時間帯から5分刻み）。`body` にはBEが日時を付与済みで、FEは日時を付け足さない（PR #40 で対応済み）。日付をまたぐ初回再試行は PR #37 の仕様に従う（[API契約](contracts/api.md)）。
+- D-01（決定）: 通常公開は JST 08:00以上22:00未満。22:00以降の未公開の日次分は破棄する。初回生成はこの時間制限の対象外。
+- D-02（決定）: 停止中・翌日再開待ちの間は最新オツゲを表示しない。公開済みデータは内部に保持する。
+- 日次生成、配信停止・再開（`PUT /delivery`）、Cronによる復旧は未実装。
+- D-03〜D-13 のうち未決のものは[仕様](spec.md#未決事項と推奨案)を参照する。
+- PWA通知、Calendar、PC事前描画は追加目標。必須経路の依存にしない。

@@ -19,7 +19,8 @@ export function MockApp() {
   const runtime = {
     api,
     isMock: true,
-    async signIn() { await navigate('/auth/callback?scenario=setup') }
+    async signIn() { await navigate('/auth/callback?scenario=setup') },
+    async signOut() { await navigate('/?scenario=guest') }
   }
 
   return (

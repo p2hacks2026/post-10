@@ -33,23 +33,23 @@ function gradientTexture() {
  * カメラからチェキが出てくる .glb を真上から描く。
  * idle: チェキはカメラの中 / play: 排出→現像 / done: 完成した静止状態
  */
-export function FortuneScene({ mode, photo, failed, onDevelop, onDeveloped, onError, onPhotoError }: {
+export function FortuneScene({ mode, photo, failed, onDevelop, onDeveloped, onError, onPhotoLoad, onPhotoError }: {
   mode: SceneMode
   photo: string | null
   failed: boolean
   onDevelop: () => void
   onDeveloped: () => void
   onError: () => void
-  // 静止画（photo）の読み込みに失敗したとき
-  onPhotoError: () => void
+  onPhotoLoad: (url: string) => void
+  onPhotoError: (url: string) => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const photoMaterial = useRef<THREE.MeshBasicMaterial>(null)
   // 写真面に貼る画像（仮のグラデーションか静止画）。描画失敗中は外して灰色にするので別に持つ
   const photoMap = useRef<THREE.Texture>(null)
   const redraw = useRef<() => void>(() => {})
-  const callbacks = useRef({ onDevelop, onDeveloped, onError, onPhotoError })
-  callbacks.current = { onDevelop, onDeveloped, onError, onPhotoError }
+  const callbacks = useRef({ onDevelop, onDeveloped, onError, onPhotoLoad, onPhotoError })
+  callbacks.current = { onDevelop, onDeveloped, onError, onPhotoLoad, onPhotoError }
 
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -177,7 +177,8 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onDeveloped, onEr
       if (material.map) material.map = texture
       material.needsUpdate = true
       redraw.current()
-    }, undefined, () => { if (!cancelled) callbacks.current.onPhotoError() })
+      callbacks.current.onPhotoLoad(photo)
+    }, undefined, () => { if (!cancelled) callbacks.current.onPhotoError(photo) })
     return () => { cancelled = true }
   }, [photo])
 

@@ -5,6 +5,8 @@ export interface Runtime {
   api: OtugeApi | null
   signIn: (() => Promise<void>) | null
   isMock?: boolean
+  /** Ends the session. Live wiring comes from the Google auth / logout issue. */
+  signOut?: () => Promise<void>
 }
 
 export const RuntimeContext = createContext<Runtime>({ api: null, signIn: null })
