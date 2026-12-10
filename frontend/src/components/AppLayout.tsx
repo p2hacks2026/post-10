@@ -32,7 +32,7 @@ function themeFor(pathname: string): PageTheme {
 export function AppLayout() {
   const { pathname } = useLocation()
   const theme = themeFor(pathname)
-  const entryPage = ['/', '/login', '/signup', '/setup', '/setup/avatar'].includes(pathname)
+  const entryPage = ['/', '/login', '/signup', '/setup', '/setup/avatar', '/settings'].includes(pathname)
   // Figma main (16:247): the fortune screen has a dark header and a credit-only footer (Footer variant 3).
   const fortunePage = pathname === '/fortune'
   // Header content is light on the hero photo, on dark pages and on the fortune screen.
