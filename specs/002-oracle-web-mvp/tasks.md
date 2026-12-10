@@ -8,7 +8,7 @@
 
 | 状態 | タスク |
 | --- | --- |
-| 一部実装・完了判定待ち | T002（ローカル設定は実装済み。クラウドはGoogleログインとDBまで確認、Storageは未確認）、T007（画面はマージ済み。実API分岐・ログアウトは #26）、T008（モックで実装済み。性別・生年月日の必須化がD-13で未決）、T010（PR #35 レビュー中）、T014（画面・演出は #36、本文表示は #40 でマージ済み。静止ポーズの適用と透過描画・背景合成は #28、静止ポーズJSONのAPIは未実装）、T019（モックで実装済み。分身差し替えは #35、実API未確認）、T021・T024の保存ボタン（PR #39 レビュー中。BEの `PUT /delivery` は T020 で実装） |
+| 一部実装・完了判定待ち | T002（ローカル設定は実装済み。クラウドはGoogleログインとDBまで確認、Storageは未確認）、T007（画面はマージ済み。実API分岐・ログアウトは #26）、T008（モックで実装済み。性別・生年月日の必須化がD-13で未決）、T010（PR #35 レビュー中）、T014（画面・演出は #36、本文表示は #40 でマージ済み。静止ポーズの適用と透過描画・背景合成は #28。静止ポーズJSONのAPIは `0005_static_pose_render.sql` で実装、[ポーズの描画データ契約](contracts/pose-render.md)）、T019（モックで実装済み。分身差し替えは #35、実API未確認）、T021・T024の保存ボタン（PR #39 レビュー中。BEの `PUT /delivery` は T020 で実装） |
 | T012の補足 | アダプターは実装済み。開発環境は `OTUGE_LLM_MODE=mock` で、実OpenAI接続は未実施 |
 
 ## Phase 1 — セットアップ
@@ -55,7 +55,9 @@
 
 **単独確認** 架空の公開済み結果で画面と描画を確認できる。接続後は同じ結果の表示・描画再試行で予言を再生成しない。
 
-- [ ] T014 [P] [US6] `frontend/src/pages/FortunePage.tsx` と `frontend/src/avatar/renderStill.ts` に静止チェキ・本文・状態表示、初回生成失敗の再試行と、同じ入力で行う画像だけの再試行を実装する。依存 T004、許諾済みまたは架空の素材。実接続は T013、T015。
+- [ ] T014 [P] [US6] `frontend/src/pages/FortunePage.tsx` と `frontend/src/avatar/renderStill.ts` に静止チェキ・本文・状態表示、初回生成失敗の再試行と、同じ入力で行う画像だけの再試行を実装する。依存 T004、許諾済みまたは架空の素材。実接続は T013、T015。描画入力は `render.pose`（`staticPose`・`camera`・`backgroundId`）、fixtureは `contracts/fixtures/`。旧ポーズ（`staticPose: null`）は本文だけを表示する。
+- [x] T014a [US6] `supabase/migrations/0005_static_pose_render.sql` で `pose_versions.display_settings` に素材の `poseId`・静止ポーズJSON・カメラ設定・背景IDを格納し（CHECK制約で形を固定）、`GET /fortunes/latest` の `render.pose` を `{ scenarioId, poseId, cameraId, backgroundId, camera, staticPose }` にする。1行＝1シチュエーション。開発用の架空ポーズは `supabase/seeds/dev/`。試験は `supabase/tests/static_pose_render.test.sql`・`static_pose_smoke.py`。[ポーズの描画データ契約](contracts/pose-render.md)
+- [ ] T014b [US6] ポーズ定義JSONから検証済みSQLを作る一括登録スクリプト（仕様は[ポーズの描画データ契約](contracts/pose-render.md#正式なポーズの一括登録スクリプトは別pr)）と、ポーズ抽選の改善（シチュエーション数の偏り・時間帯）。別PR
 - [x] T015 [US6] `supabase/functions/otuge-api/fortune.ts` で公開済み最新分の取得を実装する。利用者JWTから生成枠へ直接アクセスできず、公開前の画像取得・一覧・署名URL発行も不可であることを `supabase/tests/fortune_visibility.test.sql` で確認する。依存 T005、T006、T013。
 - [ ] T016 [US6] `tests/e2e/first-fortune.spec.ts` と `specs/002-oracle-web-mvp/quickstart.md` に初回通しの確認結果を残す。12/10に実機の変換・本人静止画・LLM本文を確認する。依存 T007〜T015、開発用Supabase、#6 の初回素材と選定済みLLM。
 
@@ -63,7 +65,7 @@
 
 **単独確認** 模擬時計で予約から公開まで進め、JST日付の境界、期限切れ、複数実行、未公開分の非公開を確認できる。
 
-- [ ] T017 [US5] `supabase/migrations/<次の空き番号>_fortune_cron.sql`（`0004` は T020 が使用。次の `0005` は静止ポーズAPIを優先する予定のため、番号はマージ順で決める） と `supabase/functions/otuge-dispatch/schedule.ts` に通常枠、生成と公開の締切、Cronを実装する。同じ処理で置き換えた結果・期限切れの枠・参照のなくなった素材を回収する。日次枠は確保・公開時に現在の配信世代（`fortune_slots.generation`）を持たせる（D-02の表示判定に使うため）。data-model.md の `オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.公開日・対象日` と `利用者の配信状態.通常枠の最終確保日` を適用。依存 T013。D-01（決定）: 通常公開は JST 08:00以上22:00未満、22:00以降に未公開の日次分は破棄、初回生成は対象外。
+- [ ] T017 [US5] `supabase/migrations/<次の空き番号>_fortune_cron.sql`（`0004` は T020、`0005` は静止ポーズAPI（T014a）が使用。番号はマージ順で決める） と `supabase/functions/otuge-dispatch/schedule.ts` に通常枠、生成と公開の締切、Cronを実装する。同じ処理で置き換えた結果・期限切れの枠・参照のなくなった素材を回収する。日次枠は確保・公開時に現在の配信世代（`fortune_slots.generation`）を持たせる（D-02の表示判定に使うため）。data-model.md の `オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.公開日・対象日` と `利用者の配信状態.通常枠の最終確保日` を適用。依存 T013。D-01（決定）: 通常公開は JST 08:00以上22:00未満、22:00以降に未公開の日次分は破棄、初回生成は対象外。
 - [ ] T018 [US5] `supabase/tests/schedule.test.sql` で生成直前のプロフィール・分身編集、取得後の編集、日付越え、締切前後と重複防止を確認する。依存 T017。
 
 ## Phase 9 — US-07 登録情報編集（P2・MVP必須）
