@@ -36,13 +36,16 @@
   padding: 0 11px;
   border: 0;
   border-radius: 8px;
-  background: var(--color-paper);
-  color: var(--color-ink);
+  /* Inverts the page: paper on the dark setup page, ink on the light edit page. */
+  background: var(--fg);
+  color: var(--bg);
   font: inherit;
   font-size: 13px;
   letter-spacing: var(--tracking-body);
 }
 .setup__control ::placeholder { color: rgba(34, 34, 34, 0.5); opacity: 1; }
+/* Edit frame (33:723): placeholder is #ccc on the dark control. */
+[data-theme='light'] .setup__control ::placeholder { color: var(--color-paper); }
 .setup__control :focus-visible {
   outline: 2px solid var(--color-link);
   outline-offset: 2px;
