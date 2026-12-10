@@ -42,6 +42,7 @@
 
 - [ ] T012 [P] [US4] `supabase/functions/otuge-dispatch/fortune-provider.ts` にOpenAI `gpt-6-luna`（Responses API・`reasoning.effort=none`・構造化JSON）を第一候補としたLLMアダプター（模擬モード切替付き）、失敗分類、`オツゲ枠.本文と出典（llm / fallback_draft・内部失敗分類）` への記録とAPI設定不備時（`configuration` / `upstream_auth`）の非機密アラートログを実装する。実接続の有効化は #4 の実API確認、同意文、送信項目の確定後。#4の検証準備そのものは別依頼とする。依存 T002。
 - [ ] T013 [US4] `supabase/migrations/0002_fortune_transitions.sql` と `supabase/functions/otuge-dispatch/index.ts` に初回枠確保・入力固定・本文確定・公開を実装し、T009・T011から確保を呼ぶ。`supabase/functions/otuge-api/initial.ts` に失敗した初回だけの再試行APIを実装する。data-model.md の `生成入力.オツゲ枠ID`、`生成入力.実行トークン`、`生成入力.同意の版`、`生成入力.許可済みプロフィールのスナップショット`、`生成入力.分身版`、`生成入力.ポーズ版と原案`、`オツゲ枠.分身版`、`オツゲ枠.ポーズ版`、`オツゲ枠.世代番号`、`オツゲ枠.本文と出典`、`オツゲ枠.実行トークンと期限`、`オツゲ枠.公開日時`、`利用者の配信状態.初回成功日`、`利用者の配信状態.最新結果ID` を適用。依存 T005、T009、T011、T012。
+- [ ] T013a [US4] `supabase/migrations/0003_fortune_target_time.sql` と `supabase/functions/otuge-dispatch/fortune-provider.ts` に予言対象日時（`オツゲ枠.予言対象日時`・`ポーズの版.時間帯`）とチェキ観察文プロンプトを実装する。実行権の確保時に翌日JSTの時刻をポーズの時間帯から5分刻みで選んで固定する。同じJST日付の再試行では維持し、日付をまたいだ再試行では同じ枠・ポーズのまま翌日分を選び直す。生成中に日付をまたいだ実行は送信・公開せず `failed` に戻し、公開済みの内容は変更不可にする。LLMへ `targetDate`・`targetTime` を渡して日時なしの本文を受け取り、`GET /fortunes/latest` の `body` に `M月D日 HH:MM、` を一度だけ合成し `targetAt` を追加する。`supabase/tests/fortune_target_time.test.sql` で時間帯・5分刻み・JST境界・月末年末・日付またぎ・当日/翌日/3日後の再試行・23:59開始で0時以降に完了・古いトークンの拒否・原案フォールバック・既存データ・権限を模擬時計で確認する。依存 T013、#4 の `CHEKI_INSTRUCTIONS`。Issue #15。
 
 ## Phase 7 — US-06 本人の最新分と静止画（P1、#5・#6）
 
@@ -55,7 +56,7 @@
 
 **単独確認** 模擬時計で予約から公開まで進め、JST日付の境界、期限切れ、複数実行、未公開分の非公開を確認できる。
 
-- [ ] T017 [US5] `supabase/migrations/0003_fortune_cron.sql` と `supabase/functions/otuge-dispatch/schedule.ts` に通常枠、生成と公開の締切、Cronを実装する。同じ処理で置き換えた結果・期限切れの枠・参照のなくなった素材を回収する。data-model.md の `オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.公開日・対象日` と `利用者の配信状態.通常枠の最終確保日` を適用。依存 T013。D-01の暫定値は上書き可能な設定とし、公開運用前に確定。
+- [ ] T017 [US5] `supabase/migrations/0004_fortune_cron.sql` と `supabase/functions/otuge-dispatch/schedule.ts` に通常枠、生成と公開の締切、Cronを実装する。同じ処理で置き換えた結果・期限切れの枠・参照のなくなった素材を回収する。data-model.md の `オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.公開日・対象日` と `利用者の配信状態.通常枠の最終確保日` を適用。依存 T013。D-01の暫定値は上書き可能な設定とし、公開運用前に確定。
 - [ ] T018 [US5] `supabase/tests/schedule.test.sql` で生成直前のプロフィール・分身編集、取得後の編集、日付越え、締切前後と重複防止を確認する。依存 T017。
 
 ## Phase 9 — US-07 登録情報編集（P2・MVP必須）
@@ -68,7 +69,7 @@
 
 **単独確認** 初回・通常処理中の停止で旧処理が公開されず、再開操作の当日に生成せず翌日以降に復帰する。
 
-- [ ] T020 [US8] `supabase/migrations/0004_delivery.sql` と `supabase/functions/otuge-api/delivery.ts` に配信世代の変更、初回枠保留、翌日の同じ初回枠での復帰を実装する。data-model.md の `利用者の配信状態.停止状態`、`利用者の配信状態.世代番号`、`利用者の配信状態.再開日`、`オツゲ枠.状態`、`オツゲ枠.世代番号`、`オツゲ枠.実行トークンと期限` を適用。依存 T013、T017。
+- [ ] T020 [US8] `supabase/migrations/0005_delivery.sql` と `supabase/functions/otuge-api/delivery.ts` に配信世代の変更、初回枠保留、翌日の同じ初回枠での復帰を実装する。data-model.md の `利用者の配信状態.停止状態`、`利用者の配信状態.世代番号`、`利用者の配信状態.再開日`、`オツゲ枠.状態`、`オツゲ枠.世代番号`、`オツゲ枠.実行トークンと期限` を適用。依存 T013、T017。
 - [ ] T021 [P] [US8] `frontend/src/delivery/DeliveryControls.tsx` に登録情報・メニュー・停止中画面の操作を実装する。依存 T004、T019、T014。T020とはfixtureで並行可能。
 - [ ] T022 [US8] `supabase/tests/delivery.test.sql` で初回の生成途中・本文確定後の停止、旧トークン拒否、再開日当日と翌日、同意不足からの復帰を検証する。依存 T020。
 

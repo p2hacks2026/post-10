@@ -15,6 +15,8 @@ type Claim = { claimed: false } | {
   profile_snapshot: { occupation: string; about: string };
   pose_description: string;
   draft_body: string;
+  target_date: string;
+  target_time: string;
 };
 
 async function authorized(req: Request, config: OtugeConfig): Promise<boolean> {
@@ -78,6 +80,8 @@ async function dispatchInitial(
       profile: claim.profile_snapshot,
       poseDescription: claim.pose_description,
       draftBody: claim.draft_body,
+      targetDate: claim.target_date,
+      targetTime: claim.target_time,
     }, {
       ...config.llm,
       apiKey: Deno.env.get("OPENAI_API_KEY"),
