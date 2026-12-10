@@ -29,6 +29,8 @@ npm --prefix frontend run test:e2e
 npx supabase test db
 ```
 
+CIと同じ手順をまとめて実行する方法は[BE CI](../../docs/backend-ci.md#4-ローカルでの再現方法)を参照する。個別に実行する場合は以下。
+
 BEの単体テストと初回通しの確認（リポジトリ直下。Deno未インストールでも `npx` で実行できる）:
 
 ```bash
