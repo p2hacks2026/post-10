@@ -27,7 +27,7 @@ const published: LatestFortune = {
     id: 'fixture-1',
     publishDate: '2026-12-10',
     targetDate: '2026-12-11',
-    body: '駅の階段で思わず決めた妙なポーズを見て、知らない誰かが先に笑い、いつもの通勤路が少しだけ楽しくなりそう。',
+    body: '12月11日 21:35、OTUGEを開発中。',
     render: {
       avatar: { bucket: 'avatars', objectKey: 'fixture/avatar.gvrm' },
       pose: { poseId: 'pose_001', assetUrl: '/examples/pose.fbx', frameSeconds: 0.35, cameraId: 'default' },

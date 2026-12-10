@@ -35,11 +35,6 @@ function markSeen(id: string) {
 // 開発用モックの「画像読込失敗」で使う、読み込めない画像URL
 const MOCK_BROKEN_PHOTO = '/mock/missing-photo.png'
 
-function formatDate(date: string) {
-  const [, month, day] = date.split('-')
-  return `${Number(month)}月${Number(day)}日`
-}
-
 export function FortunePage({ me, latest, onRefresh, still: stillProp = { state: 'rendering' } }: {
   me: Me
   latest: LatestFortune
@@ -166,10 +161,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
           )}
           {still.state === 'failed' && <p className="visually-hidden" role="alert">画像を表示できませんでした</p>}
           <div className="fortune-text" data-hidden={!revealed || undefined}>
-            {/* Figma 49:146: 日付は本文と同じテキストの先頭に入れる */}
-            <p className="fortune-body">
-              <time dateTime={fortune.targetDate}>{formatDate(fortune.targetDate)}</time> {fortune.body}
-            </p>
+            <p className="fortune-body">{fortune.body}</p>
           </div>
         </article>
       )}
