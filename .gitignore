@@ -402,6 +402,7 @@ crashlytics-build.properties
 credentials.local.*
 /local-scans/
 /private-models/
+!/frontend/public/avatar-engine/lib/
 /spikes/**/local-data/
 *.local.ply
 *.local.gvrm

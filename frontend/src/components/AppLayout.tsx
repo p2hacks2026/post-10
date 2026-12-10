@@ -21,7 +21,6 @@ const guestLinks = [
 const accountLinks = [
   { to: '/settings', label: '登録情報変更' }
 ]
-const accountPages = ['/fortune', '/settings']
 
 function themeFor(pathname: string): PageTheme {
   if (pathname === '/') return 'hero'
@@ -31,6 +30,7 @@ function themeFor(pathname: string): PageTheme {
 
 export function AppLayout() {
   const { pathname } = useLocation()
+  const { isAuthenticated } = useRuntime()
   const theme = themeFor(pathname)
   const entryPage = ['/', '/login', '/signup', '/setup', '/setup/avatar', '/settings'].includes(pathname)
   // Figma main (16:247): the fortune screen has a dark header and a credit-only footer (Footer variant 3).
@@ -39,21 +39,21 @@ export function AppLayout() {
   const lightHeader = theme !== 'light' || fortunePage
   // The footer inverts the page: dark footer on light pages, light footer on dark pages.
   const lightFooter = theme === 'dark'
-  const signedIn = accountPages.includes(pathname)
-  const menuLinks = signedIn ? accountLinks : guestLinks
+  const menuLinks = isAuthenticated ? accountLinks : guestLinks
+  const footerLinks = isAuthenticated ? [guestLinks[0], ...accountLinks] : guestLinks
 
   return (
     <PageThemeContext.Provider value={theme}>
       <div className="app-shell" data-theme={theme}>
         <SiteHeader key={pathname} overlay={theme === 'hero'} light={lightHeader} links={menuLinks} pathname={pathname}
-          showSignOut={signedIn} />
+          showSignOut={isAuthenticated} />
         <main className={entryPage ? 'app-main app-main--bleed' : 'app-main'}><Outlet /></main>
         <footer className={`app-footer${lightFooter ? ' app-footer--light' : ''}`}>
           {!fortunePage && (
             <div className="app-footer__top">
               <img src={lightFooter ? logoDark : logoLight} width={112} height={24} alt="OTUGE" />
               <nav aria-label="フッター">
-                {guestLinks.map(({ to, label }) => to === pathname
+                {footerLinks.map(({ to, label }) => to === pathname
                   ? <span key={to} aria-current="page">{label}</span>
                   : <AppLink key={to} to={to}>{label}</AppLink>)}
               </nav>

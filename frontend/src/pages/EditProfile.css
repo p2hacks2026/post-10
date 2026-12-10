@@ -69,6 +69,14 @@
 /* Figma 125:167: #ddd preview with a dark, half-transparent label. */
 .edit__avatar .avatar-setup__preview { background: #ddd; }
 .edit__avatar .avatar-setup__preview-label { color: rgba(34, 34, 34, 0.5); }
+.edit__avatar .avatar-setup__options select { background: var(--color-paper); }
+.edit__avatar .avatar-setup__error { color: #c00; }
+.edit__avatar :is(.forward-action, .avatar-setup__secondary) {
+  display: flex;
+  width: fit-content;
+  margin-inline-start: auto;
+}
+.edit__avatar .avatar-setup__secondary + .forward-action { margin-top: 12px; }
 
 .edit__note--saved { margin-top: 48px; text-align: right; }
 .edit__body > .setup__error { margin-top: 48px; }

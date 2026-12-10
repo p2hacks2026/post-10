@@ -1,34 +1,35 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useRuntime } from '../api/runtime'
 import { ApiError } from '../api/types'
 import type { Me, Profile } from '../api/types'
+import { AvatarRegistration } from '../avatar/registration'
 import { ForwardButton } from '../components/ForwardAction'
 import {
   ProfileFields, profileErrorsFromApi, profileValues, toProfileInput, validateProfile
 } from '../components/ProfileFields'
 import type { ProfileErrors } from '../components/ProfileFields'
 import { SubHeader } from '../components/SubHeader'
-import '../avatar/registration.css'
 import './EditProfile.css'
+
+const saveLabel = 'プロフィール・配信設定を保存'
+const saveSuccess = 'プロフィール・配信設定の変更を保存しました。'
 
 /**
  * Figma: edit (33:723). Light page.
  * - Delivery: "配信を停止" (102:816) / "配信を再開" (102:818). Resume starts from the next day (FR-007).
- * Nothing is sent until "保存する": "←戻る" leaves the page and discards every change (delivery, profile, file).
+ * Profile and delivery share a save action.
  * - Profile: the shared ProfileFields, with the AI assist panel (not in the frame; kept for Issue #22).
  * Each API call has its own result. Only changed items are sent, so saving again after a partial failure
  * retries just the part that failed.
- * - Avatar: file picking only. PLY -> GVRM conversion and replacement are connected in T010.
+ * - Avatar replacement has its own confirmation and result.
  */
 export function EditProfile({ me }: { me: Me }) {
-  const { api } = useRuntime()
-  const inputId = useId()
+  const { api, isMock = false } = useRuntime()
   // Last state known to be on the server. The form below is compared with it to find what changed.
   const [saved, setSaved] = useState(me)
   const [values, setValues] = useState(() => profileValues(me.profile))
   const [deliveryEnabled, setDeliveryEnabled] = useState(me.delivery.enabled)
-  const [file, setFile] = useState<File | null>(null)
   const [errors, setErrors] = useState<ProfileErrors>({})
   const [pending, setPending] = useState(false)
   const [result, setResult] = useState<{ failed: boolean; text: string } | null>(null)
@@ -68,7 +69,7 @@ export function EditProfile({ me }: { me: Me }) {
     setResult(null)
     if (Object.keys(nextErrors).length) return
     if (!profileChanged && !deliveryChanged) {
-      setResult({ failed: false, text: '変更はありません。' })
+      setResult({ failed: false, text: 'プロフィール・配信設定に変更はありません。' })
       return
     }
 
@@ -102,8 +103,8 @@ export function EditProfile({ me }: { me: Me }) {
         failed: true,
         text: !partly
           ? Object.keys(apiErrors).length
-            ? '保存できませんでした。入力内容を確認してください。'
-            : '保存できませんでした。入力内容はそのままです。もう一度お試しください。'
+            ? 'プロフィール・配信設定を保存できませんでした。入力内容を確認してください。'
+            : 'プロフィール・配信設定を保存できませんでした。入力内容はそのままです。もう一度お試しください。'
           : deliveryFailed
             ? 'プロフィールは保存しました。配信設定を更新できませんでした。'
             : '配信設定は更新しました。プロフィールを保存できませんでした。'
@@ -111,10 +112,10 @@ export function EditProfile({ me }: { me: Me }) {
     } else {
       try {
         show(await api.getMe())
-        setResult({ failed: false, text: '保存しました。' })
+        setResult({ failed: false, text: saveSuccess })
       } catch {
         show(current)
-        setResult({ failed: false, text: '保存しました。最新情報を取得できませんでした。' })
+        setResult({ failed: false, text: `${saveSuccess}最新情報を取得できませんでした。` })
       }
     }
     setPending(false)
@@ -133,7 +134,7 @@ export function EditProfile({ me }: { me: Me }) {
           </button>
           <p className="edit__note" role="status">
             {deliveryChanged
-              ? `「保存する」で配信を${deliveryEnabled ? '翌日から再開' : '停止'}します。`
+              ? `「${saveLabel}」で配信を${deliveryEnabled ? '翌日から再開' : '停止'}します。`
               : delivery.enabled && delivery.resumeOn && `${delivery.resumeOn}から配信を再開します。`}
           </p>
         </section>
@@ -142,26 +143,14 @@ export function EditProfile({ me }: { me: Me }) {
           <ProfileFields values={values} errors={errors} onChange={update} showRequired={false} />
         </div>
 
-        <section className="edit__avatar" aria-labelledby="avatar-title">
-          <h2 id="avatar-title">分身を登録</h2>
-          <p className="avatar-setup__text">
-            外部アプリの<a href="https://scaniverse.com/" target="_blank" rel="noopener noreferrer">Scaniverse</a>で撮影した自分の3DデータをPLY形式で書き出し、ここで読み込んでGVRMに変換・登録します。
-          </p>
-          <input id={inputId} className="avatar-setup__input" type="file" accept=".ply"
-            onChange={event => setFile(event.target.files?.[0] ?? null)} />
-          <label htmlFor={inputId} className="avatar-setup__pick">ファイルを選択</label>
-          <div className="avatar-setup__preview" aria-label="プレビュー" role="region">
-            <span className="avatar-setup__preview-label">Preview</span>
-            <p className="avatar-setup__status" role="status">
-              {file ? `選択中：${file.name}（変換と差し替えは準備中です）`
-                : saved.avatar ? '分身は登録済みです。取り直す場合はファイルを選択してください。' : ''}
-            </p>
-          </div>
-        </section>
-
         {result?.failed && <p className="setup__error" role="alert">{result.text}</p>}
         <p className="edit__note edit__note--saved" role="status">{!result?.failed && result?.text}</p>
-        <ForwardButton type="submit" disabled={!api}>保存する</ForwardButton>
+        <ForwardButton type="submit" disabled={!api}>{saveLabel}</ForwardButton>
+
+        <section className="edit__avatar" aria-labelledby="avatar-title">
+          <h2 id="avatar-title">分身を登録</h2>
+          {api && <AvatarRegistration avatar={saved.avatar} api={api} isMock={isMock} embedded />}
+        </section>
       </fieldset>
     </form>
   )

@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { useRuntime } from '../api/runtime'
 import { ApiError } from '../api/types'
 import type { ConsentNotice, Me, Profile } from '../api/types'
+import { AvatarCredits } from '../avatar/AvatarCredits'
 import { ForwardButton } from '../components/ForwardAction'
 import {
   FieldError, ProfileFields, fieldErrorProps, profileErrorsFromApi, profileValues, toProfileInput, validateProfile
@@ -110,6 +111,7 @@ export function ProfileSetup({ me, consent }: { me: Me; consent: ConsentNotice }
         <FieldError id="privacy" message={errors.privacy} />
         {state === 'error' && <p className="setup__error" role="alert">登録できませんでした。入力内容はそのままです。もう一度お試しください。</p>}
 
+        <AvatarCredits />
         <ForwardButton type="submit" disabled={state === 'pending'}>サインアップ</ForwardButton>
       </div>
     </form>

@@ -1,13 +1,21 @@
 import heroImage from '../assets/figma/hero-image.png'
 import logoHero from '../assets/figma/logo-hero.svg'
+import { useRuntime } from '../api/runtime'
 import { AppLink } from '../components/AppLink'
 import './Hero.css'
 
 function EntryActions({ label }: { label: string }) {
+  const { isAuthenticated } = useRuntime()
   return (
     <nav className="hero__actions" aria-label={label}>
-      <AppLink to="/signup" className="hero__pill hero__pill--filled">新規登録</AppLink>
-      <AppLink to="/login" className="hero__pill hero__pill--outline">ログイン</AppLink>
+      {isAuthenticated ? (
+        <AppLink to="/fortune" className="hero__pill hero__pill--filled">オツゲを見る</AppLink>
+      ) : (
+        <>
+          <AppLink to="/signup" className="hero__pill hero__pill--filled">新規登録</AppLink>
+          <AppLink to="/login" className="hero__pill hero__pill--outline">ログイン</AppLink>
+        </>
+      )}
     </nav>
   )
 }
@@ -41,7 +49,7 @@ export function Hero() {
         <h3>Scaniverseを使用し、<br />自身の3Dアバターを作成</h3>
         <p className="hero__text">
           <a href="https://scaniverse.com/" target="_blank" rel="noopener noreferrer">Scaniverse</a>
-          にアクセスし、自身の3DアバターのPLYファイルを作成します。その後OTUGEにアクセスし、PLYファイルをアップロードし、実際に使用する3Dアバターに変換します。
+          で書き出したPLYファイルをOTUGEで選び、端末内で分身に変換します。登録時に送信するのは変換済みのGVRMだけです。
         </p>
         <div className="hero__visual hero__visual--after-text" aria-hidden="true" />
         <h3>必要な情報を入力<br />するだけで、不定期に<br />「お告げ」が配信される</h3>
