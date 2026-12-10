@@ -4,7 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 import io
 import json
+import os
 import re
+import shlex
 import struct
 import subprocess
 import time
@@ -62,7 +64,9 @@ def send(base, method, path, expected, key=None, token=None, payload=None, data=
 
 def main():
     status = json.loads(subprocess.check_output(
-        ["npx", "supabase", "status", "--output-format", "json"], text=True
+        # CI pins the CLI version via OTUGE_SUPABASE_CLI; local runs keep using npx.
+        [*shlex.split(os.environ.get("OTUGE_SUPABASE_CLI", "npx supabase")),
+         "status", "--output-format", "json"], text=True
     ))
     base = status["API_URL"]
     assert urlparse(base).hostname in ("127.0.0.1", "localhost")
