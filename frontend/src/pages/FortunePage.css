@@ -139,6 +139,25 @@
 }
 .fortune-status-failed + .fortune-retry { margin-top: 68px; }
 
+/* Figma 89:649 main_stop_draft: 見出し・説明・「配信を再開」を16px ずつあけて並べる */
+.fortune-status-stopped { margin: 0; }
+.fortune-note {
+  margin: 16px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+}
+.fortune-note + .fortune-retry { margin-top: 16px; }
+
+/* 保存失敗・配信操作の失敗（Figma 未作成のため仮）。ボタンの下に出し、ボタンはそのまま再試行に使う */
+.save-card-error,
+.action-error {
+  margin: 8px 24px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+}
+
 /* Figma 147:210 RetryBlock（C案）: 文言と「再試行」を10px あけて縦に並べ、写真面の中央に置く */
 .fortune-photo-retry {
   display: flex;

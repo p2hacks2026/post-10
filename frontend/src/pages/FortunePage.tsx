@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useRuntime } from '../api/runtime'
 import type { LatestFortune, Me } from '../api/types'
+import { SaveCardButton } from '../components/SaveCardButton'
+import { DeliveryControls } from '../delivery/DeliveryControls'
 import './FortunePage.css'
 
 // Three.js はオツゲ画面でだけ読み込む
@@ -11,6 +13,8 @@ export type Still =
   | { state: 'rendering' }
   | { state: 'ready'; url: string }
   | { state: 'failed'; retry: () => void }
+
+type PhotoLoadStatus = 'loading' | 'loaded' | 'failed'
 
 // shortcut: 閲覧済みは端末ごとに最新1件だけ記録する。端末間で共有するかは D-03 で決まったら見直す
 const SEEN_KEY = 'otuge:seen-fortune'
@@ -35,24 +39,47 @@ function markSeen(id: string) {
 // 開発用モックの「画像読込失敗」で使う、読み込めない画像URL
 const MOCK_BROKEN_PHOTO = '/mock/missing-photo.png'
 
-export function FortunePage({ me, latest, onRefresh, still: stillProp = { state: 'rendering' } }: {
+function formatResumeDate(date: string) {
+  const [, month, day] = date.split('-')
+  return `${Number(month)}月${Number(day)}日`
+}
+
+// 開発用モックの「保存失敗」で写真面に貼る仮画像
+const MOCK_PHOTO = 'data:image/svg+xml,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="164" height="225"><linearGradient id="g" x2="0" y2="1">'
+  + '<stop stop-color="#ffe99e"/><stop offset=".5" stop-color="#8178ff"/><stop offset="1" stop-color="#ff009b"/>'
+  + '</linearGradient><rect width="164" height="225" fill="url(#g)"/></svg>')
+
+export function FortunePage({ me, latest, onRefresh, still: stillProp = { state: 'rendering' }, saveCard: saveCardProp }: {
   me: Me
   latest: LatestFortune
   onRefresh: () => void
   still?: Still
+  // #29 の保存処理（表示中のチェキと本文を1枚のPNGにする）。未接続のあいだ保存ボタンは無効
+  saveCard?: () => Promise<void>
 }) {
   const { api } = useRuntime()
-  // shortcut: 描画処理とつなぐまで、開発用モックの「描画失敗」「画像読込失敗」シナリオでだけ失敗を再現する。接続後は削除する
+  // shortcut: 描画処理・保存処理とつなぐまで、開発用モックの「描画失敗」「画像読込失敗」「保存失敗」シナリオでだけ再現する。接続後は削除する
   // __ALLOW_MOCK__ を条件ごとに書き、本番ビルドからモックの分岐を除く
   const mockScenario = __ALLOW_MOCK__ ? new URLSearchParams(location.search).get('scenario') : null
   const [mockRenderFailed, setMockRenderFailed] = useState(__ALLOW_MOCK__ && mockScenario === 'renderFailed')
   const baseStill: Still = mockRenderFailed ? { state: 'failed', retry: () => setMockRenderFailed(false) }
-    : __ALLOW_MOCK__ && mockScenario === 'imageFailed' ? { state: 'ready', url: MOCK_BROKEN_PHOTO } : stillProp
-  // 届いた画像URLが読み込めなかったときも描画失敗と同じ表示にする。再試行は同じURLを読み直すだけで、予言・ポーズは再取得しない
-  const [photoErrorUrl, setPhotoErrorUrl] = useState<string | null>(null)
-  const still: Still = baseStill.state === 'ready' && baseStill.url === photoErrorUrl
-    ? { state: 'failed', retry: () => setPhotoErrorUrl(null) }
+    : __ALLOW_MOCK__ && mockScenario === 'imageFailed' ? { state: 'ready', url: MOCK_BROKEN_PHOTO }
+    : __ALLOW_MOCK__ && mockScenario === 'saveFailed' ? { state: 'ready', url: MOCK_PHOTO } : stillProp
+  const photoUrl = baseStill.state === 'ready' ? baseStill.url : null
+  const [photoLoad, setPhotoLoad] = useState<{ url: string | null; status: PhotoLoadStatus }>({
+    url: photoUrl, status: 'loading'
+  })
+  // URLが変わったら、以前の画像の読み込み結果を引き継がない。
+  if (photoLoad.url !== photoUrl) setPhotoLoad({ url: photoUrl, status: 'loading' })
+  const photoStatus = photoLoad.url === photoUrl ? photoLoad.status : 'loading'
+  // 再試行では同じURLを読み直す。予言やポーズは再取得しない。
+  const still: Still = photoUrl !== null && photoStatus === 'failed'
+    ? { state: 'failed', retry: () => setPhotoLoad({ url: photoUrl, status: 'loading' }) }
     : baseStill
+  const saveCard = __ALLOW_MOCK__ && mockScenario === 'saveFailed'
+    ? () => new Promise<void>((_, reject) => setTimeout(() => reject(new Error('mock save failed')), 800))
+    : saveCardProp
   const [pending, setPending] = useState(false)
   const [actionError, setActionError] = useState(false)
   const stopped = latest.status === 'stopped' || !me.delivery.enabled || me.initialStatus === 'paused'
@@ -61,11 +88,16 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   const [firstView] = useState(() => fortune !== null && !seenBefore(fortune.id)
     && !matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [revealed, setRevealed] = useState(!firstView)
+  const [developed, setDeveloped] = useState(!firstView)
   const [sceneFailed, setSceneFailed] = useState(false)
 
   useEffect(() => {
     if (fortune) markSeen(fortune.id)
   }, [fortune?.id])
+
+  function updatePhotoStatus(url: string, status: 'loaded' | 'failed') {
+    setPhotoLoad(current => current.url === url ? { url, status } : current)
+  }
 
   async function run(action: () => Promise<unknown>) {
     setPending(true)
@@ -99,12 +131,16 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
 
   // 公開済み以外の状態の文言。チェキの代わりにステージの下へ出す
   const message = stopped ? (
+    // Figma 89:649 main_stop_draft。再開を押したあと（配信は有効で再開日待ち）も同じ形で日付を示す
     <div className="fortune-message">
-      <p>{me.delivery.resumeOn ? `${me.delivery.resumeOn} から配信再開` : '配信停止中'}</p>
-      {!me.delivery.enabled && api && (
-        <button disabled={pending} onClick={() => void run(() => api.setDelivery({ enabled: true }))}>
-          翌日から再開する
-        </button>
+      <p className="fortune-status fortune-status-stopped">{me.delivery.enabled ? '配信再開待ち' : '配信停止中'}</p>
+      <p className="fortune-note">
+        {me.delivery.enabled
+          ? `${me.delivery.resumeOn ? formatResumeDate(me.delivery.resumeOn) : '翌日'}からお告げの配信が再開されます`
+          : '「配信を再開」を押すと、翌日から配信が再開されます'}
+      </p>
+      {!me.delivery.enabled && (
+        <DeliveryControls delivery={me.delivery} onChanged={onRefresh} className="fortune-button fortune-retry" />
       )}
     </div>
   ) : fortune ? null : me.initialStatus === 'failed' ? (
@@ -133,8 +169,15 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
           photo={still.state === 'ready' ? still.url : null}
           failed={still.state === 'failed'}
           onDevelop={() => setRevealed(true)}
-          onError={() => { setSceneFailed(true); setRevealed(true) }}
-          onPhotoError={() => setPhotoErrorUrl(baseStill.state === 'ready' ? baseStill.url : null)}
+          onDeveloped={() => setDeveloped(true)}
+          onError={() => {
+            setSceneFailed(true)
+            setRevealed(true)
+            setDeveloped(true)
+            setPhotoLoad(current => current.status === 'loaded' ? { ...current, status: 'loading' } : current)
+          }}
+          onPhotoLoad={url => updatePhotoStatus(url, 'loaded')}
+          onPhotoError={url => updatePhotoStatus(url, 'failed')}
         /></Suspense>
       )}
       {/* 生成中・公開待ち・生成失敗では、この領域の高さを公開済みのチェキと本文の分にそろえ、保存ボタンを同じ位置に置く */}
@@ -153,7 +196,9 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
             <figure className="fortune-cheki">
               <div className="fortune-photo" data-failed={still.state === 'failed' || undefined}>
                 {still.state === 'ready' && (
-                  <img src={still.url} alt="オツゲの分身" onError={() => setPhotoErrorUrl(still.url)} />
+                  <img src={still.url} alt="オツゲの分身"
+                    onLoad={() => updatePhotoStatus(still.url, 'loaded')}
+                    onError={() => updatePhotoStatus(still.url, 'failed')} />
                 )}
                 {photoRetry}
               </div>
@@ -165,8 +210,11 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
           </div>
         </article>
       )}
-      {/* US-12: 配信停止中（D-02 の暫定）以外は常に表示する。T024 の SaveCardButton に置き換える。画像の準備ができるまで無効 */}
-      {!stopped && <button className="fortune-button fortune-save" disabled>画像を保存</button>}
+      {/* US-12: 停止中・再開待ち以外は表示し、画像の読み込みと現像が終わるまで無効にする */}
+      {!stopped && (
+        <SaveCardButton className="fortune-button fortune-save"
+          onSave={fortune && photoStatus === 'loaded' && developed ? saveCard : undefined} />
+      )}
       {actionError && <p className="fortune-message" role="alert">操作に失敗しました。もう一度試してください。</p>}
     </div>
   )
