@@ -1,6 +1,6 @@
 # 技術調査 — OTUGE Web MVP
 
-機能上の未決事項は[仕様](spec.md)のD-01〜D-10を参照する。表の暫定案は設計・模擬試験の前提で、チームの合意や実測結果は確認後に反映する。
+機能上の未決事項は[仕様](spec.md)のD-03〜D-13を参照する（D-01・D-02は決定済み）。表の暫定案は設計・模擬試験の前提で、チームの合意や実測結果は確認後に反映する。
 
 ## 選定した設計
 
@@ -12,6 +12,7 @@
 | DBで初回・JST日次枠を一意にし、短い取引で実行権を取得。内部CronとEdge Functionsで処理 | 再試行や並行実行でも確定済みの本文とポーズを保てる。停止と公開は同じ利用者行で直列化できる | 常駐サーバー、Supabase Queuesは後続。DBの一意性だけでは外部APIの重複送信を防げないため、送信有無が不明な試行を自動再送しない |
 | 本文確定と描画を分離。静止画は初回・通常ともスマホで成立させる | PCが止まっても公開後に描画でき、画像失敗でも本文を出せる。保存は同じ静止画と本文から作る | PC常時稼働を前提とする案は #11 で判断。GLBは生成済み静止画を使う演出の別検証 |
 
+| 分身の描画（2026-12-10 決定）: CC0素体を使う `shun-god` のGVRM変換で本人のPLYを端末内で変換。ポーズは `otuge-static-pose-v1` の静止ポーズJSONをDBに格納してAPIで渡し、アバターを透過描画してポーズごとの背景とFEで合成（写真面 21:29、672×928pxは暫定）。合成済み画像をチェキ表示とPNG保存に共用 | 本人データを端末から出さずに変換できる。スマホは数KBのJSONだけを受け取り、生FBXの取得・解析が不要。Walking 1種でポーズ再現と透過描画を確認済み | FBXを実行時にスマホへ配信する旧方式（現在のAPIの `render.pose`）。JSON構造の確定、全ポーズ・別人物・実機の確認、派生データの利用条件は未完了 |
 参照資料。[CloudflareのSPA配信](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/)・[プレビュー連携](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/)・[Supabase Google認証](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)・[認証リダイレクト](https://supabase.com/docs/guides/auth/redirect-urls)・[Edge Functionsの認証](https://supabase.com/docs/guides/functions/auth)・[定期実行](https://supabase.com/docs/guides/functions/schedule-functions)
 
 素材と競合の参照資料。[Storage権限](https://supabase.com/docs/guides/storage/security/access-control)・[アップロード再開](https://supabase.com/docs/guides/storage/uploads/resumable-uploads)・[ファイル上限](https://supabase.com/docs/guides/storage/uploads/file-limits)・[PostgreSQLの競合処理](https://www.postgresql.org/docs/current/sql-insert.html)・[Three.jsのリソース解放](https://threejs.org/manual/pages/how-to-dispose-of-objects.html)・[Gaussian-VRMの素材利用条件](https://github.com/naruya/gaussian-vrm#license)
@@ -20,8 +21,8 @@
 
 | ID | 設計で使う前提 | 合意・検証 |
 | --- | --- | --- |
-| D-01 | 1分周期の処理で、公開予定の45分前から30分前までに1回だけ生成を開始。締切を過ぎた未開始枠はその日分を見送る。生成済みで未公開なら予定時刻以降、公開締切まで同じ枠を再確認して公開する | 公開予定は暫定でJST 08:00以上22:00未満、公開締切は同日22:00未満。22:00ちょうどと再試行の範囲はチーム確認後に確定 |
-| D-02 | 停止画面に再開ボタン。公開済み最新分は内部保持し、停止中の閲覧は無効にする案 | 画面レビューで決定 |
+| D-01 | 1分周期の処理で、公開予定の45分前から30分前までに1回だけ生成を開始。締切を過ぎた未開始枠はその日分を見送る。生成済みで未公開なら予定時刻以降、公開締切まで同じ枠を再確認して公開する | 決定（2026-12-10）: 通常公開は JST 08:00以上22:00未満。22:00以降に未公開の日次分は破棄。初回生成は対象外 |
+| D-02 | 停止画面に再開ボタン。公開済み最新分は内部保持し、停止中・再開待ちの閲覧は無効 | 決定（2026-12-10） |
 | D-03 | MVPは静止状態。演出を試す場合は同じ結果の再閲覧と動き軽減時に静止表示 | 端末間の既読共有は演出採用時に判断。演出詳細はデザイナー |
 | D-04 | `gpt-4.1-mini` はDeprecated（2027-01-14終了予定）のため撤回し、OpenAI `gpt-6-luna`（Responses API・`reasoning.effort="none"`・Structured Outputs `json_schema` `strict: true`・`store: false`・APIキーはバックエンドのみ管理）を第一候補とする。他社API比較は優先度を下げ、職業と自己紹介＋ポーズ説明＋原案の最小項目で架空プロフィールによる実API品質・応答時間を先に検証する | #4で `gpt-6-luna` の実API品質・速度・利用枠・送信項目と同意文を確認してから実プロフィールを送る |
 | D-05 | 現段階は参照がなくなった素材・結果を回収する。アカウント削除を採用する場合は対象データと端末保存物の扱いを定義 | 追加目標の設計時 |

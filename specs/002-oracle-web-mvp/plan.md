@@ -1,6 +1,6 @@
 # 実装計画 — OTUGE Web MVP
 
-**設計ブランチ** `docs/2-mvp-plan` · **日付** 2026-12-08 · **レビュー起点** PR #12 `b47b48d`
+**日付** 2026-12-08（2026-12-10 更新） · **実装の起点** `integration/mvp`（設計はPR #12・#14でレビュー済み）
 
 [機能仕様](spec.md) · [実装準備メモ](prep.md) · [技術調査](research.md) · [データモデル](data-model.md) · [API契約](contracts/api.md) · [描画と画面の契約](contracts/client-render.md) · [検証手順](quickstart.md) · [実装の引き継ぎ](implementation-handoff.md)
 
@@ -14,13 +14,13 @@
 
 | 対象 | 実装方針 |
 | --- | --- |
-| フロント | TypeScript、React、Vite、Supabase JS、Three.js、Gaussian-VRM。Cloudflare Workers Static AssetsでSPAを配信。npm（`package-lock.json`）で依存を管理 |
+| フロント | TypeScript、React、Vite、Supabase JS、Three.js、Gaussian-VRM。Cloudflare Workers Static AssetsでSPAを配信。npm（`package-lock.json`）で依存を管理。分身はCC0素体を使うGVRM変換で端末内に作り、APIで受け取る静止ポーズJSONを適用して透過描画し、ポーズごとの背景とブラウザ内で合成する（[描画契約](contracts/client-render.md#3d描画の方針)） |
 | バックエンド | Supabase AuthのGoogle OAuth、PostgreSQL、非公開Storage、Edge Functions、Cron。型付きのLLMアダプターをサーバー側で使用（第一候補はOpenAI `gpt-6-luna`、Responses API・`reasoning.effort=none`・構造化JSON出力） |
 | データ | プロフィールと配信状態、同意、分身の版、ポーズ素材、生成・公開状態。Storageには本人GVRMと、PC事前描画を採用した場合のPNG。ブラウザでPLYを変換 |
 | テスト | Vitestで時刻・状態・LLM契約を検証。Playwrightで架空データの導線、Supabaseローカルで複数利用者・RLS・競合、実機で変換・描画・保存を確認 |
 | 対象端末 | スマホ中心。Android ChromeとiPhone Safariを検証。変換できない場合は対応PCブラウザで登録し、スマホで続行する |
 | 性能 | SC-006の30・50・100人で模擬計測。99%以上とp95 15秒以内は比較用。実素材・会場回線・少数の実API計測は別記録 |
-| 運用 | Supabaseプロジェクトは作成済み。開発用のGoogle認証・DB・Storageへの接続を確認し、一般公開前に本番と分離する。PRでLint・型・テスト・ビルドとフロントプレビュー。mainでフロントを自動反映し、DB・Functions・採用時の描画ワーカーは手動で反映 |
+| 運用 | 開発用Supabaseは作成済み。BE CI（GitHub Actions）は `integration/mvp` 宛てPRの必須チェック。FE CIは未作成（T003、`shun-god`）。フロントはCloudflare Workersで `integration/mvp` から配信する運用（管理は `issy-088`）。DB・Functions・Secretsと採用時の描画ワーカーは手動で反映し、マージと反映を区別する。環境の現状は[引き継ぎ資料](implementation-handoff.md#開発環境の状況) |
 
 ## Constitution Check
 
@@ -63,7 +63,7 @@ specs/002-oracle-web-mvp/         設計資料と契約
 | 12/11 | 通常公開、停止・再開、PNG保存、プロフィール・分身変更、再ログイン、失敗復帰を通し、主要MVPを完了 | 一意な日次枠と公開境界、2アカウント・模擬時計、発表用端末と許諾素材。GLBは別枠、通常分のPC描画は #11 の採否後 |
 | 12/12 | 統合・回線確認、修正、発表練習。23:59 JSTコードフリーズ | #7 の集中負荷、#8 の発表準備。PWA/Web Pushは必須導線の進み具合を見て追加 |
 
-エンジニア2名・デザイナー2名、各日約6時間を前提にする。既存Issueの担当と素材管理を尊重する。仕様・契約・受け入れレビューはCodex、実装・検証コードはAntigravityへの依頼を基本とする。
+担当は[チーム運用](../../docs/team.md#担当)に従う。既存Issueの担当と素材管理を尊重する。仕様・契約・受け入れレビューはCodex、実装・検証コードはAntigravityへの依頼を基本とする。
 
 ## 着手条件とPR統合
 
@@ -71,13 +71,13 @@ specs/002-oracle-web-mvp/         設計資料と契約
 | --- | --- |
 | FE・BE並行作業を始める時 | 同じ設計コミットの[API契約](contracts/api.md#並行開発用の契約)を使い、FEとBEのファイル担当を分ける。FEは架空データ、BEはローカル環境で独立して開始可能。#4の比較準備は別途Antigravityへ依頼する |
 | 実プロフィールと実機の接続前 | 開発用Supabase・Googleの許可済みコールバック、初回用の許諾済み素材1組、外部LLMの1モデル・利用枠・送信先と項目・同意文・原案に切り替える条件を確定する。LLMと素材の決定待ちでもfixtureで先行可能 |
-| 通常公開の実装前 | D-01の締切案を設定値として使い、Cron停止・遅延時の見送りと、同じ枠の公開再試行を試験に含める。公開運用の確定はチーム確認後 |
-| 後から判断可能 | 停止中の最新分の閲覧、演出、対応機種の確定と正式な会場性能基準、Windows事前描画、PWA、Calendar。初期検証は停止画面・スマホ描画で進める |
+| 通常公開の実装前 | D-01（JST 08:00以上22:00未満、22:00以降の未公開日次分は破棄、初回は対象外）に従い、Cron停止・遅延時の見送りと、同じ枠の公開再試行を試験に含める |
+| 後から判断可能 | 演出、対応機種の確定と正式な会場性能基準、Windows事前描画、PWA、Calendar。初期検証は停止画面・スマホ描画で進める |
 
-設計PRは `docs/2-implementation-prep` を宛先とし、PR #12の先端 `b47b48d` からの設計差分だけをレビューする。統合順・再確認の条件は[実装の引き継ぎ](implementation-handoff.md#レビューと統合順)を参照する。実装の並行準備はレビュー済みコミットと共有された設計契約を基準に進める。
+実装PRは `integration/mvp` を起点・宛先とする。`main` は提出用で、PR #1 と `integration/mvp` → `main` の最終統合は未完了。運用は[チーム運用](../../docs/team.md#ブランチとpr)を参照する。
 
 実装の依存と優先順位は[tasks.md](tasks.md)を参照する。
 
 ## 並行開発の開始
 
-FE、BE、分身・描画、デザインは同じ設計版から担当別ブランチに分けて着手する。共通実装基盤を先に統合し、他担当はfixtureやローカル環境で先行する。詳しい作業範囲、確認、実装PRの宛先は[担当別のAI依頼文](agent-prompts.md)を使う。
+FE、BE、分身・描画、デザインは `integration/mvp` から担当別ブランチに分けて作業する。実装状況と残作業は[実装の引き継ぎ](implementation-handoff.md)、AIへの依頼は[担当別のAI依頼文](agent-prompts.md)を使う。

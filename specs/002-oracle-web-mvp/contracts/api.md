@@ -1,6 +1,6 @@
 # API契約 — OTUGE Web MVP
 
-ReactクライアントとSupabase Edge Functions間の契約。以下のパスは `/functions/v1/otuge-api` を起点とする。JSONの詳細は[並行開発用の契約](#並行開発用の契約)を使う。認証はSupabase AuthのJWT。所有者は認証主体から決定し、レスポンスは `Cache-Control: private, no-store` とする。
+ReactクライアントとSupabase Edge Functions間の契約。各APIの実装状況（`PUT /delivery` は未実装など）は[引き継ぎ資料](../implementation-handoff.md#実装状況)を参照する。以下のパスは `/functions/v1/otuge-api` を起点とする。JSONの詳細は[並行開発用の契約](#並行開発用の契約)を使う。認証はSupabase AuthのJWT。所有者は認証主体から決定し、レスポンスは `Cache-Control: private, no-store` とする。
 
 ## 利用者API
 
@@ -53,7 +53,7 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 }
 ```
 
-`image` がある場合は認証付きで取得する `{ bucket, objectKey }`。事前描画がなければ `null` で同じ描画入力を使う。未ログイン・認証切れは `401 { code: "unauthenticated" }`、入力不足は `422 { code: "invalid_input", fieldErrors: { occupation: "required" } }` をfixtureに含める。URL・Bucket名・素材キーの例は実環境の値ではない。
+`render.pose` は現在の実装（FBX参照）の形。静止ポーズJSON（`otuge-static-pose-v1`）・カメラ設定・背景IDを含む形へ切り替える方針が決定済みだが、具体的なJSON構造は未確定・未実装。確定時にこの契約を先に更新する（[画面・描画契約](client-render.md#3d描画の方針)）。`image` がある場合は認証付きで取得する `{ bucket, objectKey }`。事前描画がなければ `null` で同じ描画入力を使う。未ログイン・認証切れは `401 { code: "unauthenticated" }`、入力不足は `422 { code: "invalid_input", fieldErrors: { occupation: "required" } }` をfixtureに含める。URL・Bucket名・素材キーの例は実環境の値ではない。
 
 ### モック独立動作と実API切替（FE・BE境界）
 

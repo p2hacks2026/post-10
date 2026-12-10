@@ -1,82 +1,92 @@
 # OTUGE チーム開発
 
-初めに自分のIssueで、担当・依存先・完了条件を確認する。進捗は担当者がカードを移動する。AIによる定期巡回は不要。
+初めに自分のIssueで、担当・依存先・完了条件を確認する。進捗は担当者がIssueとPRで更新する。AIによる定期巡回は不要。実装状況と残作業は[実装の引き継ぎ](../specs/002-oracle-web-mvp/implementation-handoff.md)を参照する。
 
-## 今週の目安（2026年・日本時間）
+## 担当
+
+| 担当 | 範囲 |
+| --- | --- |
+| `issy-088` | BE（`supabase/`）、LLM、インフラ、Cloudflareを含むデプロイ管理、ポーズデータの準備、全体の統括 |
+| `shun-god` | FE統括、FE実装レビュー、FE CI、分身の変換・描画、FEの統合 |
+| `oliveoiler`（デザイナー） | 入口（Hero・ログイン・新規登録）、プロフィール、登録情報変更、共通UI。ビジュアル・コンテンツ・発表資料・動画・README |
+| `DAVM26`（デザイナー） | オツゲ画面、チェキ演出、関連UI。ビジュアル・コンテンツ・発表資料・動画・README |
+
+チームは上記の4人。
+
+各Issueの担当者はIssueの記載を正とする。担当外の変更が必要なときは担当者と調整する。
+
+## 日程（2026年・日本時間）
 
 | 日 | 到達点 |
 |---|---|
-| 12/8 火・集合 | レビュー継続。担当を相談し、実機検証と素材整理を開始 |
-| 12/9 水・集合 | 詰まりを共有。合意済みなら仮画像・本文を渡して表示まで確認。未合意なら検証とレビューを続ける |
 | 12/10 木 | 実機で初回登録からオツゲ表示まで通す。分身変換、初回LLM生成、スマホ描画を重点確認。必須が遅れたら追加目標を保留 |
 | 12/11 金 | 主要実装完了。登録から初回表示・画像保存まで通し、残件を絞る |
 | 12/12 土・集合 | 統合確認、修正、実機再確認、発表練習、提出物の確認。**23:59 JST コードフリーズ** |
 
-1人1日約6時間。金曜まで最大24時間ずつ。集合、レビュー、統合、発表準備も含む。遅れは当日中にIssueに残す。
+遅れは当日中にIssueに残す。
 
-## 分担案
+## ブランチとPR
 
-- エンジニアAは進行、認証、BE、AI、インフラを担当。
-- エンジニアBは分身変換、ポーズ適用、描画、画面との統合を担当。
-- デザイナー2人は共同でロゴ・世界観を検討。画面実装と印刷演出も分担し、仮画像と仮本文で確認できるようにする。ポーズと背景の選定、スライド、動画、README用画像も担当候補。個別の分担は本人と相談する。
-- データ接続と障害時の支援はエンジニアが担当。共同制作は同じIssueに複数人を登録し、受け渡し窓口を本文に書く。
+| ブランチ | 用途 |
+| --- | --- |
+| `integration/mvp` | 実装の起点とPRの宛先。PR経由でのみ更新し、BE CIの `backend-ci-result` 成功が必須 |
+| `main` | 提出用。最終統合（`integration/mvp` → `main`）は未完了 |
+| `002-oracle-web-mvp` | 仕様レビュー用。[PR #1](https://github.com/p2hacks2026/post-10/pull/1)（→ `main`、Draft）は未統合。仕様・設計の最新版は `integration/mvp` にもある |
 
-## カンバン
+作業単位で `feat/番号-内容`、`fix/番号-内容`、`docs/番号-内容` を使う。共有ブランチへの直接push・強制pushはしない。
 
-[Projects](https://github.com/p2hacks2026/post-10/projects)で既存のチーム用ボードを確認。なければ OTUGE を作成してこのリポジトリに関連付け、4人の編集可否を確認。BoardをStatusでまとめ、以下の4列にする。作成できる人がいない間はIssues一覧で運用する。
-
-| 列 | 移すタイミング |
-|---|---|
-| Todo | Issueを登録。待ちがあれば依存先を本文に書く |
-| In Progress | 担当者が着手 |
-| Review | PR、検証結果、Figmaの採用候補などを共有 |
-| Done | 完了条件を確認し、コードは統合済み。Issueを閉じる |
-
-カードはタイトル、担当、分類だけを基本とする。分類ラベルは design / development / presentation の3つまで。優先度はタイトル先頭の [P1] 必須、[P2] 目標、[P3] 余力。ラベル作成前は本文に分類を書く。見積もりは人時で本文へ。半日〜1日を目安に、独立して確認できる単位に分ける。
-
-- デザインは[受け渡し条件](design.md)に従う。Figmaのみならブランチ不要。
-- 技術検証は題名に [検証] を追加。時間内に判断材料と次の手を記録すれば、実現困難という結論でも完了。未確認の項目を明示する。
-- 実装は対応する仕様と確認結果をPRに残す。設計後にSpec Kitのタスク番号を関連付け、既存Issueを再利用する。
-- 集合時はP1の未完了、Review待ち、依存先を確認。共同制作は1件と数え、デザイン完了数と実装完了数を分ける。
-
-## レビュー中の作業
-
-[PR #1](https://github.com/p2hacks2026/post-10/pull/1)はDraftを維持。4人で[仕様書](../specs/002-oracle-web-mvp/spec.md)と別途共有のHTMLモックを確認する。指摘ごとに採用・保留・見送りと理由を残し、合意した挙動を仕様に反映。確認者・日付・対象版・残件を記録し、MVP範囲、導線、受け入れ条件への合意後に設計へ進む。技術検証は担当決定後に先行できる。旧資料やモックは追加しない。
-
-## 初めてのPR
-
-リポジトリ直下で実行する。下記はレビュー中の検証例。42と作業名を置き換える。PR #1の統合後は起点とPRの宛先を main に変更する。
+リポジトリ直下で実行する（42と作業名を置き換える）。
 
 ```bash
 git status -sb
 git fetch origin
-git switch -c feat/42-mobile-test origin/002-oracle-web-mvp
+git switch -c feat/42-example origin/integration/mvp
 ```
 
-変更が残っている場合や同名ブランチがある場合は、既存作業を確認してから進む。作業単位で feat/番号-内容、fix/番号-内容、docs/番号-内容 を使う。共有ブランチへの直接作業や強制pushは避ける。
+変更が残っている場合や同名ブランチがある場合は、既存作業を確認してから進む。並行作業が多い場合は `git worktree add` で別フォルダを使う。
 
 ```bash
 git diff
-# 実際の担当ファイルに置き換える
-git add -- spikes/mobile-test/README.md
+git add -- <担当ファイル>
 git diff --cached
-git commit -m "スマホ変換の検証結果を記録"
+git commit -m "変更内容"
 git push -u origin HEAD
 ```
 
-GitHubでCompare & pull requestを開き、baseを確認。本文に Refs #42 と確認手順を記入し、担当外の1人に確認を依頼する。レビュー中の検証PRは共有ブランチへの統合を担当者と相談する。未統合ならReviewに残す。テンプレートが表示されない間は[Issue用](../.github/ISSUE_TEMPLATE/task.md)・[PR用](../.github/pull_request_template.md)をコピーする。
+GitHubでPRを作り、baseが `integration/mvp` であることを確認する。本文に `Refs #42`、確認手順と結果、未確認事項を書く。テンプレートが表示されない場合は[Issue用](../.github/ISSUE_TEMPLATE/task.md)・[PR用](../.github/pull_request_template.md)をコピーする。
 
-### Claude Code / Codexへの依頼例
+### CIとレビュー
 
-> AGENTS.mdと以下の担当Issueを読み、関係する仕様とファイルだけ確認してください。現在のブランチと変更範囲を確認し、担当外の変更を保持してください。完了条件ごとに結果・再現手順・未確認事項を日本語で報告し、PR本文を提案してください。外部投稿やpushはこの依頼に含みません。
+- BE CIは `integration/mvp`・`main` 宛てのPRでGitHub Actionsが自動実行する。FEだけの変更では重いジョブを省略し、`backend-ci-result` だけが完了する。詳しくは[BE CI](backend-ci.md)。
+- FE CI（`.github/workflows/frontend-ci.yml`）は未作成で、構築とレビューは `shun-god` が担当する。それまではPRに `npm run typecheck`・`npm run build` の結果を書く。
+- FEのPRは `shun-god`、BEのPRは `issy-088` が確認する。
+
+### マージとクラウド反映
+
+Gitへのマージとクラウドへの反映は別の作業。マージ後もクラウドは自動では変わらない。
+
+- FE: Cloudflare Workersで配信し、配信元は `integration/mvp` とする運用。Cloudflareの管理は `issy-088`。
+- BE: Supabaseへのマイグレーション適用・Edge Functionsのデプロイ・Secrets設定は `issy-088` が手動で行う。共有環境に適用済みのマイグレーションは変更せず、新しい番号で追加する。
+
+## Issueの書き方
+
+- 優先度はタイトル先頭の [P1] 必須、[P2] 目標、[P3] 余力。技術検証は [検証] を追加する。
+- 分類は design / development / presentation。見積もりは人時で本文へ。半日〜1日で独立して確認できる単位に分ける。
+- デザインは[受け渡し条件](design.md)に従う。Figmaのみならブランチ不要。
+- 技術検証は、時間内に判断材料と次の手を記録すれば実現困難という結論でも完了。未確認の項目を明示する。
+- 共同制作は同じIssueに複数人を登録し、受け渡し窓口を本文に書く。
+
+## Claude Code / Codex / Antigravityへの依頼例
+
+> AGENTS.mdと以下の担当Issueを読み、関係する仕様・契約・ファイルだけを確認してください。`origin/integration/mvp` を起点に別ブランチ（必要なら別worktree）で作業し、担当外の変更と他のworktreeを保持してください。完了条件ごとに、実装済み・検証済み・未確認を分けて日本語で報告し、PR本文を提案してください。マージ、クラウドへの反映、外部投稿はこの依頼に含みません。
 > ここにIssue本文を貼る。
 
-Spec Kitでパスを解決できない場合は、作業する環境で `SPECIFY_FEATURE_DIRECTORY=specs/002-oracle-web-mvp` を指定するか、Git除外の `.specify/feature.json` に `"feature_directory": "specs/002-oracle-web-mvp"` を設定する。採用技術・検証Issue案・環境とCI/CDの方針は[暫定技術メモ](../specs/002-oracle-web-mvp/prep.md)を参照する。チームの最終合意後に、このメモを本実装の設計へ引き継ぐ。
+担当別の追加指示は[AI依頼文](../specs/002-oracle-web-mvp/agent-prompts.md)を参照する。Spec Kitでパスを解決できない場合は `SPECIFY_FEATURE_DIRECTORY=specs/002-oracle-web-mvp` を指定する。
 
-## 技術検証
+## 技術検証と素材
 
 結果はIssueに残す。共有コードがあれば `spikes/<検証名>/` に置き、実行環境、再現手順、使った素材と出典、確認結果、未検証事項を記録する。
 
-既存の[Gaussian-VRM静止画検証](../spikes/gaussian-vrm-spike.html)は、外部のjsDelivrとGaussian-VRMの配信先からライブラリを取得し、サンプルGVRMやFBXを参照する。ローカルで選んだGVRMはブラウザのBlob URLで読み込む。共有するのは検証HTMLで、モデル、モーション、個人のスキャンデータは同梱していない。既定のGVRMとFBXを使う前に個別の利用許諾を確認し、発表では許可済みの素材を用意する。[Gaussian-VRMのコード・素材の利用条件](https://github.com/naruya/gaussian-vrm#license)
+既存の[Gaussian-VRM静止画検証](../spikes/gaussian-vrm-spike.html)は外部の配信先からライブラリとサンプル素材を取得する。サンプルのGVRM・FBXは個別の利用許諾を確認してから使う。[Gaussian-VRMの利用条件](https://github.com/naruya/gaussian-vrm#license)
 
-個人のスキャン素材はGit管理対象外の `local-scans/` などに置く。共有素材は利用・再配布できると確認してから追加する。
+個人のスキャン素材はGit管理対象外の `local-scans/` などに置く。共有素材は利用・再配布できると確認してから追加し、出典とクレジットを記録する。
