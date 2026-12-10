@@ -23,6 +23,7 @@ npm run dev
 | 生成エラー・認証切れ | `/fortune?scenario=failed`、`/fortune?scenario=expired` | `src/pages/FortunePage.tsx`、`src/auth/AccountRoute.tsx` |
 | 公開待ち（初回済み・次の公開前） | `/fortune?scenario=nextWaiting` | `src/pages/FortunePage.tsx` |
 | 画像の描画失敗 | `/fortune?scenario=renderFailed` | `src/pages/FortunePage.tsx`（描画処理の接続までは開発用モックでだけ再現） |
+| 画像URLの読込失敗 | `/fortune?scenario=imageFailed` | `src/pages/FortunePage.tsx`（描画処理の接続までは開発用モックでだけ再現） |
 | 画像の保存失敗 | `/fortune?scenario=saveFailed` | `src/components/SaveCardButton.tsx`（保存処理の接続までは開発用モックでだけ再現。押すと約0.8秒後に失敗する） |
 | 登録情報編集 | `/settings?scenario=settings` | `src/pages/EditProfile.tsx` |
 
