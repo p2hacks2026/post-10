@@ -127,7 +127,7 @@ SELECT is(get_latest_fortune(:'owner'), '{"status":"stopped"}'::jsonb,
 
 SELECT set_config('request.jwt.claim.sub', :'other', true);
 SET LOCAL ROLE authenticated;
-SELECT ok(NOT has_function_privilege('authenticated', 'public.get_latest_fortune(uuid)', 'EXECUTE'),
+SELECT ok(NOT has_function_privilege('authenticated', 'public.get_latest_fortune(uuid,timestamptz)', 'EXECUTE'),
   'Users cannot invoke latest RPC with an arbitrary owner ID');
 SELECT is((SELECT count(*) FROM fortune_slots), 0::bigint,
   'Another JWT cannot read the published slot directly');

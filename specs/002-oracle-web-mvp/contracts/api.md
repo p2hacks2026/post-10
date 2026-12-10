@@ -1,6 +1,6 @@
 # API契約 — OTUGE Web MVP
 
-ReactクライアントとSupabase Edge Functions間の契約。各APIの実装状況（`PUT /delivery` は未実装など）は[引き継ぎ資料](../implementation-handoff.md#実装状況)を参照する。以下のパスは `/functions/v1/otuge-api` を起点とする。JSONの詳細は[並行開発用の契約](#並行開発用の契約)を使う。認証はSupabase AuthのJWT。所有者は認証主体から決定し、レスポンスは `Cache-Control: private, no-store` とする。
+ReactクライアントとSupabase Edge Functions間の契約。各APIの実装状況は[引き継ぎ資料](../implementation-handoff.md#実装状況)を参照する。以下のパスは `/functions/v1/otuge-api` を起点とする。JSONの詳細は[並行開発用の契約](#並行開発用の契約)を使う。認証はSupabase AuthのJWT。所有者は認証主体から決定し、レスポンスは `Cache-Control: private, no-store` とする。
 
 ## 利用者API
 
@@ -12,9 +12,9 @@ ReactクライアントとSupabase Edge Functions間の契約。各APIの実装�
 | `PUT /llm-consent` | 表示済みの同意文の版、肯定の選択 | 有効な同意状態。旧版は再表示を要求。不同意・未同意はスキップしても生成条件を満たさない |
 | `POST /avatars/uploads` | GVRMのサイズ・メディア型、クライアントの再試行キー | 本人パスのアップロード識別子・Storage送信先。JWTで本人のみ送信。再試行時は同じセッションの再開を許可 |
 | `POST /avatars/uploads/{id}/finish` | パス内のアップロードID | 本人のファイルの存在と制約を確認後、分身の版を確定し有効化して利用者の書き込み権限を失効させる。同じIDの再送は同じ版を返し、有効版の切替を繰り返さない。失敗時は有効版を保つ |
-| `GET /fortunes/latest` | なし | 公開済み最新分または `waiting / stopped`。公開分はID、JST公開日・対象日、予言対象日時、確定本文（BEが先頭に `M月D日 HH:MM、` を合成済み）、同じ分身・ポーズの描画参照、任意の事前描画の取得参照。別の日指定や履歴参照は設けない |
+| `GET /fortunes/latest` | なし | 公開済み最新分または `waiting / stopped`。配信停止中と翌日再開待ちの間はどちらも `stopped` を返し、公開済みの結果は内部に保持したまま表示しない（D-02）。公開分はID、JST公開日・対象日、予言対象日時、確定本文（BEが先頭に `M月D日 HH:MM、` を合成済み）、同じ分身・ポーズの描画参照、任意の事前描画の取得参照。別の日指定や履歴参照は設けない |
 | `POST /initial/retry` | なし | 失敗した初回枠を再試行。同じ初回枠・ポーズを使い、同じJST日付なら同じ予言対象日時、日付をまたいだ場合は再試行日の翌日の日時で生成する。処理中は同じ状態を返す。停止中・再開操作の当日・保留中・初回成功済みは `409`。描画の再試行はこのAPIを呼ばない |
-| `PUT /delivery` | `enabled` | 現在の配信設定と、再開時の有効JST日付。再送は同じ状態を返す。停止は未公開の初回枠を保留し、通常の未公開枠を無効化する。再開は翌日を設定するだけで生成を呼ばない |
+| `PUT /delivery` | `enabled` | 現在の配信設定と、再開時の有効JST日付。再送は同じ状態を返す（停止の再送で世代を進めず、再開の再送で再開日を延ばさない）。停止は即時反映し、未公開の初回枠を保留し、通常の未公開枠を破棄し、停止前に始まった生成の結果を確定・公開させない。再開は操作したJST日付の翌日を再開日に設定するだけで生成を呼ばない。再開日になると内部処理が同じ初回枠を再開する |
 
 プロフィール・同意・分身確定の各操作で初回生成条件を照合する。条件が揃い配信可能なら同じ取引で初回枠を確保し、コミット後に内部処理を起動する。即時起動が失敗しても内部Cronが拾う。停止または再開日当日に設定を編集しても生成は始まらない。
 
@@ -27,10 +27,10 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 | 型／操作 | フィールド |
 | --- | --- |
 | `Profile` | `occupation, about, gender, birthDate`。すべて文字列または `null`。保存時の `occupation` と `about` は空白のみ不可（目安上限: `occupation` 100文字、`about` 1,000文字）。任意の `gender`（選択例: `"男性" \| "女性" \| "その他" \| "回答しない"`）と `birthDate`（`YYYY-MM-DD`、`1900-01-01` 以降）は、**未入力時に空文字 `""` ではなく必ず `null` を送る** |
-| `Delivery` | `enabled: boolean`、`resumeOn: YYYY-MM-DD または null`。再開日当日は `enabled: true` でも `resumeOn` までは配信保留 |
+| `Delivery` | `enabled: boolean`、`resumeOn: YYYY-MM-DD または null`。3状態: 配信中 `{ enabled: true, resumeOn: null }`、停止中 `{ enabled: false, resumeOn: null }`、翌日再開待ち `{ enabled: true, resumeOn: "<翌日>" }`。再開操作の当日は `enabled: true` でも `resumeOn` の前日までは配信保留。`resumeOn` は未来の日付の間だけ返し、再開日以降は `null` |
 | `GET /me` | `profile: Profile`（未入力時は各項目 `null`）、`consent: { version: string, accepted: boolean }`、`avatar: null` または `{ id: string }`、`delivery: Delivery`、`initialStatus` |
 | `GET /llm-consent` | `version, provider, purpose: string`、`fields: string[]`、`accepted: boolean` |
-| `PUT /profile`、`PUT /llm-consent`、`PUT /delivery` | それぞれ `Profile`、`{ version: string, accepted: true }`、`{ enabled: boolean }`。応答も同形。ただし配信の応答は `Delivery` |
+| `PUT /profile`、`PUT /llm-consent`、`PUT /delivery` | それぞれ `Profile`、`{ version: string, accepted: true }`、`{ enabled: boolean }`。応答も同形。ただし配信の応答は `Delivery`。`enabled` が真偽値でなければ `422 { code: "invalid_input", fieldErrors: { enabled: "required" } }` |
 | アップロード開始、確定 | 開始の入力は `{ byteSize: integer, mediaType: string, requestKey: string }`（`byteSize` は `1〜52,428,800`［50 MiB上限］、`mediaType` 既定 `"application/octet-stream"`、`.ply` 拡張子不可）、応答は `{ uploadId: string, bucket: string, objectKey: string }`。確定は本文なしで `{ avatarId: string }` を返す |
 | `GET /fortunes/latest` | `{ status: "waiting" }`、`{ status: "stopped" }`、公開時だけ下記の `published` 応答。`body` は表示用の完成文字列で、予言対象日時がある場合は `M月D日 HH:MM、本文` 形式（月日はゼロ埋めなし、時刻は24時間制ゼロ埋め）。FEは日時を付け足さない。追加項目 `targetAt` はJSTのISO 8601文字列（例: `"2026-12-11T13:25:00+09:00"`）または `null`（0003適用前の結果。`body` は保存値のまま） |
 | `POST /initial/retry` | 成功は `202 { initialStatus: "processing" }`。停止中・当日保留・成功済みは `409 { code: "initial_retry_unavailable" }` |
@@ -66,6 +66,7 @@ FEはBEの完成やSupabase構築を待たず、以下の切替境界で完全�
 ## 内部契約
 
 - 内部Cronは認証済み経路でEdge Functionを呼ぶ。時刻を注入できる経路はローカル試験に限定する。内部処理は配信可能日・期限・世代・同意を確認し、取得の取引でプロフィール・分身・ポーズを固定する。外部送信直前に配信状態と同意を再検査し、本文・画像の保存と公開は実行トークンと世代が一致する場合に限る。
+- 配信停止・再開（`0004_delivery_control.sql`）: `set_delivery_enabled` が利用者行をロックして停止・再開を行う。停止は配信世代を進め、初回の `scheduled / generating / ready / failed` を `paused` にし（同じID・ポーズ・分身を保持、本文・実行トークン・固定入力を破棄）、未公開の通常枠を削除する。`otuge-dispatch` を `userId` なしで呼ぶと、`resume_due_initial_fortune_slots` が再開日を迎えた利用者の登録条件を再確認し、保留中の初回枠を同じIDで `scheduled` に戻す（停止中に登録が揃い枠がない利用者は初回枠を確保する）。その後の実行権確保は0003の日付規則（同じポーズ、再開した日の翌日の日時を選び直す）に従う。
 - 初回の内部処理: 実行権の確保（`claim_initial_fortune_slot`）で予言対象日時を確定し、外部送信直前の確認（`initial_fortune_can_generate`）と本文確定（`complete_initial_fortune_slot`）では対象日が「その時点のJST日付の翌日」であることも検査する。日付をまたいだ実行は送信せず、確定時は `target_date_expired` を返して初回枠を `failed` に戻し、実行トークンを無効化する。
 - LLMアダプターは明示済みの最小限のプロフィール、ポーズ説明、予言原案、アプリが確定した予言対象日（`targetDate`: `YYYY-MM-DD`）・時刻（`targetTime`: `HH:MM`）と、追加連携採用時のみ同意済みの予定タイトルを受け取る。指示文は #4 で検証したチェキ観察文プロンプト（`CHEKI_INSTRUCTIONS`）を基にし、LLMは日時を含まない本文だけを `{"fortune": "..."}` で返す。出力は改行・URL・日時の先頭付与・占い調の主語・敬体/推量/過去形・句点なし・4〜55文字の範囲外を決定論的に拒否し、`invalid_output` として原案へ切り替える。第一候補はOpenAI `gpt-6-luna`（Responses API・`reasoning.effort="none"`・Structured Outputs `json_schema` `strict: true`・`store: false`）。成功時は本文のみ、失敗時は `configuration / upstream_auth / rate_limit / timeout / upstream / invalid_output` の分類を返す。内部のオツゲ枠に `body_source`（`llm` / `fallback_draft`）と `llm_error_code` を記録し、`configuration / upstream_auth` や連続フォールバック時は非機密の構造化ログ（`[OTUGE_ALERT]`）を出力して、API設定ミスによる全件原案表示を運営が即座に把握できるようにする（利用者APIには生のエラーを返さない）。送信するデータや分類の採否は[技術調査](../research.md)による。
 - 利用者JWTには生成枠・生成入力の直接取得を許さない。APIは最新ID・所有者・公開状態・公開時刻をサーバーで確認してから結果を返す。Storageも認証付きの本人・公開済み最新分を検査し、公開前の画像取得・一覧・署名URL発行を拒否する。

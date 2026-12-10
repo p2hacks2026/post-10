@@ -153,6 +153,14 @@ Deno.serve(async (req) => {
     if (typeof userId === "string") {
       userIds = [userId];
     } else {
+      // Batch mode (future Cron): first return paused initial slots whose resume day has come to
+      // "scheduled" (requirements are re-checked in the DB), then run every due initial slot.
+      const resumed = await admin.rpc("resume_due_initial_fortune_slots", {
+        p_required_notice_version: config.consent.noticeVersion,
+        p_required_fields_version: config.consent.fieldsVersion,
+      });
+      if (resumed.error) throw new Error("resume_due_failed");
+
       const { data, error } = await admin.rpc(
         "list_scheduled_initial_fortune_users",
       );
