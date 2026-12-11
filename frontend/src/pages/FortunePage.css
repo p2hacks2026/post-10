@@ -96,6 +96,8 @@
   font-weight: 700;
   line-height: 1.5;
   letter-spacing: -0.02em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Figma 138:161「画像を保存」120×36 */

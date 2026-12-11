@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useRuntime } from '../api/runtime'
 import type { LatestFortune, Me } from '../api/types'
+import { captureFallbackCheki, exportCard } from '../avatar/exportCard'
 import { SaveCardButton } from '../components/SaveCardButton'
 import { DeliveryControls } from '../delivery/DeliveryControls'
 import './FortunePage.css'
@@ -45,7 +46,7 @@ function formatResumeDate(date: string) {
   return `${Number(month)}月${Number(day)}日`
 }
 
-// 開発用モックの「保存失敗」で写真面に貼る仮画像
+// 開発用モックで写真面に貼る仮画像
 const MOCK_PHOTO = 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="164" height="225"><linearGradient id="g" x2="0" y2="1">'
   + '<stop stop-color="#ffe99e"/><stop offset=".5" stop-color="#8178ff"/><stop offset="1" stop-color="#ff009b"/>'
@@ -56,17 +57,16 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   latest: LatestFortune
   onRefresh: () => void
   still?: Still
-  // #29 の保存処理（表示中のチェキと本文を1枚のPNGにする）。未接続のあいだ保存ボタンは無効
   saveCard?: () => Promise<void>
 }) {
   const { api } = useRuntime()
-  // shortcut: 描画処理・保存処理とつなぐまで、開発用モックの「描画失敗」「画像読込失敗」「保存失敗」シナリオでだけ再現する。接続後は削除する
   // __ALLOW_MOCK__ を条件ごとに書き、本番ビルドからモックの分岐を除く
   const mockScenario = __ALLOW_MOCK__ ? new URLSearchParams(location.search).get('scenario') : null
   const [mockRenderFailed, setMockRenderFailed] = useState(__ALLOW_MOCK__ && mockScenario === 'renderFailed')
   const baseStill: Still = mockRenderFailed ? { state: 'failed', retry: () => setMockRenderFailed(false) }
     : __ALLOW_MOCK__ && mockScenario === 'imageFailed' ? { state: 'ready', url: MOCK_BROKEN_PHOTO }
-    : __ALLOW_MOCK__ && mockScenario === 'saveFailed' ? { state: 'ready', url: MOCK_PHOTO } : stillProp
+    : __ALLOW_MOCK__ && stillProp.state === 'rendering' && (mockScenario === 'published' || mockScenario === 'saveFailed')
+      ? { state: 'ready', url: MOCK_PHOTO } : stillProp
   const photoUrl = baseStill.state === 'ready' ? baseStill.url : null
   const [photoLoad, setPhotoLoad] = useState<{ url: string | null; status: PhotoLoadStatus }>({
     url: photoUrl, status: 'loading'
@@ -78,9 +78,9 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   const still: Still = baseStill.state === 'ready' && photoStatus === 'failed'
     ? { state: 'failed', retry: baseStill.retry ?? (() => setPhotoLoad({ url: photoUrl, status: 'loading' })) }
     : baseStill
-  const saveCard = __ALLOW_MOCK__ && mockScenario === 'saveFailed'
-    ? () => new Promise<void>((_, reject) => setTimeout(() => reject(new Error('mock save failed')), 800))
-    : saveCardProp
+  const bodyRef = useRef<HTMLParagraphElement>(null)
+  const fallbackPhoto = useRef<HTMLImageElement>(null)
+  const captureScene = useRef<(() => HTMLCanvasElement) | null>(null)
   const [pending, setPending] = useState(false)
   const [actionError, setActionError] = useState(false)
   const stopped = latest.status === 'stopped' || !me.delivery.enabled || Boolean(me.delivery.resumeOn)
@@ -90,7 +90,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   const [firstView] = useState(() => fortune !== null && !seenBefore(fortune.id)
     && !matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [revealed, setRevealed] = useState(!firstView)
-  const [developed, setDeveloped] = useState(!firstView)
+  const [developed, setDeveloped] = useState(false)
   const [sceneFailed, setSceneFailed] = useState(false)
 
   useEffect(() => {
@@ -100,6 +100,22 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   function updatePhotoStatus(url: string, status: 'loaded' | 'failed') {
     setPhotoLoad(current => current.url === url ? { url, status } : current)
   }
+
+  async function saveDisplayedCard() {
+    const body = bodyRef.current
+    const image = fallbackPhoto.current
+    const capture = image ? () => captureFallbackCheki(image) : captureScene.current
+    if (!body || !capture) throw new Error('The displayed card is unavailable')
+    await exportCard(body, () => {
+      if (bodyRef.current !== body || fallbackPhoto.current !== image ||
+          (!image && captureScene.current !== capture)) throw new Error('The displayed card changed')
+      return capture()
+    })
+  }
+
+  const saveCard = __ALLOW_MOCK__ && mockScenario === 'saveFailed'
+    ? () => new Promise<void>((_, reject) => setTimeout(() => reject(new Error('mock save failed')), 800))
+    : saveCardProp ?? saveDisplayedCard
 
   async function run(action: () => Promise<unknown>) {
     setPending(true)
@@ -170,6 +186,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
           mode={fortune ? (firstView ? 'play' : 'done') : 'idle'}
           photo={still.state === 'ready' ? still.url : null}
           failed={still.state === 'failed'}
+          capture={captureScene}
           onDevelop={() => setRevealed(true)}
           onDeveloped={() => setDeveloped(true)}
           onError={() => {
@@ -198,7 +215,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
             <figure className="fortune-cheki">
               <div className="fortune-photo" data-failed={still.state === 'failed' || undefined}>
                 {still.state === 'ready' && (
-                  <img src={still.url} alt="オツゲの分身"
+                  <img ref={fallbackPhoto} src={still.url} alt="オツゲの分身"
                     onLoad={() => updatePhotoStatus(still.url, 'loaded')}
                     onError={() => updatePhotoStatus(still.url, 'failed')} />
                 )}
@@ -208,7 +225,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
           )}
           {still.state === 'failed' && <p className="visually-hidden" role="alert">画像を表示できませんでした</p>}
           <div className="fortune-text" data-hidden={!revealed || undefined}>
-            <p className="fortune-body">{fortune.body}</p>
+            <p ref={bodyRef} className="fortune-body">{fortune.body}</p>
           </div>
         </article>
       )}

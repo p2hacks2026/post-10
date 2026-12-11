@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import type { RefObject } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -33,10 +34,11 @@ function gradientTexture() {
  * カメラからチェキが出てくる .glb を真上から描く。
  * idle: チェキはカメラの中 / play: 排出→現像 / done: 完成した静止状態
  */
-export function FortuneScene({ mode, photo, failed, onDevelop, onDeveloped, onError, onPhotoLoad, onPhotoError }: {
+export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDeveloped, onError, onPhotoLoad, onPhotoError }: {
   mode: SceneMode
   photo: string | null
   failed: boolean
+  capture: RefObject<(() => HTMLCanvasElement) | null>
   onDevelop: () => void
   onDeveloped: () => void
   onError: () => void
@@ -106,6 +108,11 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onDeveloped, onEr
       photoMesh.position.set(0, PHOTO.y, PHOTO.z)
       cheki?.add(photoMesh)
       scene.add(gltf.scene)
+      if (!cheki) {
+        callbacks.current.onError()
+        return
+      }
+      capture.current = () => captureCheki(renderer, camera, scene, gltf.scene, cheki)
 
       const clip = gltf.animations[0]
       mixer = new THREE.AnimationMixer(gltf.scene)
@@ -120,6 +127,7 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onDeveloped, onEr
         seek(mode === 'done' ? clip.duration : 0)
         material.opacity = mode === 'done' ? 1 : 0
         resize()
+        if (mode === 'done') callbacks.current.onDeveloped()
         return
       }
       let start: number | null = null
@@ -159,10 +167,11 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onDeveloped, onEr
       photoMap.current?.dispose()
       material.dispose()
       renderer.dispose()
+      capture.current = null
       photoMaterial.current = null
       redraw.current = () => {}
     }
-  }, [mode])
+  }, [capture, mode])
 
   // 静止画が届いたら写真面だけ差し替える（予言・ポーズは再取得しない）
   useEffect(() => {
@@ -180,7 +189,7 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onDeveloped, onEr
       callbacks.current.onPhotoLoad(photo)
     }, undefined, () => { if (!cancelled) callbacks.current.onPhotoError(photo) })
     return () => { cancelled = true }
-  }, [photo])
+  }, [photo, mode])
 
   // 描画失敗時は写真面を灰色一色にする（Figma 143:262 main_Re_draft の Photo Frame）
   useEffect(() => {
@@ -193,4 +202,48 @@ export function FortuneScene({ mode, photo, failed, onDevelop, onDeveloped, onEr
   }, [failed, mode])
 
   return <canvas ref={canvasRef} className="fortune-scene" aria-hidden="true" />
+}
+
+function captureCheki(
+  renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, scene: THREE.Scene,
+  model: THREE.Group, cheki: THREE.Object3D
+) {
+  const { clientWidth: width, clientHeight: height } = renderer.domElement
+  const { min, max } = new THREE.Box3().setFromObject(cheki)
+  const corners: THREE.Vector3[] = []
+  for (const x of [min.x, max.x]) {
+    for (const y of [min.y, max.y]) {
+      for (const z of [min.z, max.z]) {
+        const point = new THREE.Vector3(x, y, z).project(camera)
+        corners.push(point.set((point.x + 1) * width / 2, (1 - point.y) * height / 2, 0))
+      }
+    }
+  }
+  const bounds = new THREE.Box3().setFromPoints(corners)
+  const left = Math.floor(bounds.min.x) - 1
+  const top = Math.floor(bounds.min.y) - 1
+  const cropWidth = Math.ceil(bounds.max.x) - left + 1
+  const cropHeight = Math.ceil(bounds.max.y) - top + 1
+  const pixelRatio = renderer.getPixelRatio()
+  const others = model.children.filter(object => object !== cheki && object.visible)
+  const copy = document.createElement('canvas')
+  copy.width = cropWidth * 2
+  copy.height = cropHeight * 2
+  const context = copy.getContext('2d')
+  if (!context || renderer.getContext().isContextLost()) throw new Error('Cheki capture is unavailable')
+
+  // 現像済みの枠と写真面だけを、表示時と同じカメラで切り出す。
+  try {
+    for (const object of others) object.visible = false
+    camera.setViewOffset(width, height, left, top, cropWidth, cropHeight)
+    renderer.setDrawingBufferSize(cropWidth, cropHeight, 2)
+    renderer.render(scene, camera)
+    context.drawImage(renderer.domElement, 0, 0)
+  } finally {
+    for (const object of others) object.visible = true
+    camera.clearViewOffset()
+    renderer.setDrawingBufferSize(width, height, pixelRatio)
+    renderer.render(scene, camera)
+  }
+  return copy
 }
