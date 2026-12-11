@@ -47,10 +47,15 @@
 | 分身の静止画描画（静止ポーズの適用・透過描画・背景合成） | #28・T014 |
 | 正式なポーズの一括登録スクリプト（ポーズ定義JSON → 検証済みSQL。仕様は[ポーズの描画データ契約](contracts/pose-render.md#正式なポーズの一括登録スクリプトは別pr)） | #6 |
 | チェキと本文のPNG保存 | #29・T024 |
-| 通常の日次生成・公開とCronによる復旧（番号は着手時の次の空き番号。`0005` は静止ポーズAPIが使用、D-01に従う）。日次枠も確保・公開時に現在の配信世代を持たせる（D-02の表示判定に使う）。Cronは `otuge-dispatch` を `userId` なしで呼び、停止明けの初回枠の再開（`0004` の `resume_due_initial_fortune_slots`）も同じ呼び出しで行う | T017・T018 |
 | FE CI（`shun-god`） | T003 |
 | 実機での通し確認 | #30・T016 |
 | 追加目標: PWA・通知、Calendar、PC事前描画 | #9・#10・#11 |
+
+### 日次生成・公開とCron（T017・T018、PR作成時点ではDraft）
+
+- `0006_daily_fortune_schedule.sql` と `otuge-dispatch/schedule.ts` で、通常枠の予約・生成開始（公開予定の45〜30分前）・公開（予定時刻以降、JST 22:00未満）・締切後の破棄・置き換えた結果と参照のない素材の回収を実装した。Cronは `otuge-dispatch` を `userId` なしで1分ごとに呼ぶ（初回枠の復帰・回収も同じ呼び出し）。
+- 検証: 模擬時計・模擬LLMのpgTAP（`schedule.test.sql`）・結合テスト（`schedule_smoke.py`）・単体テスト（`schedule_test.ts`）。クラウドでの実時間の確認と、Cron（pg_cron・pg_net・Vault）の有効化は未実施。
+- 反映・有効化・停止の手順と「何時に何が起きるか」の例は [日次オツゲとCron](../../docs/dispatch-cron.md)。`0006` は `0004`・`0005` の後に適用する。
 
 ### 実装と仕様の食い違い（要対応）
 

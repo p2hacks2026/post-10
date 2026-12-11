@@ -67,7 +67,7 @@ BEに関係する変更として扱うファイルは次のとおりです（ワ
 
 **テストを増やすときは、上の命名規則でファイルを置くだけでCIに自動で加わります。** ワークフローの修正は不要です。逆に、対象ファイルが1件も見つからない場合は「テストが消えた」とみなしてCIを失敗させます。
 
-2026年12月11日時点の件数: 単体テスト33件、pgTAP 460件、結合テスト3本（`delivery_smoke.py`・`initial_flow_smoke.py`・`static_pose_smoke.py`。この順で実行）。`static_pose_smoke.py` は開発用seed（`supabase/seeds/dev/`）をローカルDBのコンテナへ `docker exec psql` で入れて確認し、最後にポーズの `is_active` を元に戻す。FE用fixture（`specs/002-oracle-web-mvp/contracts/fixtures/`）とseedの一致もここで確認するが、fixtureだけを変えたPRではBE CIが動かない点に注意。
+2026年12月12日時点の件数: 単体テスト42件、pgTAP 590件、結合テスト4本（`delivery_smoke.py`・`initial_flow_smoke.py`・`schedule_smoke.py`・`static_pose_smoke.py`。この順で実行）。`serve` は `otuge-dispatch` に模擬時計（本文の `now`）を許可する `OTUGE_DISPATCH_TEST_CLOCK=1` を渡す（ローカル試験専用。クラウドには設定しない）。`schedule_smoke.py` はこれを使って翌日の日次枠の予約・生成・公開と重複起動を確かめる。`static_pose_smoke.py` は開発用seed（`supabase/seeds/dev/`）をローカルDBのコンテナへ `docker exec psql` で入れて確認し、最後にポーズの `is_active` を元に戻す。FE用fixture（`specs/002-oracle-web-mvp/contracts/fixtures/`）とseedの一致もここで確認するが、fixtureだけを変えたPRではBE CIが動かない点に注意。
 
 ### 固定しているバージョン
 
@@ -152,8 +152,8 @@ CIが緑でも、次のことは確認できていません。必要に応じて
 - **依存パッケージの固定**: `npm:@supabase/supabase-js@2` はロックファイルがなく、2.x の最新版が使われます。
 - **FE との結合・実機**: スマホでのPLY→GVRM変換、描画、PNG保存、画面表示。
 - **負荷・性能**: 会場での同時登録（SC-006）。
-- **通常（毎日）の配信**: 予約・公開時刻など、まだ実装・テストがない機能。停止・再開は初回枠と公開済み分の範囲でテストしている（通常枠はテスト内で直接作った行で破棄のみ確認）。
-- **Cron**: 停止明けの初回枠の再開は `otuge-dispatch` を `userId` なしで呼んだ場合に動く。定期的に呼ぶCronの設定はない。
+- **通常（毎日）の配信**: 時刻の規則・重複防止・停止との組み合わせは模擬時計（pgTAP・結合テスト）で確認している。実時間で1日を通した動作と、実際の公開の遅れはクラウドで確認する（[日次オツゲとCron](dispatch-cron.md)）。
+- **Cron**: CIは `otuge-dispatch` を直接呼ぶだけで、pg_cron・pg_net・Vault による定期実行は動かさない。クラウドでの有効化・確認・停止は [日次オツゲとCron](dispatch-cron.md) の手順で行う。
 - **既存テストが書かれていない観点**（下の「既知の不足」を参照）。
 
 ### 既知の不足（2026年12月10日の確認結果）

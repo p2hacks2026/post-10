@@ -149,9 +149,12 @@ cmd_serve() {
   assert_local_stack
   mkdir -p "$CI_DIR"
   # 実 API キーは渡さない。OPENAI_API_KEY を空にし、模擬モードを明示する。
+  # OTUGE_DISPATCH_TEST_CLOCK=1 は otuge-dispatch に模擬時計（本文の now）を許可する。ローカル試験専用で、
+  # クラウドの Secrets には設定しない。
   cat >"$FUNCTIONS_ENV" <<'EOF'
 OTUGE_LLM_MODE=mock
 OPENAI_API_KEY=
+OTUGE_DISPATCH_TEST_CLOCK=1
 EOF
   "${SUPABASE[@]}" functions serve --env-file "$FUNCTIONS_ENV" >"$SERVE_LOG" 2>&1 &
   echo $! >"$SERVE_PID"

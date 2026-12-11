@@ -3,6 +3,7 @@ import { type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { loadConfig, type OtugeConfig } from "../_shared/config.ts";
 import { createStatelessClient } from "../otuge-api/http.ts";
 import { generateFortune } from "./fortune-provider.ts";
+import { runDailyBatch } from "./schedule.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,18 +44,26 @@ async function authorized(req: Request, config: OtugeConfig): Promise<boolean> {
   return matchesRole || matchesInternal;
 }
 
+// A simulated clock is accepted only when the local test runner enables it (never in the cloud).
+function testClockEnabled(): boolean {
+  return Deno.env.get("OTUGE_DISPATCH_TEST_CLOCK")?.trim() === "1";
+}
+
 async function dispatchInitial(
   admin: SupabaseClient,
   userId: string,
   config: OtugeConfig,
+  now?: string,
 ): Promise<boolean> {
   const consent = {
     p_required_notice_version: config.consent.noticeVersion,
     p_required_fields_version: config.consent.fieldsVersion,
   };
+  const clock = now ? { p_now: now } : {};
   const { data, error } = await admin.rpc("claim_initial_fortune_slot", {
     p_user_id: userId,
     ...consent,
+    ...clock,
   });
   if (error) throw new Error("claim_failed");
 
@@ -71,6 +80,7 @@ async function dispatchInitial(
     const gate = await admin.rpc("initial_fortune_can_generate", {
       ...run,
       ...consent,
+      ...clock,
     });
     if (gate.error) throw new Error("preflight_failed");
 
@@ -94,6 +104,7 @@ async function dispatchInitial(
         p_body: fortune.body,
         p_body_source: fortune.bodySource,
         p_llm_error_code: fortune.llmErrorCode,
+        ...clock,
       });
       if (completed.error) throw new Error("publish_failed");
       if (completed.data.completed) return true;
@@ -137,13 +148,21 @@ Deno.serve(async (req) => {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
       return json(422, { code: "invalid_input" });
     }
-    const { userId } = input as Record<string, unknown>;
+    const { userId, now } = input as Record<string, unknown>;
     if (
       userId !== undefined &&
       (typeof userId !== "string" || !UUID_RE.test(userId))
     ) {
       return json(422, { code: "invalid_input" });
     }
+    if (
+      now !== undefined &&
+      (!testClockEnabled() || typeof now !== "string" ||
+        Number.isNaN(Date.parse(now)))
+    ) {
+      return json(422, { code: "invalid_input" });
+    }
+    const clockNow = typeof now === "string" ? new Date(now).toISOString() : undefined;
 
     const admin = createStatelessClient(
       config.supabaseUrl,
@@ -153,11 +172,13 @@ Deno.serve(async (req) => {
     if (typeof userId === "string") {
       userIds = [userId];
     } else {
-      // Batch mode (future Cron): first return paused initial slots whose resume day has come to
-      // "scheduled" (requirements are re-checked in the DB), then run every due initial slot.
+      // Batch mode (Cron): first return paused initial slots whose resume day has come to
+      // "scheduled" (requirements are re-checked in the DB), then run every due initial slot
+      // (including ones whose immediate dispatch from otuge-api never arrived). Daily slots follow.
       const resumed = await admin.rpc("resume_due_initial_fortune_slots", {
         p_required_notice_version: config.consent.noticeVersion,
         p_required_fields_version: config.consent.fieldsVersion,
+        ...(clockNow ? { p_now: clockNow } : {}),
       });
       if (resumed.error) throw new Error("resume_due_failed");
 
@@ -169,16 +190,34 @@ Deno.serve(async (req) => {
     }
 
     const results = await Promise.allSettled(
-      userIds.map((id) => dispatchInitial(admin, id, config)),
+      userIds.map((id) => dispatchInitial(admin, id, config, clockNow)),
     );
     const published = results.filter((result) =>
       result.status === "fulfilled" && result.value
     ).length;
-    const errors = results.filter((result) =>
+    let errors = results.filter((result) =>
       result.status === "rejected"
     ).length;
     if (errors) console.error(`[otuge-dispatch] failed_runs:${errors}`);
-    return json(errors ? 503 : 200, { published, errors });
+    if (typeof userId === "string") {
+      return json(errors ? 503 : 200, { published, errors });
+    }
+
+    const daily = await runDailyBatch({
+      rpc: (fn, args) => admin.rpc(fn, args),
+      generate: (fortuneInput) =>
+        generateFortune(fortuneInput, {
+          ...config.llm,
+          apiKey: Deno.env.get("OPENAI_API_KEY"),
+        }),
+      storage: {
+        remove: (bucket, keys) => admin.storage.from(bucket).remove(keys),
+      },
+      consent: config.consent,
+      now: clockNow,
+    });
+    errors += daily.errors;
+    return json(errors ? 503 : 200, { published, errors, daily });
   } catch {
     console.error("[otuge-dispatch] request_failed");
     return json(503, { code: "service_unavailable" });
