@@ -48,11 +48,12 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
         if (/^(the resource|asset) already exists\.?$/i.test(error.message)) return
         throw error
       },
-      async download(ref) {
+      async download(ref, signal) {
         const authorization = await getAuthorization()
+        signal?.throwIfAborted()
         const { data, error } = await supabase.storage.from(ref.bucket)
           .setHeader('Authorization', authorization)
-          .download(ref.objectKey)
+          .download(ref.objectKey, {}, { signal })
         if (error) throw error
         return data
       },

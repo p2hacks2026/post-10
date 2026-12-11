@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { App } from '../App'
 import { scenarios } from '../api/fixtures'
@@ -15,7 +15,8 @@ export function MockApp() {
   const navigate = useNavigate()
   const requested = search.get('scenario')
   const scenario = isScenario(requested) ? requested : 'guest'
-  const api = useMemo(() => createMockApi(scenario), [scenario])
+  const [localGvrm, setLocalGvrm] = useState<{ file?: File; revision: number }>({ revision: 0 })
+  const api = useMemo(() => createMockApi(scenario, localGvrm.file), [scenario, localGvrm])
   const runtime = {
     api,
     isAuthenticated: scenarios[scenario].me !== null,
@@ -33,7 +34,18 @@ export function MockApp() {
             aria-current={id === scenario ? 'true' : undefined}>{label}</Link>
         ))}
       </nav>
-      <App key={scenario} />
+      <div hidden={scenario !== 'staticPose'}>
+        <div className="mock-nav">
+          <label>
+            検証用GVRM{' '}
+            <input type="file" accept=".gvrm" onChange={event => {
+              const file = event.currentTarget.files?.[0]
+              setLocalGvrm(current => ({ file, revision: current.revision + 1 }))
+            }} />
+          </label>
+        </div>
+      </div>
+      <App key={`${scenario}:${localGvrm.revision}`} />
     </RuntimeContext.Provider>
   )
 }

@@ -19,6 +19,7 @@ npm run dev
 | 分身登録 | `/setup/avatar?scenario=avatar` | `src/avatar/registration.tsx` |
 | オツゲ生成中 | `/fortune?scenario=waiting` | `src/pages/FortunePage.tsx` |
 | オツゲ表示 | `/fortune?scenario=published` | `src/pages/FortunePage.tsx` |
+| 静止ポーズの描画 | `/fortune?scenario=staticPose` | `src/avatar/renderStill.ts` |
 | 配信停止中・再開待ち | `/fortune?scenario=stopped`、`/fortune?scenario=resuming` | `src/pages/FortunePage.tsx` |
 | 生成エラー・認証切れ | `/fortune?scenario=failed`、`/fortune?scenario=expired` | `src/pages/FortunePage.tsx`、`src/auth/AccountRoute.tsx` |
 | 公開待ち（初回済み・次の公開前） | `/fortune?scenario=nextWaiting` | `src/pages/FortunePage.tsx` |
@@ -38,6 +39,10 @@ npm run dev
 5. 幅402pxを起点にスマホ表示を確認し、対象Figmaフレーム、確認したURLと状態、素材の出典をPRに記載する。
 
 ## オツゲ画面のカメラ・チェキ素材
+
+`/fortune?scenario=staticPose` を開き、「検証用GVRM」から手元の `.gvrm` を選ぶ。開発用のAポーズを適用し、グラデーション背景と合成した画像をチェキに表示する。ファイルはブラウザー内で読み込み、再読み込みすると選択を解除する。
+
+URLで繰り返し検証する場合は、`VITE_MOCK_GVRM_URL` に同一オリジンかCORSを許可した検証用GVRMのURLを指定して起動する。ファイルを選んだ場合は選択したGVRMを使う。
 
 カメラ・チェキ・床は `public/models/polaroidAnimation.glb`（`/models/polaroidAnimation.glb` で配信）を `src/pages/FortuneScene.tsx` で真上から描く。チェキ `Plane.001` の写真面に分身の静止画を重ね、新着の初回だけ「排出 → 現像と本文フェードイン」を再生する。再閲覧と「視差効果を減らす」設定では完成した状態から表示し、3D表示に失敗した端末では `FortunePage.css` の静止チェキに切り替える。`.glb` を差し替えるときは、ノード名 `Plane.001`・アニメーション1本・焼き込み済みテクスチャの構成を保つ。`public/` の中身は誰でも取得できるため本人データは置かず、素材の出典・利用条件・クレジットを担当Issueに記録する。Figmaに仮で入っているカメラ写真・テクスチャ・キャラクター画像はリポジトリに入れない。
 
