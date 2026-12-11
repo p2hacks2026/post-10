@@ -12,7 +12,7 @@ const FortuneScene = lazy(() => import('./FortuneScene').then(m => ({ default: m
 export type Still =
   | { state: 'rendering' }
   | { state: 'unavailable' }
-  | { state: 'ready'; url: string }
+  | { state: 'ready'; url: string; retry?: () => void }
   | { state: 'failed'; retry: () => void }
 
 type PhotoLoadStatus = 'loading' | 'loaded' | 'failed'
@@ -74,9 +74,9 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   // URLが変わったら、以前の画像の読み込み結果を引き継がない。
   if (photoLoad.url !== photoUrl) setPhotoLoad({ url: photoUrl, status: 'loading' })
   const photoStatus = photoLoad.url === photoUrl ? photoLoad.status : 'loading'
-  // 再試行では同じURLを読み直す。予言やポーズは再取得しない。
-  const still: Still = photoUrl !== null && photoStatus === 'failed'
-    ? { state: 'failed', retry: () => setPhotoLoad({ url: photoUrl, status: 'loading' }) }
+  // Blobのデコードに失敗した場合も、確定済みの入力で画像の準備からやり直す。
+  const still: Still = baseStill.state === 'ready' && photoStatus === 'failed'
+    ? { state: 'failed', retry: baseStill.retry ?? (() => setPhotoLoad({ url: photoUrl, status: 'loading' })) }
     : baseStill
   const saveCard = __ALLOW_MOCK__ && mockScenario === 'saveFailed'
     ? () => new Promise<void>((_, reject) => setTimeout(() => reject(new Error('mock save failed')), 800))

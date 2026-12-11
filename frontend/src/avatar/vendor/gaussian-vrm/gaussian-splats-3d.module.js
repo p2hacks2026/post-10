@@ -13228,30 +13228,38 @@ class Viewer {
             nativeDownloadPromises.push(baseDownloadPromise.promise);
         }
 
+        let abortBuild;
+        let aborted = false;
         const downloadAndBuildPromise = new AbortablePromise((resolve, reject) => {
+            // Downloads may already be finished while the initial sort is still pending.
+            abortBuild = (reason) => reject(new AbortedPromiseError(reason));
             Promise.all(nativeDownloadPromises)
-            .then((splatBuffers) => {
+            .then(async (splatBuffers) => {
+                if (aborted) return;
                 if (showLoadingUI) this.loadingSpinner.removeTask(loadingUITaskId);
                 if (onProgress) onProgress(0, '0%', LoaderStatus.Processing);
-                this.addSplatBuffers(splatBuffers, sceneOptions, true, showLoadingUI, showLoadingUI, false, false).then(() => {
-                    if (onProgress) onProgress(100, '100%', LoaderStatus.Processing);
-                    this.clearSplatSceneDownloadAndBuildPromise();
-                    resolve();
-                });
+                await this.addSplatBuffers(splatBuffers, sceneOptions, true, showLoadingUI, showLoadingUI, false, false);
+                if (aborted) return;
+                if (onProgress) onProgress(100, '100%', LoaderStatus.Processing);
+                resolve();
             })
             .catch((e) => {
+                if (aborted) return;
                 if (showLoadingUI) this.loadingSpinner.removeTask(loadingUITaskId);
-                this.clearSplatSceneDownloadAndBuildPromise();
                 reject(this.updateError(e, `Viewer::addSplatScenes -> Could not load one or more splat scenes.`));
-            })
-            .finally(() => {
-                this.removeSplatSceneDownloadPromise(downloadAndBuildPromise);
             });
         }, (reason) => {
+            aborted = true;
+            abortBuild(reason);
             for (let baseDownloadPromise of baseDownloadPromises) {
                 baseDownloadPromise.abort(reason);
             }
         });
+        const clearLoad = () => {
+            this.clearSplatSceneDownloadAndBuildPromise();
+            this.removeSplatSceneDownloadPromise(downloadAndBuildPromise);
+        };
+        downloadAndBuildPromise.promise.then(clearLoad, clearLoad);
         this.addSplatSceneDownloadPromise(downloadAndBuildPromise);
         this.setSplatSceneDownloadAndBuildPromise(downloadAndBuildPromise);
         return downloadAndBuildPromise;
@@ -13352,6 +13360,7 @@ class Viewer {
                         sortWorkerSetupPromise.then(() => {
                             if (this.isDisposingOrDisposed()) return;
                             this.runSplatSort(true, true).then((sortRunning) => {
+                                if (this.isDisposingOrDisposed()) return;
                                 if (!this.sortWorker || !sortRunning) {
                                     this.splatRenderReady = true;
                                     removeSplatProcessingTask();
@@ -13714,6 +13723,7 @@ class Viewer {
                 this.resizeObserver = null;
             }
             this.disposeSortWorker();
+            this.runAfterNextSort.length = 0;
             this.removeEventHandlers();
 
             this.loadingSpinner.removeAllTasks();

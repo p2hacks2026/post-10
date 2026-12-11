@@ -3,7 +3,8 @@ import type { Scene, PerspectiveCamera, Vector3, WebGLRenderer } from 'three'
 
 // 静止画描画が利用する vendored loader のインターフェース。
 export class GVRM {
-  static load(url: string, scene: Scene, camera: PerspectiveCamera, renderer: WebGLRenderer): Promise<GVRM>
+  static load(url: string, scene: Scene, camera: PerspectiveCamera, renderer: WebGLRenderer,
+    fileName?: string, signal?: AbortSignal): Promise<GVRM>
   static remove(avatar: GVRM, scene: Scene): Promise<void>
   readonly modelScale?: number
   readonly character: { currentVrm: VRM & { hipPos0: Vector3 } }

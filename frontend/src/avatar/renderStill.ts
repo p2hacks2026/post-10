@@ -58,6 +58,16 @@ export async function renderStill(gvrm: Blob, pose: StaticPose, view: FortuneCam
   const target = new Vector3().fromArray(view.lookAt)
   const input = URL.createObjectURL(gvrm)
   const canvas = renderer.domElement
+  let rendererReleased = false
+  const releaseRenderer = () => {
+    if (rendererReleased) return
+    rendererReleased = true
+    URL.revokeObjectURL(input)
+    canvas.remove()
+    renderer.dispose()
+    renderer.forceContextLoss()
+  }
+  signal.addEventListener('abort', releaseRenderer, { once: true })
   let avatar: GVRM | undefined
   try {
     // GVRM のビューアーは offsetWidth/Height から画角を計算する。
@@ -72,7 +82,7 @@ export async function renderStill(gvrm: Blob, pose: StaticPose, view: FortuneCam
     canvas.addEventListener('webglcontextlost', event => event.preventDefault())
     camera.position.fromArray(view.position)
     camera.lookAt(target)
-    avatar = await GVRM.load(input, scene, camera, renderer)
+    avatar = await GVRM.load(input, scene, camera, renderer, undefined, signal)
     signal.throwIfAborted()
 
     if (view.scaleWithAvatar && view.referenceModelScale) {
@@ -88,17 +98,18 @@ export async function renderStill(gvrm: Blob, pose: StaticPose, view: FortuneCam
     renderer.render(scene, camera)
     return await encodePng(canvas)
   } finally {
-    URL.revokeObjectURL(input)
     try {
       if (avatar) {
         avatar.gs.viewer.viewer.disposeSortWorker()
         await GVRM.remove(avatar, scene)
       }
     } finally {
-      canvas.remove()
-      VRMUtils.deepDispose(scene)
-      renderer.dispose()
-      renderer.forceContextLoss()
+      try {
+        VRMUtils.deepDispose(scene)
+      } finally {
+        signal.removeEventListener('abort', releaseRenderer)
+        releaseRenderer()
+      }
     }
   }
 }

@@ -18,9 +18,10 @@ export function useFortuneStill(api: OtugeApi, fortune: Fortune | null): Still {
     const controller = new AbortController()
     const { signal } = controller
     let url: string | undefined
+    const retry = () => setAttempt(current => current + 1)
     const fail = () => setResult({
       api, fortune, attempt,
-      still: { state: 'failed', retry: () => setAttempt(current => current + 1) }
+      still: { state: 'failed', retry }
     })
     const timeout = setTimeout(() => {
       controller.abort()
@@ -34,7 +35,7 @@ export function useFortuneStill(api: OtugeApi, fortune: Fortune | null): Still {
           : await drawFortune(current.render, api, signal)
         signal.throwIfAborted()
         url = URL.createObjectURL(blob)
-        setResult({ api, fortune: current, attempt, still: { state: 'ready', url } })
+        setResult({ api, fortune: current, attempt, still: { state: 'ready', url, retry } })
       } catch {
         if (!signal.aborted) fail()
       } finally {
