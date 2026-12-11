@@ -8,10 +8,11 @@ import './FortunePage.css'
 // Three.js はオツゲ画面でだけ読み込む
 const FortuneScene = lazy(() => import('./FortuneScene').then(m => ({ default: m.FortuneScene })))
 
-// 静止画の状態。描画処理（T014の描画部分）から渡す。未接続の間は rendering のまま仮の写真面を表示する。
+// 描画データのない旧ポーズは仮の写真面と本文を表示する。
 export type Still =
   | { state: 'rendering' }
-  | { state: 'ready'; url: string }
+  | { state: 'unavailable' }
+  | { state: 'ready'; url: string; retry?: () => void }
   | { state: 'failed'; retry: () => void }
 
 type PhotoLoadStatus = 'loading' | 'loaded' | 'failed'
@@ -73,16 +74,17 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   // URLが変わったら、以前の画像の読み込み結果を引き継がない。
   if (photoLoad.url !== photoUrl) setPhotoLoad({ url: photoUrl, status: 'loading' })
   const photoStatus = photoLoad.url === photoUrl ? photoLoad.status : 'loading'
-  // 再試行では同じURLを読み直す。予言やポーズは再取得しない。
-  const still: Still = photoUrl !== null && photoStatus === 'failed'
-    ? { state: 'failed', retry: () => setPhotoLoad({ url: photoUrl, status: 'loading' }) }
+  // Blobのデコードに失敗した場合も、確定済みの入力で画像の準備からやり直す。
+  const still: Still = baseStill.state === 'ready' && photoStatus === 'failed'
+    ? { state: 'failed', retry: baseStill.retry ?? (() => setPhotoLoad({ url: photoUrl, status: 'loading' })) }
     : baseStill
   const saveCard = __ALLOW_MOCK__ && mockScenario === 'saveFailed'
     ? () => new Promise<void>((_, reject) => setTimeout(() => reject(new Error('mock save failed')), 800))
     : saveCardProp
   const [pending, setPending] = useState(false)
   const [actionError, setActionError] = useState(false)
-  const stopped = latest.status === 'stopped' || !me.delivery.enabled || me.initialStatus === 'paused'
+  const stopped = latest.status === 'stopped' || !me.delivery.enabled || Boolean(me.delivery.resumeOn)
+    || me.initialStatus === 'paused'
   const fortune = !stopped && latest.status === 'published' ? latest.fortune : null
   // 新着の初回だけ演出する。再閲覧と「視差効果を減らす」設定、閲覧済みを確かめられない端末では完成した状態から表示する
   const [firstView] = useState(() => fortune !== null && !seenBefore(fortune.id)
@@ -211,7 +213,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
         </article>
       )}
       {/* US-12: 停止中・再開待ち以外は表示し、画像の読み込みと現像が終わるまで無効にする */}
-      {!stopped && (
+      {!stopped && still.state !== 'unavailable' && (
         <SaveCardButton className="fortune-button fortune-save"
           onSave={fortune && photoStatus === 'loaded' && developed ? saveCard : undefined} />
       )}

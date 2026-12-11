@@ -1,4 +1,4 @@
-import type { ConsentNotice, ErrorResponse, LatestFortune, Me } from './types'
+import type { ConsentNotice, ErrorResponse, Fortune, LatestFortune, Me } from './types'
 
 export const emptyProfile = { occupation: null, about: null, gender: null, birthDate: null }
 export const consentNotice: ConsentNotice = {
@@ -21,7 +21,7 @@ const registered: Me = {
   initialStatus: 'completed'
 }
 
-const published: LatestFortune = {
+const published = {
   status: 'published',
   fortune: {
     id: 'fixture-1',
@@ -32,6 +32,36 @@ const published: LatestFortune = {
       avatar: { bucket: 'avatars', objectKey: 'fixture/avatar.gvrm' },
       pose: { poseId: 'pose_001', assetUrl: '/examples/pose.fbx', frameSeconds: 0.35, cameraId: 'default' },
       image: null
+    }
+  }
+} satisfies LatestFortune
+
+// contracts/fixtures/fortune-latest-static-pose.json の開発用 A ポーズ。
+const staticPoseFortune: Fortune = {
+  ...published.fortune,
+  id: 'fixture-static-pose',
+  render: {
+    ...published.fortune.render,
+    pose: {
+      scenarioId: 'scn_dev_apose_station', poseId: 'pose_dev_apose', cameraId: 'cheki_fullbody_angle',
+      backgroundId: 'bg_dev_gradient',
+      camera: {
+        width: 672, height: 928, fov: 34, near: 0.01, far: 100,
+        position: [1.38, 0.88, 3.45], lookAt: [0, 0.8, 0], scaleWithAvatar: true, referenceModelScale: 0.894
+      },
+      staticPose: {
+        format: 'otuge-static-pose-v1', coordinateSystem: 'vrm1-normalized-humanoid',
+        hipsPosition: { yRatio: 1, inPlace: true },
+        bones: {
+          hips: [0, 0, 0, 1],
+          spine: [0.043619, 0, 0, 0.999048],
+          neck: [-0.087156, 0, 0, 0.996195],
+          leftUpperArm: [0, 0, -0.5, 0.866025],
+          rightUpperArm: [0, 0, 0.5, 0.866025],
+          leftLowerArm: [0, 0, -0.087156, 0.996195],
+          rightLowerArm: [0, 0, 0.087156, 0.996195]
+        }
+      }
     }
   }
 }
@@ -64,6 +94,10 @@ export const scenarios = {
     me: { ...registered, initialStatus: 'processing' }
   },
   published: { label: 'オツゲ表示', path: '/fortune', me: registered, fortune: published },
+  staticPose: {
+    label: '静止ポーズの描画', path: '/fortune', me: registered,
+    fortune: { status: 'published', fortune: staticPoseFortune }
+  },
   stopped: {
     label: '配信停止中', path: '/fortune', fortune: stopped,
     me: { ...registered, delivery: { enabled: false, resumeOn: null }, initialStatus: 'paused' }

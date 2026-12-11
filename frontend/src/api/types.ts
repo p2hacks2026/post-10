@@ -56,6 +56,34 @@ export interface AvatarUpload extends StorageRef {
   uploadId: string
 }
 
+export interface StaticPose {
+  format: string
+  coordinateSystem: string
+  hipsPosition: { yRatio: number; inPlace?: boolean; xzRatio?: [number, number] } | null
+  bones: Record<string, [number, number, number, number]>
+}
+
+export interface FortuneCamera {
+  width: number
+  height: number
+  fov: number
+  near: number
+  far: number
+  position: [number, number, number]
+  lookAt: [number, number, number]
+  scaleWithAvatar: boolean
+  referenceModelScale?: number
+}
+
+export type FortunePose = {
+  poseId: string
+  cameraId: string
+} & (
+  | { scenarioId: string; backgroundId: string | null; camera: FortuneCamera | null; staticPose: StaticPose | null }
+  // 0005 適用前の共有環境では描画データがない。
+  | { assetUrl: string; frameSeconds: number; backgroundId?: never; camera?: never; staticPose?: never }
+)
+
 export interface Fortune {
   id: string
   publishDate: string
@@ -63,7 +91,7 @@ export interface Fortune {
   body: string
   render: {
     avatar: StorageRef
-    pose: { poseId: string; assetUrl: string; frameSeconds: number; cameraId: string }
+    pose: FortunePose
     image: StorageRef | null
   }
 }
@@ -93,7 +121,7 @@ export interface OtugeApi {
   startAvatarUpload(input: AvatarUploadInput): Promise<AvatarUpload>
   finishAvatarUpload(uploadId: string): Promise<{ avatarId: string }>
   uploadAvatar(ref: StorageRef, gvrm: Blob): Promise<void>
-  download(ref: StorageRef): Promise<Blob>
+  download(ref: StorageRef, signal?: AbortSignal): Promise<Blob>
   getLatestFortune(): Promise<LatestFortune>
   retryInitial(): Promise<{ initialStatus: 'processing' }>
   setDelivery(input: { enabled: boolean }): Promise<Delivery>

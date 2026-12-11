@@ -7,18 +7,19 @@ import * as GS3D from 'gaussian-splats-3d';
 
 
 export class GaussianSplatting extends THREE.Group {
-  constructor(urls, scale, gsPosition, quaternion) {
+  constructor(urls, scale, gsPosition, quaternion, signal) {
     super();
-    this.loadGS(urls, scale, gsPosition, quaternion);
+    this.loadGS(urls, scale, gsPosition, quaternion, signal);
   }
 
-  loadGS(urls, scale, gsPosition=[0, 0, 0], quaternion=[0, 0, 1, 0]) {
+  loadGS(urls, scale, gsPosition=[0, 0, 0], quaternion=[0, 0, 1, 0], signal) {
 
     if (!Array.isArray(urls)) {
       urls = [urls];
     }
 
     this.loadingPromise = (async () => {
+      signal?.throwIfAborted();
       let viewer = new GS3D.DropInViewer({
         // 'gpuAcceleratedSort': true,  // ?
         'sharedMemoryForWorkers': false,  // ?
@@ -37,11 +38,19 @@ export class GaussianSplatting extends THREE.Group {
         'splatAlphaRemovalThreshold': 0
       }));
 
+      let loading;
+      const abort = () => loading.abort('GVRM load aborted');
       try {
-        await viewer.addSplatScenes(sceneOptions, false);
+        loading = viewer.addSplatScenes(sceneOptions, false);
+        signal?.addEventListener('abort', abort, { once: true });
+        await loading.promise;
+        signal?.throwIfAborted();
       } catch (error) {
+        viewer.viewer.disposeSortWorker();
         await viewer.dispose();
         throw error;
+      } finally {
+        signal?.removeEventListener('abort', abort);
       }
 
       this.add(viewer);  // THREE.Group
