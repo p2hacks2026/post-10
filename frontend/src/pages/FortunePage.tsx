@@ -1,12 +1,26 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { type ComponentProps, type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
 import { useRuntime } from '../api/runtime'
 import type { LatestFortune, Me } from '../api/types'
 import { SaveCardButton } from '../components/SaveCardButton'
 import { DeliveryControls } from '../delivery/DeliveryControls'
+import type { FortuneScene as FortuneSceneComponent } from './FortuneScene'
 import './FortunePage.css'
 
+type SceneProps = ComponentProps<typeof FortuneSceneComponent>
+
+// Three.js の部品を読み込めなかったときの代わり。3D が描けないときと同じ静止表示に切り替える
+function SceneUnavailable({ onError }: SceneProps) {
+  useEffect(() => onError(), [])
+  return null
+}
+
 // Three.js はオツゲ画面でだけ読み込む
-const FortuneScene = lazy(() => import('./FortuneScene').then(m => ({ default: m.FortuneScene })))
+const FortuneScene = lazy<ComponentType<SceneProps>>(() => import('./FortuneScene')
+  .then(m => ({ default: m.FortuneScene }))
+  .catch(() => ({ default: SceneUnavailable })))
+
+// 3D の準備（Three.js と glb の読み込み）を待つ上限。過ぎたら静止表示にして本文を出す（Issue #25）
+const SCENE_TIMEOUT_MS = 10_000
 
 // 静止画の状態。描画処理（T014の描画部分）から渡す。未接続の間は rendering のまま仮の写真面を表示する。
 export type Still =
@@ -90,10 +104,26 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   const [revealed, setRevealed] = useState(!firstView)
   const [developed, setDeveloped] = useState(!firstView)
   const [sceneFailed, setSceneFailed] = useState(false)
+  const [sceneReady, setSceneReady] = useState(false)
 
   useEffect(() => {
     if (fortune) markSeen(fortune.id)
   }, [fortune?.id])
+
+  // 3D を描けないとき・準備が間に合わないときは静止表示にする。FortuneScene を外すので、後から届いた glb は捨てられる
+  function fallBackToStill() {
+    setSceneFailed(true)
+    setRevealed(true)
+    setDeveloped(true)
+    setPhotoLoad(current => current.status === 'loaded' ? { ...current, status: 'loading' } : current)
+  }
+
+  // 準備が終われば、演出は途中で切らずに最後まで再生する
+  useEffect(() => {
+    if (sceneFailed || sceneReady) return
+    const timer = setTimeout(fallBackToStill, SCENE_TIMEOUT_MS)
+    return () => clearTimeout(timer)
+  }, [sceneFailed, sceneReady])
 
   function updatePhotoStatus(url: string, status: 'loaded' | 'failed') {
     setPhotoLoad(current => current.url === url ? { url, status } : current)
@@ -170,12 +200,8 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
           failed={still.state === 'failed'}
           onDevelop={() => setRevealed(true)}
           onDeveloped={() => setDeveloped(true)}
-          onError={() => {
-            setSceneFailed(true)
-            setRevealed(true)
-            setDeveloped(true)
-            setPhotoLoad(current => current.status === 'loaded' ? { ...current, status: 'loading' } : current)
-          }}
+          onReady={() => setSceneReady(true)}
+          onError={fallBackToStill}
           onPhotoLoad={url => updatePhotoStatus(url, 'loaded')}
           onPhotoError={url => updatePhotoStatus(url, 'failed')}
         /></Suspense>
