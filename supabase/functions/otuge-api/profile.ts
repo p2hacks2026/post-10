@@ -1,4 +1,4 @@
-import type { OtugeConfig } from "../_shared/config.ts";
+import { getJstDateString, type OtugeConfig } from "../_shared/config.ts";
 import { triggerInitial } from "./dispatch-trigger.ts";
 import {
   ApiError,
@@ -18,6 +18,7 @@ export interface LlmConsentDetailResponse {
   provider: string;
   purpose: string;
   fields: string[];
+  contextFields: string[];
   accepted: boolean;
 }
 
@@ -48,11 +49,13 @@ function validateRequiredText(
   return trimmed;
 }
 
-function validateOptionalGender(
+// Gender and birth date are required (team decision 2026-12-12, D-13).
+function validateGender(
   raw: unknown,
   fieldErrors: Record<string, string>,
 ): string | null {
   if (raw === undefined || raw === null) {
+    fieldErrors.gender = "required";
     return null;
   }
   if (typeof raw !== "string") {
@@ -61,7 +64,7 @@ function validateOptionalGender(
   }
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
-    fieldErrors.gender = "must_be_null_or_non_empty";
+    fieldErrors.gender = "required";
     return null;
   }
   if ([...trimmed].length > MAX_GENDER_LENGTH) {
@@ -71,14 +74,16 @@ function validateOptionalGender(
   return trimmed;
 }
 
-function validateOptionalBirthDate(
+export function validateBirthDate(
   raw: unknown,
   fieldErrors: Record<string, string>,
+  todayJst: string = getJstDateString(),
 ): string | null {
-  if (raw === undefined || raw === null) {
+  if (raw === undefined || raw === null || raw === "") {
+    fieldErrors.birthDate = "required";
     return null;
   }
-  if (typeof raw !== "string" || raw.length === 0 || !ISO_DATE_RE.test(raw)) {
+  if (typeof raw !== "string" || !ISO_DATE_RE.test(raw)) {
     fieldErrors.birthDate = "invalid_date";
     return null;
   }
@@ -86,7 +91,8 @@ function validateOptionalBirthDate(
   if (
     Number.isNaN(parsed.getTime()) ||
     parsed.toISOString().slice(0, 10) !== raw ||
-    raw < MIN_BIRTH_DATE
+    raw < MIN_BIRTH_DATE ||
+    raw > todayJst
   ) {
     fieldErrors.birthDate = "invalid_date";
     return null;
@@ -114,10 +120,13 @@ export async function handlePutProfile(
     MAX_ABOUT_LENGTH,
     fieldErrors,
   );
-  const gender = validateOptionalGender(payload.gender, fieldErrors);
-  const birthDate = validateOptionalBirthDate(payload.birthDate, fieldErrors);
+  const gender = validateGender(payload.gender, fieldErrors);
+  const birthDate = validateBirthDate(payload.birthDate, fieldErrors);
 
-  if (Object.keys(fieldErrors).length > 0 || !occupation || !about) {
+  if (
+    Object.keys(fieldErrors).length > 0 || !occupation || !about || !gender ||
+    !birthDate
+  ) {
     throw new ApiError(422, "invalid_input", fieldErrors);
   }
 
@@ -191,6 +200,7 @@ export async function handleGetLlmConsent(
     provider: config.consent.provider,
     purpose: config.consent.purpose,
     fields: [...config.consent.fields],
+    contextFields: [...config.consent.contextFields],
     accepted,
   };
 }

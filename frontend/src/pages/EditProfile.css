@@ -50,6 +50,10 @@
 .edit__note:empty { display: none; }
 
 .edit__profile { margin-top: 48px; }
+/* Asks a returning user to confirm the profile and the updated consent (D-13). */
+.edit__notice { margin-top: 48px; }
+.edit__notice h2 { margin: 0; font-size: 13px; font-weight: 700; line-height: 1.5; letter-spacing: var(--tracking-body); }
+.edit__notice a { display: inline-block; margin-top: 8px; font-size: 12px; color: var(--color-link); }
 /* No "必須" tags in the edit frame: labels sit centered on the 36px controls. */
 .edit .setup__row label { padding-top: 8px; }
 .edit .setup__select { width: 113px; }

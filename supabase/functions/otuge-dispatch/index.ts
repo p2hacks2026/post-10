@@ -1,8 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { type SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { loadConfig, type OtugeConfig } from "../_shared/config.ts";
+import {
+  llmModeForUser,
+  loadConfig,
+  type OtugeConfig,
+} from "../_shared/config.ts";
 import { createStatelessClient } from "../otuge-api/http.ts";
-import { generateFortune } from "./fortune-provider.ts";
+import { type FortuneProfile, generateFortune } from "./fortune-provider.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -12,7 +16,7 @@ type Claim = { claimed: false } | {
   slot_id: string;
   generation: number;
   run_token: string;
-  profile_snapshot: { occupation: string; about: string };
+  profile_snapshot: FortuneProfile;
   pose_description: string;
   draft_body: string;
   target_date: string;
@@ -83,7 +87,8 @@ async function dispatchInitial(
       targetDate: claim.target_date,
       targetTime: claim.target_time,
     }, {
-      ...config.llm,
+      mode: llmModeForUser(config.llm, userId),
+      model: config.llm.model,
       apiKey: Deno.env.get("OPENAI_API_KEY"),
     });
 

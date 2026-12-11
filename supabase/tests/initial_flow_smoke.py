@@ -100,13 +100,22 @@ def main():
     assert api("POST", "/initial/retry", 409) == {"code": "initial_retry_unavailable"}
     assert api("GET", "/fortunes/latest") == {"status": "waiting"}
 
-    profile = {"occupation": "研究者", "about": "散歩が好き", "gender": None, "birthDate": None}
-    invalid = api("PUT", "/profile", 422, {**profile, "gender": "", "birthDate": ""})
-    assert set(invalid["fieldErrors"]) == {"gender", "birthDate"}
+    # Fictional profile. Gender and birth date are required (D-13).
+    profile = {"occupation": "研究者", "about": "散歩が好き", "gender": "回答しない", "birthDate": "1990-01-01"}
+    for missing in ({"gender": None, "birthDate": None}, {"gender": "", "birthDate": ""}):
+        invalid = api("PUT", "/profile", 422, {**profile, **missing})
+        assert invalid["fieldErrors"] == {"gender": "required", "birthDate": "required"}, invalid
+    assert api("PUT", "/profile", 422, {**profile, "birthDate": "2999-01-01"})["fieldErrors"] == {
+        "birthDate": "invalid_date"}
     assert api("PUT", "/profile", payload=profile) == profile
     consent = api("GET", "/llm-consent")
-    assert consent["accepted"] is False and consent["fields"] == ["occupation", "about"]
-    api("PUT", "/llm-consent", 409, {"version": "old", "accepted": True})
+    assert consent["accepted"] is False
+    assert consent["provider"] == "OpenAI"
+    assert consent["version"] == "2026-12-12.v2"
+    assert consent["fields"] == ["occupation", "about", "gender", "age"]
+    assert consent["contextFields"] == ["poseDescription", "draftBody", "targetDateTime"]
+    for old in ("old", "2026-12-08.v1"):
+        api("PUT", "/llm-consent", 409, {"version": old, "accepted": True})
     accepted = {"version": consent["version"], "accepted": True}
     assert api("PUT", "/llm-consent", payload=accepted) == accepted
     assert api("GET", "/fortunes/latest") == {"status": "waiting"}

@@ -100,7 +100,7 @@ def run_flow(base, service, anon):
         return result
 
     api("PUT", "/profile", payload={"occupation": "研究者", "about": "散歩が好き",
-                                     "gender": None, "birthDate": None})
+                                     "gender": "回答しない", "birthDate": "1990-01-01"})
     consent = api("GET", "/llm-consent")
     api("PUT", "/llm-consent", payload={"version": consent["version"], "accepted": True})
     avatar = build_synthetic_minimal_gvrm()

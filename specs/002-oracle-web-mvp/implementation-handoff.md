@@ -54,7 +54,7 @@
 
 ### 実装と仕様の食い違い（要対応）
 
-- FEの初回登録は性別・生年月日を必須にしている（仕様では任意、D-13で未決）。
+- 性別・生年月日の必須化（D-13）は2026-12-12に決定し、`feat/profile-llm-consent`（`0006_profile_llm_consent.sql`）で仕様・BE・FEをそろえた（マージ前はDraft PR）。
 - オツゲ画面にクレジットのみのフッターがある（PR #32、Figma準拠）。仕様 FR-006 は「フッターなし」。[デザイン受け渡し](../../docs/design.md#オツゲ画面の判断事項1210時点)で未決として扱う。
 - 本文の日付の二重表示は PR #40 で解消済み。
 
@@ -73,6 +73,44 @@
 | FEの配信元 | `integration/mvp` を使う運用方針。Cloudflareの管理は `issy-088` |
 
 Supabaseへの反映は `issy-088` が手動で行う。Gitにマージされても上表は自動では変わらない。
+
+## プロフィールとLLM同意（0006）
+
+**2026-12-12 決定・実装（`feat/profile-llm-consent`、マージ前はDraft PR）。** 性別・生年月日は登録時に必須で、本人向け本文の生成にも使う（D-13・D-04）。
+
+### 外部LLM（OpenAI）へ送る項目
+
+| | 変更前（同意の版 `2026-12-08.v1`） | 変更後（`2026-12-12.v2`） |
+| --- | --- | --- |
+| プロフィール由来 | 職業、あなたについて | 職業、あなたについて、性別（「回答しない」は送らない）、満年齢（予言対象日時点、DBで算出） |
+| アプリが用意 | ポーズの説明、予言の原案、予言の対象日（`targetDate`）・時刻（`targetTime`） | 同じ |
+| 送らない | 性別、生年月日、メール、認証情報、GVRM | 生年月日の年月日、メール、認証情報、GVRM |
+
+- 同意の版・送信項目・提供元は `supabase/functions/_shared/config.ts` で固定した。環境変数 `OTUGE_CONSENT_NOTICE_VERSION`・`OTUGE_CONSENT_FIELDS_VERSION`・`OTUGE_LLM_PROVIDER_NAME` はもう読まない（古い値がSecretsに残っていても新しい項目に古い版を付けない）。
+- 旧版に同意した利用者は、新しい版に同意するまで初回枠の確保・実行権の確保・送信直前の確認がすべて止まり、外部送信は0件になる。さらにDBは同意行の `allowed_fields` にある項目だけを生成入力に入れるので、旧版の項目リストで性別・年齢が出ることはない。
+- 既存の利用者の導線: 初回のオツゲが公開済みなら、これまでどおりオツゲ画面を開ける（作り直さない）。登録情報変更画面に「登録内容の確認が必要です」を出し、`/setup`（登録内容の確認）で未入力の項目と再同意を受け付ける。初回が未公開なら、ログイン後に `/setup` へ戻る。
+- DB変更は `0006_profile_llm_consent.sql`（関数の追加と、同じ引数の関数4つの置き換えだけ。テーブル変更なし）。置き換える関数: `reserve_initial_fortune_slot`・`claim_initial_fortune_slot`・`retry_failed_initial_fortune_slot`・`resume_due_initial_fortune_slots`。追加する関数: `otuge_profile_is_complete`・`otuge_age_on`。並行する日次生成・Cronのマイグレーションは `0007` 以降を使い、上の関数を置き換える場合は0006の定義を土台にする。
+
+### 共有環境への反映手順（レビュー・マージ後に `issy-088` が手動で行う）
+
+1. 事前確認: `0004`・`0005` が未適用なら、番号順に先に適用する（それぞれの手順に従う）。
+2. `0006_profile_llm_consent.sql` を適用する（`supabase db push` か SQL Editor）。テーブルを変えないので既存データの事前確認は不要。
+3. Edge Functions `otuge-api`・`otuge-dispatch` を再デプロイする（同意の版と送信項目はコード側にあるため、**0006と同時に必ず再デプロイする**）。順序は「0006を適用 → すぐ両Functionを再デプロイ」。間の数分は旧Functionが旧版の同意で動くが、0006のDBが同意行の項目リストに従うので、性別・年齢は送られない。
+4. Secretsに `OTUGE_CONSENT_NOTICE_VERSION`・`OTUGE_CONSENT_FIELDS_VERSION`・`OTUGE_LLM_PROVIDER_NAME` があれば削除する（読まれなくなったので残っても動作は変わらないが、混乱を防ぐ）。`OTUGE_LLM_MODE` は `mock` のまま。
+5. FEは `integration/mvp` から配信し直す（Cloudflare Workers）。
+6. 確認: 開発用URLで登録済みのアカウントにログインし、`GET /llm-consent` が `version: "2026-12-12.v2"`・`accepted: false` を返すこと、登録情報変更画面に確認の案内が出ること。SQL Editorで `SELECT notice_version, count(*) FROM llm_consents GROUP BY 1;` を実行し、反映直後は `2026-12-12.v2` が0件であること（全員が再同意前＝外部送信の対象外）。
+
+### 実OpenAIでの初回生成の確認（反映後の別作業）
+
+`OTUGE_LLM_MODE=live` にすると、`otuge-dispatch` が実行権を得た初回枠がすべてOpenAIへ送られる。対象は「`2026-12-12.v2` に同意済み・4項目入力済み・分身登録済み・配信中・初回未公開」の利用者で、live中に登録・再同意・再試行した人を含む。公開済みの結果は対象外（作り直さない）。日次Cronは未実装なので、現時点で自動で流れる経路はない。1件だけで確かめるため、`OTUGE_LLM_LIVE_USER_IDS` でテストアカウントに限定する（一覧にない利用者は模擬LLMのまま）。
+
+1. テストアカウントを用意する: 架空のプロフィールで登録する新しいGoogleアカウント（公開済みの結果を使い回さないため、初回が未公開のもの）。SQL Editorでそのユーザーの `auth.users.id` を確認する（メールアドレスは報告・ログに書かない）。
+2. 対象の確認: `SELECT count(*) FROM llm_consents c JOIN user_delivery_states d USING (user_id) WHERE c.notice_version = '2026-12-12.v2' AND d.initial_completed_date IS NULL;` で、live中に流れうる人数を確かめる。
+3. Secretsを設定する: `OPENAI_API_KEY`（値は共有しない）、`OTUGE_LLM_LIVE_USER_IDS=<テストアカウントのUUID>`、`OTUGE_LLM_MODE=live`。Secretsの変更後に `otuge-dispatch` を再デプロイするか、反映されたことを確認する。
+4. テストアカウントでスマホから登録を完了する（4項目 → 同意 → 分身）。初回生成が始まる。
+5. 合格条件: SQL Editorで `SELECT status, body_source, llm_error_code, target_at FROM fortune_slots WHERE user_id = '<UUID>' AND slot_kind = 'initial';` が `published`・`llm`・`NULL` を返し、スマホのオツゲ画面に `M月D日 HH:MM、本文` が表示される。模擬LLMも `body_source = 'llm'` を記録するので、本文が `fortune-provider.ts` の模擬本文（`MOCK_FORTUNES`）のどれとも違うこと、Edge Functionのログに `[OTUGE_ALERT]` がないことも確かめる。
+6. 失敗時: `body_source = 'fallback_draft'` なら `llm_error_code`（`configuration`・`upstream_auth` など）で原因を分ける。APIキー・JWT・プロフィールの値はログや報告に貼らない。
+7. 終了後: `OTUGE_LLM_MODE=mock` に戻すか、本番運用まで `OTUGE_LLM_LIVE_USER_IDS` を残す。限定を外す（全員をliveにする）のは、チームで合意してから。
 
 ## 3D描画の方針
 

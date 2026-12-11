@@ -2,10 +2,11 @@ import type { ConsentNotice, ErrorResponse, Fortune, LatestFortune, Me } from '.
 
 export const emptyProfile = { occupation: null, about: null, gender: null, birthDate: null }
 export const consentNotice: ConsentNotice = {
-  version: 'fixture-v1',
+  version: 'fixture-v2',
   provider: '架空のLLM提供元',
-  purpose: 'オツゲの本文を生成する',
-  fields: ['職業', 'あなたについて'],
+  purpose: 'あなた向けのオツゲ本文を生成するため',
+  fields: ['occupation', 'about', 'gender', 'age'],
+  contextFields: ['poseDescription', 'draftBody', 'targetDateTime'],
   accepted: false
 }
 export const fixtureErrors = {
@@ -14,7 +15,9 @@ export const fixtureErrors = {
 } satisfies Record<string, ErrorResponse>
 
 const registered: Me = {
-  profile: { ...emptyProfile, occupation: '図書館員', about: '帰り道に新しい喫茶店を探すのが好き。' },
+  profile: {
+    occupation: '図書館員', about: '帰り道に新しい喫茶店を探すのが好き。', gender: '回答しない', birthDate: '1995-04-01'
+  },
   consent: { version: consentNotice.version, accepted: true },
   avatar: { id: 'fixture-avatar' },
   delivery: { enabled: true, resumeOn: null },
@@ -118,7 +121,15 @@ export const scenarios = {
   // 保存失敗は FortunePage が開発用モックでだけ再現する（保存処理の接続まで）
   saveFailed: { label: '保存失敗', path: '/fortune', me: registered, fortune: published },
   expired: { label: '認証切れ', path: '/fortune', me: null, fortune: waiting },
-  settings: { label: '登録情報編集', path: '/settings', me: registered, fortune: published }
+  settings: { label: '登録情報編集', path: '/settings', me: registered, fortune: published },
+  // 同意文の版更新前に登録し、性別・生年月日が未入力の既存利用者。公開済みのオツゲは見られる
+  reconsent: {
+    label: '再同意が必要', path: '/settings', fortune: published,
+    me: {
+      ...registered, profile: { ...registered.profile, gender: null, birthDate: null },
+      consent: { version: 'fixture-v1', accepted: false }
+    }
+  }
 } satisfies Record<string, Scenario>
 
 export type ScenarioId = keyof typeof scenarios

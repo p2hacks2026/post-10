@@ -27,6 +27,7 @@ npm run dev
 | 画像URLの読込失敗 | `/fortune?scenario=imageFailed` | `src/pages/FortunePage.tsx`（描画処理の接続までは開発用モックでだけ再現） |
 | 画像の保存失敗 | `/fortune?scenario=saveFailed` | `src/components/SaveCardButton.tsx`（保存処理の接続までは開発用モックでだけ再現。押すと約0.8秒後に失敗する） |
 | 登録情報編集 | `/settings?scenario=settings` | `src/pages/EditProfile.tsx` |
+| 再同意が必要（同意文の版更新前の登録・性別と生年月日が未入力） | `/settings?scenario=reconsent`、`/setup?scenario=reconsent` | `src/pages/EditProfile.tsx`、`src/pages/ProfileSetup.tsx` |
 
 シナリオはURLで共有できる。架空のデータに対する変更はメモリ内に保存し、再読み込みで初期状態に戻る。生成エラーでは再試行から生成中へ、配信停止中では再開操作から再開待ちへ遷移する。オツゲのチェキは仮の表示領域。画面は骨格なので、フォームと変換、描画・PNG保存は以下の担当タスクで実装する。
 
