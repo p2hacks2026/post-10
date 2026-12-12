@@ -1,0 +1,27 @@
+{
+  "name": "otuge-pose-authoring",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OTUGE ポーズ選定・静止ポーズJSON抽出・描画検証・納品物作成のローカルツール（外部通信なし）",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "setup:browser": "node node_modules/playwright-core/cli.js install chromium-headless-shell",
+    "doctor": "node scripts/doctor.mjs",
+    "viewer": "node scripts/viewer.mjs",
+    "inspect": "node scripts/inspect.mjs",
+    "survey": "node scripts/survey.mjs",
+    "extract": "node scripts/extract.mjs",
+    "cameras": "node scripts/cameras.mjs",
+    "check": "node scripts/check.mjs",
+    "validate": "node scripts/validate.mjs",
+    "pack": "node scripts/pack.mjs",
+    "test": "node --test src/"
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "3.6.1",
+    "jszip": "3.10.2",
+    "playwright-core": "1.65.2",
+    "three": "0.170.0"
+  }
+}

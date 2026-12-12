@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./local-data/**/*.png)",
+      "Read(./local-data/**/*.jpg)",
+      "Read(./local-data/**/*.jpeg)",
+      "Read(./local-data/**/*.webp)",
+      "Read(./local-data/**/*.gvrm)",
+      "Read(./local-data/**/*.ply)",
+      "Read(./local-data/**/*.zip)",
+      "Read(/local-data/**/*.png)",
+      "Read(/local-data/**/*.jpg)",
+      "Read(/local-data/**/*.jpeg)",
+      "Read(/local-data/**/*.webp)",
+      "Read(/local-data/**/*.gvrm)",
+      "Read(/local-data/**/*.ply)",
+      "Read(/local-data/**/*.zip)"
+    ]
+  }
+}
