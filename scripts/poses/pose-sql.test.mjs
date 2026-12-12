@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { planDelivery, generateSql, sqlString, DeliveryError, checkFormalResult, RERUN_PACK } from './pose-sql.mjs';
+import { planDelivery, generateSql, sqlString, DeliveryError, checkFormalResult, RERUN_PACK, FORCED_INACTIVE_REASON } from './pose-sql.mjs';
 import { makeDelivery, checksFor, otherPose, scenario, writeJson, tmpDir, HERE, REPO_ROOT } from './fixtures/delivery.mjs';
 
 const errorsOf = (fn) => {
@@ -44,6 +44,36 @@ test('仮納品は既定で拒否し、--allow-provisional ならすべて配信
   assert.equal(plan.deliveryMode, 'provisional');
   assert.ok(plan.rows.every((r) => !r.is_active && r.reasons.includes('仮納品')));
   assert.equal(plan.summary.active, 0);
+});
+
+test('--allow-provisional は正式納品の形式でも全件を配信対象外にする（出典確認済み・背景あり・分身2人分でも）', (t) => {
+  // 既定背景（bg_dev_gradient）と、納品物に画像がある背景の両方を含める
+  const d = makeDelivery(t, { edit: (m, dir) => {
+    m.scenarios[1].backgroundId = 'bg_test_room';
+    fs.mkdirSync(path.join(dir, 'backgrounds'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'backgrounds', 'bg_test_room.png'), 'png');
+  } });
+  assert.ok(d.manifest.poses.every((p) => p.licenseStatus === 'confirmed'), '前提: 出典確認済み');
+  const normal = planDelivery(d.manifestFile);
+  assert.equal(normal.summary.active, 2, '通常の正式登録では配信対象になる（既存の流れを維持）');
+  assert.equal(normal.summary.forcedInactive, false);
+
+  const plan = planDelivery(d.manifestFile, { allowProvisional: true });
+  assert.equal(plan.deliveryMode, 'formal');
+  assert.equal(plan.summary.forcedInactive, true);
+  assert.equal(plan.summary.active, 0);
+  assert.ok(plan.rows.every((r) => !r.is_active && r.reasons.length === 1 && r.reasons[0] === FORCED_INACTIVE_REASON));
+  assert.deepEqual(plan.summary.inactiveReasons, { [FORCED_INACTIVE_REASON]: 2 });
+  assert.equal(plan.summary.backgrounds.bg_test_room.kind, 'delivered');
+  assert.ok(plan.warnings.some((w) => /正式納品の形式ですが、--allow-provisional のため確認用/.test(w)));
+  assert.equal(plan.digest, normal.digest, '入力の指紋は同じ（違うのは登録のしかただけ）');
+
+  const sql = generateSql(plan, { options: { allowProvisional: true } });
+  assert.match(sql, /^-- 納品の種別: 正式納品の形式（--allow-provisional のため確認用。すべて配信対象外）（formal）  生成時のオプション: --allow-provisional$/m);
+  assert.match(sql, /^-- 確認用の登録: 新しく登録する行はすべて is_active = false。登録済みの行の is_active は変えない/m);
+  assert.match(sql, /登録時に配信対象 0件、配信対象外 2件/);
+  assert.doesNotMatch(sql.slice(sql.indexOf('INSERT INTO otuge_pose_import'), sql.indexOf('-- 1. ')), /, true, /, 'SQLの入力行はすべて is_active = false');
+  assert.doesNotMatch(generateSql(normal), /確認用の登録/);
 });
 
 test('検証記録がなければ正式納品として扱わない', (t) => {
@@ -305,7 +335,7 @@ test('CLI: 検証記録なしは配信対象にできない（--validate-only �
   assert.match(p.stdout, /納品の種別: 検証記録なし（すべて配信対象外）/);
   assert.match(p.stdout, /配信対象の予定: 0件/);
   const sql = fs.readFileSync(out, 'utf8');
-  assert.match(sql, /納品の種別: unverified/);
+  assert.match(sql, /納品の種別: 検証記録なし（すべて配信対象外）（unverified）/);
   assert.doesNotMatch(sql.slice(sql.indexOf('INSERT INTO otuge_pose_import'), sql.indexOf('-- 1. ')), /, true, /, 'SQLの入力行はすべて is_active = false');
 });
 
@@ -318,6 +348,29 @@ test('CLI: 仮納品は --validate-only でも配信対象として表示しな�
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /納品の種別: 仮納品（すべて配信対象外）/);
   assert.match(ok.stdout, /配信対象の予定: 0件/);
+});
+
+test('CLI: 正式納品の形式に --allow-provisional を付けると、表示・SQLとも確認用（全件配信対象外）になる', (t) => {
+  const d = makeDelivery(t);
+  const normal = cli('--manifest', d.manifestFile, '--validate-only');
+  assert.equal(normal.status, 0, normal.stderr);
+  assert.match(normal.stdout, /^納品の種別: 正式納品$/m);
+  assert.match(normal.stdout, /配信対象の予定: 2件/);
+
+  const v = cli('--manifest', d.manifestFile, '--validate-only', '--allow-provisional');
+  assert.equal(v.status, 0, v.stderr);
+  assert.match(v.stdout, /^納品の種別: 正式納品の形式（--allow-provisional のため確認用。すべて配信対象外）$/m);
+  assert.match(v.stdout, /配信対象の予定: 0件/);
+  assert.match(v.stdout, /確認用の登録（--allow-provisional）: 2件/);
+  assert.doesNotMatch(v.stdout, /^ {2}- scn_\w+ rev\d+ \/ pose_/m, '配信対象の一覧を出さない');
+
+  const out = path.join(tmpDir(t), 'register-poses.sql');
+  const p = cli('--manifest', d.manifestFile, '--allow-provisional', '--out', out);
+  assert.equal(p.status, 0, p.stderr);
+  assert.equal(p.stdout.split('\nSQLを保存しました')[0].trimEnd(), v.stdout.trimEnd(), '--validate-only と --out で同じ結果を表示する');
+  const sql = fs.readFileSync(out, 'utf8');
+  assert.match(sql, /納品の種別: 正式納品の形式（--allow-provisional のため確認用。すべて配信対象外）（formal）/);
+  assert.match(sql, /scn_dev_apose_station rev1（素材 pose_dev_apose・背景 bg_dev_gradient）: 配信対象外（確認用の登録（--allow-provisional））/);
 });
 
 test('原案の日時、マークアップ、未置換テンプレートを拒否し、短い原案は許容する', (t) => {

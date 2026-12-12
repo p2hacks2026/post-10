@@ -79,7 +79,7 @@ function readJsonFile(file, label) {
  * 納品フォルダを読み、検査して、登録する行を決める。
  * @param {string} manifestFile 納品フォルダの pose-manifest.json
  * @param {object} [o]
- * @param {boolean} [o.allowProvisional] 仮納品・検証記録なしを受け付ける（すべて配信対象外にする）
+ * @param {boolean} [o.allowProvisional] 確認用の登録。仮納品・検証記録なしも受け付け、正式納品の形式でも新しく登録する全行を配信対象外にする
  * @param {string[]} [o.knownBackgrounds] FEに組み込み済みの背景ID（画像が納品物に無くても不足としない）
  * @returns {{ rows, warnings, summary, digest, deliveryMode }}
  * @throws {DeliveryError} エラーが1件でもあれば（SQLは作らない）
@@ -173,6 +173,13 @@ export function planDelivery(manifestFile, o = {}) {
     return st;
   };
 
+  // --allow-provisional は「確認用の登録」。納品物の種別・出典・背景・検証人数に関係なく、新しく登録する全行を配信対象外にする
+  // （POが仮納品として受け取った場合に、正式納品の形式の納品物が意図せず有効になるのを防ぐ）
+  const forcedInactive = Boolean(o.allowProvisional);
+  if (forcedInactive && deliveryMode === 'formal') {
+    warnings.push('検証記録は正式納品の形式ですが、--allow-provisional のため確認用として扱い、すべて配信対象外で登録します（配信するときは --allow-provisional を付けずにSQLを作り直してください）');
+  }
+
   if (errors.length) throw new DeliveryError(errors, warnings);
 
   // 4) 行ごとの配信対象の判定（理由を記録）
@@ -183,6 +190,7 @@ export function planDelivery(manifestFile, o = {}) {
     if (!s.active) reasons.push('manifest で active: false');
     if (licenseOf.get(r.display_settings.poseId) !== 'confirmed') reasons.push('出典未確認（licenseStatus が confirmed ではない）');
     if (deliveryMode !== 'formal') reasons.push(deliveryMode === 'provisional' ? '仮納品' : '検証記録なし');
+    else if (forcedInactive) reasons.push(FORCED_INACTIVE_REASON);
     const bg = bgStatus(r.display_settings.backgroundId);
     if (bg.kind === 'missing') reasons.push(`背景画像なし（${r.display_settings.backgroundId}）`);
     if (deliveryMode === 'formal' && Array.isArray(checks.results)) {
@@ -239,8 +247,18 @@ export function planDelivery(manifestFile, o = {}) {
     licensePending: manifest.poses.filter((p) => p.licenseStatus !== 'confirmed').map((p) => p.poseId),
     backgrounds: Object.fromEntries([...bgFiles].sort()),
     deliveryMode,
+    forcedInactive,
   };
   return { rows, warnings, summary, digest: hash.digest('hex'), deliveryMode };
+}
+
+/** --allow-provisional で正式納品の形式の納品物を確認用に登録したときの、配信対象外の理由 */
+export const FORCED_INACTIVE_REASON = '確認用の登録（--allow-provisional）';
+
+/** 納品の種別の表示（CLIとSQLの冒頭で同じ文言を使う） */
+export function deliveryModeLabel(summary) {
+  if (summary.deliveryMode === 'formal') return summary.forcedInactive ? '正式納品の形式（--allow-provisional のため確認用。すべて配信対象外）' : '正式納品';
+  return { provisional: '仮納品（すべて配信対象外）', unverified: '検証記録なし（すべて配信対象外）' }[summary.deliveryMode];
 }
 
 function countReasons(rows) {
@@ -287,7 +305,8 @@ export function generateSql(plan, { options = {} } = {}) {
   return `-- オツゲ ポーズ登録SQL（scripts/poses/build-pose-sql.mjs で生成。手で編集しない）
 --
 -- 入力の指紋（sha256、pose-manifest.json・静止ポーズJSON・check-results.json）: ${digest}
--- 納品の種別: ${summary.deliveryMode}  生成時のオプション: ${opt}
+-- 納品の種別: ${deliveryModeLabel(summary)}（${summary.deliveryMode}）  生成時のオプション: ${opt}${summary.forcedInactive ? `
+-- 確認用の登録: 新しく登録する行はすべて is_active = false。登録済みの行の is_active は変えない（配信中の版はそのまま）` : ''}
 -- 素材（poseId） ${summary.poses}件、シナリオ ${summary.scenarios}件、版（行） ${summary.rows}件
 -- 登録時に配信対象 ${summary.active}件、配信対象外 ${summary.inactive}件（DBの状態により、配信対象の行も配信対象外で入ることがある。下の説明を参照）
 ${rowNotes}

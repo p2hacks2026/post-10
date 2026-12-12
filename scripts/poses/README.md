@@ -106,6 +106,7 @@ SQLを保存しました: /home/…/pose-delivery_20261213.register.sql
 | 納品フォルダの外のファイル（`../`・絶対パス・外を指すリンク） | エラー |
 | 静止ポーズJSONが無い・JSONとして壊れている | エラー |
 | 検証記録 `check-results.json` が無い／種別が無い | エラー（`--allow-provisional` なら全件を配信対象外で受け付ける） |
+| `--allow-provisional` を付けた正式納品（`deliveryMode: formal`） | 確認用として全件を配信対象外にする（出典確認済み・背景あり・分身2人分でも）。表示の種別は「正式納品の形式（--allow-provisional のため確認用。すべて配信対象外）」 |
 | 仮納品（`deliveryMode: provisional`） | エラー（`--allow-provisional` なら全件を配信対象外で受け付ける） |
 | 正式納品の検証記録が manifest と合わない: 検証記録にないシナリオ、同じシナリオ・版の結果の重複、素材（`poseId`）・背景（`backgroundId`）の不一致、異なるGVRM名の結果が2件未満、`avatars` の形式の崩れ（`gvrm` が無い、`clipped`・`empty` が true/false でない・値が無い） | エラー。デザイナーに `npm run pack` のやり直しを依頼する（納品後に manifest を書き換えた場合などに起こる）。GVRM本体は不要で、内容の重複の検査は制作ツール側で行う |
 | 描画検証で見切れ・写っていない分身がある | そのシナリオを配信対象外にする |
@@ -120,7 +121,7 @@ SQLを保存しました: /home/…/pose-delivery_20261213.register.sql
 | オプション | 意味 |
 | --- | --- |
 | `--validate-only` | ファイルを書かず、件数・有効化予定ID・警告を表示する |
-| `--allow-provisional` | 仮納品・検証記録なしの納品物も受け付ける。すべて `is_active = false` で登録し、配信中の旧版には影響しない |
+| `--allow-provisional` | **確認用の登録**。仮納品・検証記録なしの納品物も受け付ける。納品物の種別（正式納品の形式を含む）・出典・背景・検証人数に関係なく、新しく登録する行はすべて `is_active = false`。登録済みの行の `is_active` は変えないので、配信中の版には影響しない |
 | `--known-backgrounds a,b` | FEに組み込み済みの背景ID。納品物に画像が無くても不足として扱わない |
 | `--force` | 出力先のファイルがすでにあっても上書きする |
 
@@ -241,7 +242,11 @@ COMMIT;
 node scripts/poses/build-pose-sql.mjs --manifest <仮納品>/pose-manifest.json --out <出力先>.sql --allow-provisional
 ```
 
-すべて `is_active = false` で登録され、配信中の版には影響しません。ローカルDBでの確認用です。正式納品が届いたら、**revision を上げて** 登録します（同じ版番号のまま内容が違うと、エラーで中止します）。
+すべて `is_active = false` で登録され、配信中の版には影響しません。ローカルDBでの確認用です。
+
+- **POが仮納品として受け取った納品物には、必ず `--allow-provisional` を付けます。** 納品物の中身が正式納品の形式（`check-results.json` の `deliveryMode: formal`、分身2人分）でも、出典確認済みでも、全件が配信対象外になります。表示とSQLの冒頭に「正式納品の形式（--allow-provisional のため確認用。すべて配信対象外）」と出ます。
+- 仮納品は共有環境には登録しません（ローカルDBでの確認だけ）。
+- 確認用に登録した版を、あとで同じ revision のまま `--allow-provisional` なしで登録しても配信対象にはなりません（登録済みの行の `is_active` は登録SQLでは変えない）。また、内容が違えばエラーで中止します。正式納品が届いたら、**ローカルDBに確認用の版がある場合は revision を上げて** 登録します。
 
 ## テスト
 

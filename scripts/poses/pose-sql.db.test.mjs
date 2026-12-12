@@ -138,6 +138,42 @@ test('DB: 実際のマイグレーションを適用したDBで生成SQLを実�
     assert.deepEqual(state(), ['scn_dev_apose_evening:1:true', 'scn_dev_apose_station:1:true', 'scn_dev_apose_station:2:false', 'scn_dev_unverified_new:1:false']);
   });
 
+  await t.test('正式納品の形式でも --allow-provisional なら新しい行はすべて配信対象外で、配信中の正式版・同じ版の有効行は変えない', (t) => {
+    reset();
+    mustPsql(sqlFor(t)); // 通常の正式登録（rev1 が配信中）
+    const before = state();
+    assert.deepEqual(before, ['scn_dev_apose_evening:1:true', 'scn_dev_apose_station:1:true']);
+    const pvBefore = mustPsql("SELECT md5(string_agg(t::text, '|' ORDER BY t.id)) FROM public.pose_versions t");
+
+    // 同じ内容の rev1（確認用）を再適用しても、登録済みの有効行は有効のまま・何も変わらない
+    const sameRev = sqlFor(t, {}, { allowProvisional: true });
+    assert.match(sameRev, /確認用の登録/);
+    let r = psql(sameRev);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(mustPsql("SELECT md5(string_agg(t::text, '|' ORDER BY t.id)) FROM public.pose_versions t"), pvBefore);
+
+    // 出典確認済み・2人分の検証記録つきの rev2 と新シナリオを確認用に入れても、すべて配信対象外。rev1 は配信中のまま
+    r = psql(sqlFor(t, { edit: (m) => {
+      m.scenarios = [scenario(m, { revision: 2, draftBody: '確認用の版2。' }), scenario(m, { scenarioId: 'scn_dev_forced_new' })];
+    } }, { allowProvisional: true }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(state(), ['scn_dev_apose_evening:1:true', 'scn_dev_apose_station:1:true', 'scn_dev_apose_station:2:false', 'scn_dev_forced_new:1:false']);
+    assert.equal(mustPsql("SELECT count(*) FROM generate_series(1, 500) n CROSS JOIN LATERAL public.otuge_pick_pose_version(md5('pick' || n)::uuid) p WHERE (p.pose_id, p.revision) IN (('scn_dev_apose_station', 2), ('scn_dev_forced_new', 1))"), '0', '抽選に入らない');
+
+    // 同じID・版で内容が違えば、確認用でも従来どおり拒否し、何も変えない
+    const mid = state();
+    r = psql(sqlFor(t, { edit: (m) => { m.scenarios[0].draftBody = '書き換えた原案。'; } }, { allowProvisional: true }));
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /scn_dev_apose_station rev1 は登録済みで、内容が違います（draft_body（原案））/);
+    assert.deepEqual(state(), mid);
+
+    // 確認用で入れた版を、あとで通常の正式登録（--allow-provisional なし）に使うと同じ内容なので何も変わらない
+    // （配信対象にするには revision を上げて登録し直す。README の手順）
+    r = psql(sqlFor(t, { edit: (m) => { m.scenarios = [scenario(m, { scenarioId: 'scn_dev_forced_new' })]; } }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(state().includes('scn_dev_forced_new:1:false'), '登録済みの行の is_active は登録SQLでは戻さない');
+  });
+
   await t.test('1つのシナリオに有効な版を2つ作る手作業の更新は、DBの一意制約（0008）で拒否される', (t) => {
     reset();
     mustPsql(sqlFor(t, { edit: (m) => { m.scenarios.push(scenario(m, { revision: 2, draftBody: '版2。' })); } }));
