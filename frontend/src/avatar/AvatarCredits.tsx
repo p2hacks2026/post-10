@@ -4,7 +4,7 @@ export function AvatarCredits() {
       <small>
         使用技術 <a href="https://www.nianticspatial.com/capture/scaniverse-release-notes">Scaniverse</a>
         （撮影・PLY書き出し用の外部アプリ）と <a href="https://github.com/pops-7/gaussian-vrm">Gaussian-VRM</a>
-        （端末内でのGVRM変換・表示）。オツゲのポーズは、パブリックドメイン（DVIDS）とCC0（Wikimedia Commons）の動画から、
+        （端末内でのGVRM変換・表示）。オツゲのポーズは、DVIDS（パブリックドメインと表示された米国政府の映像）とWikimedia Commons（CC0）の動画から、
         MediaPipeで骨格だけを推定して作成しています。詳しいライセンスはREADMEに掲載しています。
         <br />
         <span lang="en">
