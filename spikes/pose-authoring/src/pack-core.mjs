@@ -100,7 +100,7 @@ export async function buildDelivery(o) {
       ...avatars.duplicates.map((d) => `- 注意: ${d.name} は ${d.sameAs} と同じ内容のため、1人として数えた`), '',
       s.table, '',
       s.clipped ? '- **見切れ・写っていない画像がある**（要確認）' : `- 検証したすべての分身で全身が写真面に収まっている`,
-      s.parityNg ? '- 「本番方式との一致度」が低いものは、FEの静止ポーズ適用（renderStill.ts）にVRM 0.0の分身向けの符号反転（回転の x・z）がないため（既知の課題。素材側の問題ではない）' : '- 本番方式の描画とも一致',
+      s.parityNg ? '- 「本番方式との一致度」が低いものがある（本番方式は PR #91 の静止ポーズ適用に合わせてあり、通常は一致する。BE担当が確認する。素材側の問題とは限らない）' : '- 本番方式の描画とも一致',
       '', '## 取り扱い', '', '- previews/ には分身（個人の素材）の画像が含まれる。リポジトリ・公開URL・SNS・外部のAIサービスに載せない。',
       '- 利用条件の確認が済むまで、静止ポーズJSONと生成したSQLをリポジトリに入れない（contracts/pose-render.md）。', ''];
     fs.writeFileSync(path.join(staging, 'DELIVERY.md'), report.join('\n'));

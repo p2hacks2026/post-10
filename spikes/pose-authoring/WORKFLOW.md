@@ -113,7 +113,7 @@ npm run check -- --manifest local-data/delivery-draft/pose-manifest.json
 - `local-data/work/checks/<scenarioId>_r<版>/_sheet.png` を見て確認します。
   - **見切れ**（手足や頭が写真の端で切れる）・**写っていない** は赤枠。カメラを選び直します。
   - 体型が違う2人でも全身が収まり、背景と合っていること（正式納品の前に、必ず2人分で確認します）。
-  - 「現在の本番方式」の列は参考です（[README の既知の課題](README.md#既知の課題デザイナーの作業には影響しない)）。
+  - 「現在の本番方式」の列は参考です。通常は正しい姿勢と一致します（[README の既知の課題](README.md#既知の課題デザイナーの作業には影響しない)）。
 - 1ポーズだけ先に試す: `npm run check -- --pose-id pose_plank_6077 --background bg_gym_morning`
 
 ## ⑦ 納品物を作ってBE担当へ渡す
