@@ -4,7 +4,7 @@
 
 - `build-pose-sql.mjs` は **SQLを作るだけ** で、DBには接続しません。適用は人が行います（ローカルDB → 共有環境）。
 - 必要なもの: Node.js 22 以上（追加のインストールは不要）。ローカルDBでの確認には、起動済みのローカル Supabase（`supabase_db_otuge`）。
-- 納品物・生成SQL・背景画像は **Gitに入れません**。リポジトリの外（例: `~/otuge-deliveries/`）で扱います。`scripts/poses/out/` も使えます（Gitの対象外）。リポジトリの中でGitの対象になる場所を `--out` に指定すると、ツールが拒否します。
+- 納品物・生成SQLは **Gitに入れません**。リポジトリの外（例: `~/otuge-deliveries/`）で扱います。`scripts/poses/out/` も使えます（Gitの対象外）。リポジトリの中でGitの対象になる場所を `--out` に指定すると、ツールが拒否します。
 
 ## 全体の流れ
 
@@ -13,7 +13,7 @@
 | 1 | zipを展開する | `pose-manifest.json`・`poses/`・`check-results.json` がある |
 | 2 | 納品物を検査してSQLを作る | 件数・配信対象外の理由が表示され、`.sql` ができる |
 | 3 | ローカルDBに適用して確認する | 末尾の確認用SELECTに今回のシナリオが表示される |
-| 4 | 背景画像をFE担当へ渡す | FEの背景の解決表に `backgroundId` が入る |
+| 4 | 背景の確認（背景画像の受け渡しは不要） | FEの抽象背景（PR #72）が配信されている |
 | 5 | 共有環境に適用する（SQL Editor） | 同じ確認用SELECTの結果が手順3と一致する |
 | 6 | 旧ポーズを抽選から外す（初回だけ） | 有効な行がすべて描画情報つきになる |
 
@@ -91,9 +91,7 @@ node scripts/poses/build-pose-sql.mjs --manifest "$manifest" \
 配信対象外: 1件
   - 出典未確認（licenseStatus が confirmed ではない）: 1件
 出典未確認の素材: 1件（pose_plank_6077）
-背景: bg_gym_morning（納品物に画像あり bg_gym_morning.png）、…
-背景素材の不足: なし
-FEへの組み込みが必要な背景: bg_gym_morning, …
+背景: FEの抽象背景（チェキの合成ごとにランダム）。backgroundId は互換のため記録: bg_cheki_random（共通ID）
 SQLを保存しました: /home/…/pose-delivery_20261213.register.sql
 ```
 
@@ -110,7 +108,7 @@ SQLを保存しました: /home/…/pose-delivery_20261213.register.sql
 | 仮納品（`deliveryMode: provisional`） | エラー（`--allow-provisional` なら全件を配信対象外で受け付ける） |
 | 正式納品の検証記録が manifest と合わない: 検証記録にないシナリオ、同じシナリオ・版の結果の重複、素材（`poseId`）・背景（`backgroundId`）の不一致、異なるGVRM名の結果が2件未満、`avatars` の形式の崩れ（`gvrm` が無い、`clipped`・`empty` が true/false でない・値が無い） | エラー。デザイナーに `npm run pack` のやり直しを依頼する（納品後に manifest を書き換えた場合などに起こる）。GVRM本体は不要で、内容の重複の検査は制作ツール側で行う |
 | 描画検証で見切れ・写っていない分身がある | そのシナリオを配信対象外にする |
-| 背景画像が納品物に無い（既定の `bg_dev_gradient` を除く） | そのシナリオを配信対象外にする（FEに組み込み済みなら `--known-backgrounds bg_a,bg_b`） |
+| 背景画像が納品物に無い | 配信対象の条件にしない（背景はFEの抽象背景）。`backgrounds/` が入っていれば「使われません」と警告する |
 | `licenseStatus` が `confirmed` ではない | その素材のシナリオをすべて配信対象外にする |
 | 同じシナリオの複数の版が入力にある | 最新の有効版だけを配信対象にする |
 
@@ -122,7 +120,7 @@ SQLを保存しました: /home/…/pose-delivery_20261213.register.sql
 | --- | --- |
 | `--validate-only` | ファイルを書かず、件数・有効化予定ID・警告を表示する |
 | `--allow-provisional` | **確認用の登録**。仮納品・検証記録なしの納品物も受け付ける。納品物の種別（正式納品の形式を含む）・出典・背景・検証人数に関係なく、新しく登録する行はすべて `is_active = false`。登録済みの行の `is_active` は変えないので、配信中の版には影響しない |
-| `--known-backgrounds a,b` | FEに組み込み済みの背景ID。納品物に画像が無くても不足として扱わない |
+| `--known-backgrounds a,b` | 以前の背景方式の指定。互換のため受け付けるが、結果は変わらない（警告だけ） |
 | `--force` | 出力先のファイルがすでにあっても上書きする |
 
 配信対象にできるのは、`npm run pack` で作った正式納品（検証記録 `check-results.json` があり、内容の異なる分身2人分で描画検証したもの）だけです。登録担当者の判断で検証記録を省く方法はありません（以前の `--manifest-only` は廃止しました。指定するとエラーになります）。
@@ -158,12 +156,15 @@ docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1
 
 ローカルDBを元に戻したいときは、後述の「誤登録時の復旧」と同じ操作をします（開発用のローカルDBなら `npx supabase db reset` で初期化もできますが、ローカルの開発データがすべて消えます）。
 
-## 4. 背景画像をFE担当へ渡す
+## 4. 背景の確認（背景画像の受け渡しは不要）
 
-- 手順2の表示の「FEへの組み込みが必要な背景」と、納品フォルダの `backgrounds/<backgroundId>.png` を、チームで決めたファイル共有でFE担当（`shun-god`）へ渡します。Issueに添付する場合は、背景画像だけにします（`previews/` は渡さない）。
-- FE側では `frontend/src/avatar/renderStill.ts` の背景の解決表（`backgrounds`）に `backgroundId` で組み込みます。いまの解決表は色のグラデーションだけなので、画像の背景には FE の対応が必要です。
-- 知らない `backgroundId` は、FEでは既定のグラデーションで表示されます（エラーにはならない）。**共有環境への適用（手順5）は、背景がFEに組み込まれてからにします。** 組み込み前に適用すると、背景だけ既定のまま配信されます。
-- 背景がFEに組み込み済みで、納品物に画像が入っていない場合は、`--known-backgrounds` でその背景IDを指定します。
+2026-12-12 のPO決定で、チェキの背景はFEに組み込んだ6種類の抽象背景から合成ごとにランダムに選ぶ方式になりました（PR #72。[ポーズの描画データ契約「背景」](../../specs/002-oracle-web-mvp/contracts/pose-render.md#背景)）。
+
+- デザイナーから背景画像を受け取ってFEへ渡す作業はありません。`backgroundId` はDB・APIの互換のために記録されるだけで、FEは背景の選択に使いません。新しい納品は共通ID `bg_cheki_random` を推奨します（ほかのIDでもエラーにはなりません）。
+- 登録ツールは、個別の背景画像が無いことを理由に配信対象外にしません。納品物に `backgrounds/` が入っていても使いません（警告が出ます）。
+- 以前の `--known-backgrounds` は指定しても結果が変わりません（警告だけ）。
+- 抽象背景の素材の出典・利用条件は、FE側の背景素材の管理（`frontend/src/assets/avatar-backgrounds/`）で確認します。ポーズの登録の条件ではありません。
+- PR #72 がFEに配信される前に登録した場合、背景はFEの以前の既定（グラデーション）で表示されます（エラーにはなりません）。
 
 ## 5. 共有環境に適用する（手動）
 
@@ -172,7 +173,7 @@ docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1
 1. 事前に確認する
    - 共有環境にマイグレーション `0008_pose_selection.sql` までが適用済みであること（[引き継ぎ資料](../../specs/002-oracle-web-mvp/implementation-handoff.md#開発環境の状況)）
    - 手順3のローカルDBで成功していること
-   - 背景がFEに組み込まれ、FEが配信されていること（手順4）
+   - 抽象背景の方式（PR #72）のFEが配信されていること（手順4。未配信でもグラデーションで表示され、エラーにはならない）
 2. 適用前の状態を控える（SQL Editor で実行し、結果をCSVで保存）:
    ```sql
    SELECT pose_id, revision, is_active, display_settings->>'poseId' AS material_pose_id
@@ -232,7 +233,7 @@ COMMIT;
 
 ## 利用条件の確認と有効化
 
-素材の制作者と登録担当者が、骨格の抽出元・背景の権利者・アプリ内での公開と加工・再配布の可否・必要なクレジットを確認し、根拠と確認者をチームの限定共有先に記録します。確認者が `licenseStatus: "confirmed"` とし、`licenseNote` と `creditText` を記入します。確認前は `pending` を使います。
+素材の制作者と登録担当者が、骨格の抽出元・アプリ内での公開と加工・再配布の可否・必要なクレジットを確認し、根拠と確認者をチームの限定共有先に記録します。確認者が `licenseStatus: "confirmed"` とし、`licenseNote` と `creditText` を記入します。確認前は `pending` を使います。
 
 未確認の版が既に登録済みの場合は、対象シナリオの `revision` を上げ、今回の入力には新しい版だけを含めて検証・登録します。旧版はDBに保持します。同じID・版で利用条件やクレジットを変更すると登録は中止します。
 

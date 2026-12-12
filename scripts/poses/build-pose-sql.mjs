@@ -6,7 +6,7 @@
 // オプション:
 //   --validate-only                SQLを出力せず入力を検査する
 //   --allow-provisional            確認用の登録。仮納品・検証記録なしも受け付け、正式納品の形式でも新しく登録する全行を配信対象外にする
-//   --known-backgrounds a,b        FEに組み込み済みの背景ID（納品物に画像が無くても不足としない）
+//   --known-backgrounds a,b        以前の背景方式の指定。互換のため受け付けるが、結果は変わらない（背景はFEの抽象背景）
 //   --force                        出力先のファイルがすでにあっても上書きする
 // 手順書: scripts/poses/README.md
 import fs from 'node:fs';
@@ -84,11 +84,8 @@ function main() {
     `配信対象外: ${s.inactive}件${s.inactive ? '' : '（なし）'}`,
     ...Object.entries(s.inactiveReasons).map(([r, n]) => `  - ${r}: ${n}件`),
     `出典未確認の素材: ${s.licensePending.length}件${s.licensePending.length ? `（${s.licensePending.join(', ')}）` : ''}`,
-    `背景: ${bg.map(([id, st]) => `${id}（${{ builtin: 'FEの既定', known: 'FEに組み込み済み（指定）', delivered: `納品物に画像あり ${st.file}`, missing: '画像なし' }[st.kind]}）`).join('、')}`,
-    `背景素材の不足: ${bg.filter(([, st]) => st.kind === 'missing').map(([id]) => id).join(', ') || 'なし'}`,
+    `背景: FEの抽象背景（チェキの合成ごとにランダム）。backgroundId は互換のため記録: ${bg.map(([id, st]) => `${id}（${{ common: '共通ID', builtin: '以前の既定値', scenario: 'シナリオ固有のID。FEでは使わない' }[st.kind]}）`).join('、')}`,
   ];
-  const toFe = bg.filter(([, st]) => st.kind === 'delivered').map(([id]) => id);
-  if (toFe.length) lines.push(`FEへの組み込みが必要な背景: ${toFe.join(', ')}（組み込み前に配信すると既定のグラデーションで表示される）`);
   for (const row of plan.rows.filter((r) => r.is_active)) {
     lines.push('  - ' + row.pose_id + ' rev' + row.revision + ' / ' + row.display_settings.poseId);
   }

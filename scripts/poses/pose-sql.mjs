@@ -3,14 +3,20 @@
 //
 // 仕様: specs/002-oracle-web-mvp/contracts/pose-render.md「正式なポーズの一括登録」
 // 検査の規則は spikes/pose-authoring/src/manifest.mjs（validateManifest）を共有し、ここでは二重に持たない。
-// ここで追加するのは、納品フォルダの扱い（外のファイルを読まない・検証記録・背景画像）と、SQLの生成だけ。
+// ここで追加するのは、納品フォルダの扱い（外のファイルを読まない・検証記録）と、SQLの生成だけ。
+// 背景はFEの抽象背景（チェキの合成ごとにランダム。2026-12-12 PO決定、PR #72）。個別の背景画像は登録の条件にしない。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { checkDisplaySettings, checkStaticPose, validateManifest } from '../../spikes/pose-authoring/src/manifest.mjs';
 
-/** FEに最初から入っている背景（画像なしで描ける）。frontend/src/avatar/renderStill.ts の backgrounds と合わせる */
-export const BUILTIN_BACKGROUNDS = new Set(['bg_dev_gradient']);
+/**
+ * 背景ID（display_settings.backgroundId）はDB・APIの互換のために残す。FEは背景の選択に使わず、組み込みの抽象背景から
+ * 合成ごとにランダムに選ぶ（contracts/pose-render.md「背景」）。新しい納品は共通ID COMMON_BACKGROUND_ID を推奨する。
+ * bg_dev_gradient は開発用seedで使っている以前の既定値。
+ */
+export const COMMON_BACKGROUND_ID = 'bg_cheki_random';
+export const BUILTIN_BACKGROUNDS = new Set(['bg_dev_gradient', COMMON_BACKGROUND_ID]);
 export const FORMAL_MIN_AVATARS = 2;
 const BG_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
 const ID_RE = /^[a-z0-9_]{1,64}$/;
@@ -80,7 +86,7 @@ function readJsonFile(file, label) {
  * @param {string} manifestFile 納品フォルダの pose-manifest.json
  * @param {object} [o]
  * @param {boolean} [o.allowProvisional] 確認用の登録。仮納品・検証記録なしも受け付け、正式納品の形式でも新しく登録する全行を配信対象外にする
- * @param {string[]} [o.knownBackgrounds] FEに組み込み済みの背景ID（画像が納品物に無くても不足としない）
+ * @param {string[]} [o.knownBackgrounds] 以前の背景方式の指定（互換のため受け付けるだけで、結果は変わらない）
  * @returns {{ rows, warnings, summary, digest, deliveryMode }}
  * @throws {DeliveryError} エラーが1件でもあれば（SQLは作らない）
  */
@@ -156,19 +162,15 @@ export function planDelivery(manifestFile, o = {}) {
     });
   }
 
-  // 3) 背景画像
-  const known = new Set(o.knownBackgrounds ?? []);
+  // 3) 背景ID（FEの抽象背景で表示するので、個別の画像の有無は配信対象の条件にしない）
+  const known = o.knownBackgrounds ?? [];
   for (const id of known) if (!ID_RE.test(id)) errors.push(`--known-backgrounds の背景IDが不正です: ${id}`);
+  if (known.length) warnings.push('--known-backgrounds は不要になりました（背景はFEの抽象背景。個別の背景画像の有無は登録の条件ではありません）。指定しても結果は変わりません');
   const bgFiles = new Map();
   const bgStatus = (id) => {
     if (bgFiles.has(id)) return bgFiles.get(id);
-    let st;
-    if (BUILTIN_BACKGROUNDS.has(id)) st = { kind: 'builtin' };
-    else if (known.has(id)) st = { kind: 'known' };
-    else {
-      const f = BG_EXTS.map((e) => insideFile(dir, `backgrounds/${id}${e}`)).find((x) => x && fs.existsSync(x));
-      st = f ? { kind: 'delivered', file: path.basename(f) } : { kind: 'missing' };
-    }
+    const f = BG_EXTS.map((e) => insideFile(dir, `backgrounds/${id}${e}`)).find((x) => x && fs.existsSync(x));
+    const st = { kind: id === COMMON_BACKGROUND_ID ? 'common' : BUILTIN_BACKGROUNDS.has(id) ? 'builtin' : 'scenario', ...(f ? { unusedFile: path.basename(f) } : {}) };
     bgFiles.set(id, st);
     return st;
   };
@@ -191,8 +193,7 @@ export function planDelivery(manifestFile, o = {}) {
     if (licenseOf.get(r.display_settings.poseId) !== 'confirmed') reasons.push('出典未確認（licenseStatus が confirmed ではない）');
     if (deliveryMode !== 'formal') reasons.push(deliveryMode === 'provisional' ? '仮納品' : '検証記録なし');
     else if (forcedInactive) reasons.push(FORCED_INACTIVE_REASON);
-    const bg = bgStatus(r.display_settings.backgroundId);
-    if (bg.kind === 'missing') reasons.push(`背景画像なし（${r.display_settings.backgroundId}）`);
+    bgStatus(r.display_settings.backgroundId);
     if (deliveryMode === 'formal' && Array.isArray(checks.results)) {
       const c = checkFormalResult(r, resultsById.get(`${r.pose_id}_r${r.revision}`));
       checkErrors.push(...c.errors);
@@ -235,7 +236,8 @@ export function planDelivery(manifestFile, o = {}) {
   for (const r of rows) if (r.is_active && r.revision > (latestActive.get(r.pose_id) ?? 0)) latestActive.set(r.pose_id, r.revision);
   for (const r of rows) if (r.is_active && r.revision < latestActive.get(r.pose_id)) { r.is_active = false; r.reasons.push(`同じシナリオの新しい有効版（rev${latestActive.get(r.pose_id)}）が入力にある`); }
 
-  for (const [id, st] of bgFiles) if (st.kind === 'missing') warnings.push(`背景 ${id} の画像が納品物（backgrounds/）にありません。これを使うシナリオは配信対象外にします（FEに組み込み済みなら --known-backgrounds ${id}）`);
+  const unused = [...bgFiles].filter(([, st]) => st.unusedFile).map(([, st]) => st.unusedFile);
+  if (unused.length) warnings.push(`納品物の背景画像（backgrounds/ の ${unused.join(', ')}）は使われません。背景はFEの抽象背景です（背景素材はFEで管理）`);
 
   const summary = {
     poses: manifest.poses.length,
