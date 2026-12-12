@@ -128,7 +128,6 @@ function SiteHeader({ overlay, light, links, pathname, showSignOut }: {
         {showSignOut && (
           <div className="app-menu__item">
             <span className={rule} aria-hidden="true" />
-            {/* Disabled until the live logout is wired (signOut is supplied by the auth issue). */}
             <button type="button" disabled={!signOut || signingOut} onClick={() => void handleSignOut()}>
               ログアウト
             </button>

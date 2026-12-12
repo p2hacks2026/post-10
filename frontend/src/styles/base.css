@@ -4,7 +4,7 @@
   --color-paper: #ccc;
   --color-surface-dark: #333;
   --color-placeholder: #d9d9d9;
-  --color-link: #2563eb;
+  --color-link: #3b82f6;
   --font-base: 'Zen Kaku Gothic New', system-ui, sans-serif;
   --gutter: 24px;
   --tracking-body: -0.02em;
@@ -29,6 +29,9 @@ img { display: block; }
   border-top: 0.5px solid var(--color-ink);
 }
 .hairline--on-dark { border-top-color: var(--color-paper); }
+
+/* Links in the avatar credits (setup and avatar screens) use the link blue (Issue #62). */
+.avatar-credits a { color: var(--color-link); }
 
 /* Loading text in the middle of the screen (Issue #55). */
 .screen-status {

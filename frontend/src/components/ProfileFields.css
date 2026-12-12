@@ -50,8 +50,10 @@
   -webkit-appearance: none;
   appearance: none;
   text-align: left;
+  /* iPhone Safari puts the date at the top of the box; centre it on the 36px height (Issue #62). */
+  line-height: 36px;
 }
-.setup__control input[type='date']::-webkit-date-and-time-value { text-align: left; }
+.setup__control input[type='date']::-webkit-date-and-time-value { margin: 0; text-align: left; }
 .setup__control ::placeholder { color: rgba(34, 34, 34, 0.5); opacity: 1; }
 /* Edit frame (33:723): placeholder is #ccc on the dark control. */
 [data-theme='light'] .setup__control ::placeholder { color: var(--color-paper); }

@@ -71,6 +71,13 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
     if (error) throw error
   }
 
+  // Ends the Supabase session and starts again from the top page (Issue #62).
+  async function signOut() {
+    const { error } = await supabase.auth.signOut()
+    if (error) throw error
+    window.location.replace('/')
+  }
+
   return {
     observeRuntime(onChange: (runtime: Runtime) => void) {
       let activeAccount: { userId: string | null } | undefined
@@ -88,7 +95,7 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
           }
           return `Bearer ${data.session.access_token}`
         })
-        onChange({ api, signIn, isAuthenticated: userId !== null })
+        onChange({ api, signIn, signOut, isAuthenticated: userId !== null })
       })
     }
   }

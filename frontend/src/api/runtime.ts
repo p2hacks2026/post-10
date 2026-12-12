@@ -6,7 +6,7 @@ export interface Runtime {
   signIn: (() => Promise<void>) | null
   isAuthenticated: boolean
   isMock?: boolean
-  /** Ends the session. Live wiring comes from the Google auth / logout issue. */
+  /** Ends the session (menu "ログアウト"). */
   signOut?: () => Promise<void>
 }
 

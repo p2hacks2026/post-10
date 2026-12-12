@@ -18,7 +18,7 @@
   letter-spacing: var(--tracking-body);
   text-align: justify;
 }
-.avatar-setup__text a { color: #3b82f6; text-decoration: none; }
+.avatar-setup__text a { color: var(--color-link); text-decoration: none; }
 .avatar-setup__text a:hover { text-decoration: underline; }
 
 /* Visually hidden native input; the label is the Figma button. */

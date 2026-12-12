@@ -1,7 +1,8 @@
 /* Figma main_draft (33:774) 幅402px基準 */
 .fortune {
   margin: -1rem; /* main の余白を打ち消して背景を端まで敷く */
-  min-height: 100svh;
+  /* ヘッダーからフッターまででちょうど画面の高さにする（Issue #62）。main の残りを埋め、中身が多いときだけ伸びる */
+  flex: 1 0 auto;
   padding-bottom: 3rem;
   background: #e6e6e6;
   color: #222;
