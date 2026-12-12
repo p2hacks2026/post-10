@@ -79,7 +79,8 @@ test('available=false、取得失敗では案内を出さず、iPadのタブで�
   api.config = async () => ({ available: false, publicKey: null })
   assert.equal(await inspectDevice(api), 'hidden')
   api.config = async () => { throw new Error() }
-  assert.equal(await inspectDevice(api), 'hidden')
+  navigator.userAgent = 'Android'
+  assert.equal(await inspectDevice(api), 'error')
   assert.deepEqual(calls, [])
 })
 
@@ -107,7 +108,7 @@ test('対象外エラーは再試行しない', async t => {
   assert.deepEqual(calls, ['permission', 'subscribe'])
 })
 
-test('サーバー未登録は自動登録せず、鍵が変わると解除する', async t => {
+test('公開鍵が変わると旧購読を解除し、自動登録しない', async t => {
   const { api, calls } = fixture(t, { registered: true, rotated: true })
   assert.equal((await inspectDevice(api)).subscriptionId, null)
   assert.deepEqual(calls, ['status', 'delete', 'unsubscribe'])
@@ -117,7 +118,7 @@ test('ブラウザだけに残った購読はOFF扱い', async t => {
   const { api, calls } = fixture(t, { registered: true })
   api.status = async () => ({ subscriptionId: null, enabled: false })
   assert.equal((await inspectDevice(api)).subscriptionId, null)
-  assert.deepEqual(calls, [])
+  assert.deepEqual(calls, ['unsubscribe'])
 })
 
 test('通知OFFはDELETE後に端末側を解除', async t => {
@@ -150,7 +151,7 @@ test('空・破損・通常のpushで必ず通知し、外部URLを無視して 
     events.push({ data, waitUntil(p) { assert.ok(p) } })
   }
   assert.equal(notifications.length, 3)
-  assert.deepEqual(notifications[2], ['テスト', '通知'])
+  assert.deepEqual(notifications[2], ['オツゲ', '通知の受信テストです。'])
   let pending
   const event = { notification: { close() { actions.push('close') } }, waitUntil(p) { pending = p } }
   events.notificationclick(event)
@@ -159,4 +160,101 @@ test('空・破損・通常のpushで必ず通知し、外部URLを無視して 
   events.notificationclick(event)
   await pending
   assert.deepEqual(actions, ['close', target, 'close', target, 'focus'])
+})
+
+for (const unavailable of ['off', 'offline']) {
+  test(unavailable + ' でも本人の既存購読のみ解除できる', async t => {
+    const { api, calls } = fixture(t, { registered: true })
+    api.config = async () => {
+      if (unavailable === 'offline') throw new Error()
+      return { available: false, publicKey: null }
+    }
+    const device = await inspectDevice(api)
+    assert.equal(device.subscriptionId, 'id')
+    assert.equal(device.key, null)
+    assert.equal(await enablePush(api, device), null)
+    await disablePush(api, device)
+    assert.deepEqual(calls, ['status', 'delete', 'unsubscribe'])
+    assert.equal(await inspectDevice(api), unavailable === 'off' ? 'hidden' : 'error')
+  })
+}
+
+test('非対応なら権限要求も登録もしない', async t => {
+  const { api, calls } = fixture(t)
+  delete window.PushManager
+  assert.equal(await inspectDevice(api), 'unsupported')
+  assert.deepEqual(calls, [])
+})
+
+test('状態確認の通信失敗を未登録扱いにしない', async t => {
+  const { api, calls } = fixture(t, { registered: true })
+  api.status = async () => { throw new Error('offline') }
+  await assert.rejects(inspectDevice(api), /offline/)
+  assert.deepEqual(calls, [])
+})
+
+test('別アカウントの購読は対象外ユーザーでも端末から外し、他人の登録を削除しない', async t => {
+  const { api, calls } = fixture(t, { registered: true })
+  api.config = async () => ({ available: false, publicKey: null })
+  api.status = async () => ({ enabled: false, subscriptionId: null })
+  assert.equal(await inspectDevice(api), 'hidden')
+  assert.deepEqual(calls, ['unsubscribe'])
+})
+
+test('登録応答が失われても再照合でONを復元し二重登録しない', async t => {
+  const { api, calls } = fixture(t)
+  api.register = async () => { calls.push('register'); throw new Error('timeout') }
+  await assert.rejects(enablePush(api, await inspectDevice(api)), /timeout/)
+  assert.equal((await inspectDevice(api)).subscriptionId, 'id')
+  assert.deepEqual(calls, ['permission', 'subscribe', 'register', 'status'])
+})
+
+test('DELETE成功後に端末の解除が失敗しても再照合で解除をやり直す', async t => {
+  const { api, calls } = fixture(t, { registered: true })
+  const device = await inspectDevice(api)
+  const current = await device.manager.getSubscription()
+  const original = current.unsubscribe
+  current.unsubscribe = async () => false
+  await assert.rejects(disablePush(api, device), /still active/)
+  current.unsubscribe = original
+  api.status = async () => ({ enabled: false, subscriptionId: null })
+  assert.equal((await inspectDevice(api)).subscriptionId, null)
+  assert.deepEqual(calls, ['status', 'delete', 'unsubscribe'])
+})
+
+test('同じ利用者の別端末の登録には触らない', async t => {
+  const { api, calls } = fixture(t, { registered: true })
+  const first = await inspectDevice(api)
+  const second = fixture(t, { registered: true })
+  await disablePush(api, first)
+  assert.equal((await inspectDevice(second.api)).subscriptionId, 'id')
+  assert.deepEqual(calls, ['status', 'delete', 'unsubscribe'])
+  assert.deepEqual(second.calls, ['status'])
+})
+
+test('不完全な応答を未登録扱いして購読を消さない', async t => {
+  const { api, calls } = fixture(t, { registered: true })
+  api.status = async () => ({})
+  await assert.rejects(inspectDevice(api), /Invalid push status/)
+  assert.deepEqual(calls, [])
+})
+
+test('通知タップでトップを再利用し、OAuth・設定画面は維持する', async () => {
+  const origin = 'https://example.invalid'
+  const events = {}, actions = []
+  const windows = ['/auth/callback?code=test', '/settings', '/'].map(path => ({
+    url: origin + path,
+    async navigate(url) { actions.push([path, url]); return this },
+    async focus() { actions.push('focus') }
+  }))
+  const self = {
+    location: { origin },
+    addEventListener(name, fn) { events[name] = fn },
+    clients: { async matchAll() { return windows } }
+  }
+  runInNewContext(sw, { self, URL })
+  let pending
+  events.notificationclick({ notification: { close() {} }, waitUntil(p) { pending = p } })
+  await pending
+  assert.deepEqual(actions, [['/', origin + '/fortune'], 'focus'])
 })

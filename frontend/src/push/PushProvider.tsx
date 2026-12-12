@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useRuntime } from '../api/runtime'
 import { ApiError } from '../api/types'
-import { disablePush, enablePush, inspectDevice, logInvalidFields } from './subscriptions'
+import { disablePush, enablePush, inspectDevice } from './subscriptions'
 import type { PushState } from './subscriptions'
 
 function useDevicePush() {
@@ -21,8 +21,7 @@ function useDevicePush() {
     // StrictModeで即座に破棄されたエフェクトから購読を二重に解除しない。
     void Promise.resolve().then(() => active ? inspectDevice(push) : 'hidden' as const).then(result => {
       if (active) setState(result)
-    }).catch(error => {
-      logInvalidFields(error)
+    }).catch(() => {
       if (active) setState('error')
     })
     return () => { active = false }
@@ -36,7 +35,7 @@ function useDevicePush() {
     try {
       if (state.subscriptionId) {
         await disablePush(push, state)
-        setState({ ...state, subscriptionId: null })
+        setState(state.key ? { ...state, subscriptionId: null } : 'hidden')
         setMessage('この端末の通知をオフにしました。')
       } else {
         const registration = await enablePush(push, state)
@@ -48,13 +47,12 @@ function useDevicePush() {
         setMessage('この端末の通知をオンにしました。')
       }
     } catch (error) {
-      logInvalidFields(error)
       if (error instanceof ApiError && error.status === 409 && error.payload.code === 'push_unavailable') {
         setState('hidden')
       } else {
         setMessage('通知設定を変更できませんでした。もう一度お試しください。')
         // 解除の途中で失敗した場合も、サーバーの登録状況を確認し直す。
-        if (state.subscriptionId) setRevision(value => value + 1)
+        setRevision(value => value + 1)
       }
     } finally {
       locked.current = false

@@ -1,13 +1,8 @@
 // 空の通知や形式の違う通知でも必ず表示する。本文やAPI応答は保存しない。
 self.addEventListener('push', event => {
-  let payload
-  try {
-    payload = event.data?.json()
-  } catch {
-    // 汎用の文面で表示する。
-  }
-  const title = typeof payload?.title === 'string' && payload.title.trim() || 'オツゲ'
-  const body = typeof payload?.body === 'string' && payload.body.trim() || '新しいオツゲが届きました。'
+  // #82 の手動検証用。正式文面が決まるまで受信データを画面に出さない。
+  const title = 'オツゲ'
+  const body = '通知の受信テストです。'
   event.waitUntil(self.registration.showNotification(title, { body, icon: '/icon-192.png' }))
 })
 
@@ -24,9 +19,11 @@ async function openFortune() {
     const url = new URL(client.url)
     return url.origin === target.origin && url.pathname === target.pathname
   })
-  if (existing) {
+  // トップ画面も再利用できる。OAuthのコードやフラグメントがある場合は触らない。
+  const reusable = existing ?? windows.find(client => client.url === target.origin + '/')
+  if (reusable) {
     try {
-      const refreshed = await existing.navigate(target.href)
+      const refreshed = await reusable.navigate(target.href)
       if (refreshed) return await refreshed.focus()
     } catch {
       // 一覧取得後にタブが閉じられた場合は新しく開く。
