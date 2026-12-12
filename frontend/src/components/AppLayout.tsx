@@ -4,6 +4,7 @@ import { useRuntime } from '../api/runtime'
 import logoDark from '../assets/figma/logo-dark.svg'
 import logoLight from '../assets/figma/logo-light.svg'
 import { AppLink } from './AppLink'
+import { HomeScreenGuide } from './HomeScreenGuide'
 import { PageThemeContext } from './theme'
 import type { PageTheme } from './theme'
 import './AppLayout.css'
@@ -41,6 +42,7 @@ export function AppLayout() {
   return (
     <PageThemeContext.Provider value={theme}>
       <div className="app-shell" data-theme={theme}>
+        <HomeScreenGuide />
         <SiteHeader key={pathname} overlay={theme === 'hero'} light={lightHeader} links={menuLinks} pathname={pathname}
           showSignOut={isAuthenticated} />
         <main className={entryPage ? 'app-main app-main--bleed' : 'app-main'}><Outlet /></main>
