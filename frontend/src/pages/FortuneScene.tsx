@@ -152,8 +152,12 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
           baked.dispose()
         }
       })
-      // アニメーションは Plane.001 に付く。形状は Plane.001 自身か、その子のメッシュ（圧縮版の .glb）
-      const cheki = gltf.scene.getObjectByName('Plane001') ?? gltf.scene.getObjectByName('Plane.001')
+      // チェキはアニメーション1本が動かす要素（版によって Plane.001 / Plane.003 など名前が変わる）。
+      // 形状はその要素自身か、その子のメッシュ（圧縮版の .glb）
+      const clip = gltf.animations[0]
+      const animated = clip?.tracks[0] && THREE.PropertyBinding.parseTrackName(clip.tracks[0].name).nodeName
+      const cheki = (animated ? gltf.scene.getObjectByName(animated) : undefined)
+        ?? gltf.scene.getObjectByName('Plane001') ?? gltf.scene.getObjectByName('Plane.001')
       // 床（Plane）は背景として先に描き、奥行きを書き込まない。反った台紙の端が床面より低くても隠れないようにする（Issue #64）。
       // チェキを隠すのはカメラ本体だけなので、カメラとの前後関係はそのまま
       const floor = gltf.scene.getObjectByName('Plane')
@@ -164,7 +168,7 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
       let paperMesh: THREE.Mesh | undefined
       cheki?.traverse(object => { if (!paperMesh && object instanceof THREE.Mesh) paperMesh = object })
       scene.add(gltf.scene)
-      if (!cheki || !paperMesh) {
+      if (!clip || !cheki || !paperMesh) {
         callbacks.current.onError()
         return
       }
@@ -179,10 +183,15 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
       paperMaterial.map?.dispose()
       paperMaterial.map = null
       paperMaterial.color.set('#faf9f6')
+      // 写真面は台紙の位置に合わせる。台紙の形状がチェキの中心からずれて置かれている版もある（08版）
+      gltf.scene.updateMatrixWorld(true)
+      const paperBox = geometry.boundingBox!.clone().applyMatrix4(
+        cheki.matrixWorld.clone().invert().multiply(paperMesh.matrixWorld))
+      const paperCenter = paperBox.getCenter(new THREE.Vector3())
       const surface = new THREE.PlaneGeometry(photoSize.width * UNIT, photoSize.height * UNIT)
       const dark = new THREE.Mesh(surface, new THREE.MeshBasicMaterial({ color: '#444' }))
       dark.rotation.x = -Math.PI / 2
-      dark.position.set(0, 0.005, photoCenterY * UNIT)
+      dark.position.set(paperCenter.x, paperBox.max.y + 0.0002, paperCenter.z + photoCenterY * UNIT)
       const photoMesh = new THREE.Mesh(surface, material)
       photoMesh.position.z = 0.0001
       dark.add(photoMesh)
@@ -195,7 +204,6 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
       cheki.add(dark)
       capture.current = () => captureCheki(renderer, camera, scene, gltf.scene, cheki)
 
-      const clip = gltf.animations[0]
       mixer = new THREE.AnimationMixer(gltf.scene)
       const action = mixer.clipAction(clip).play()
       // 再生終了で止まらないよう、時刻を直接指定して姿勢を決める
