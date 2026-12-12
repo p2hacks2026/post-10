@@ -31,7 +31,7 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 | `GET /me` | `profile: Profile`（未入力時は各項目 `null`）、`consent: { version: string, accepted: boolean }`、`avatar: null` または `{ id: string }`、`delivery: Delivery`、`initialStatus` |
 | `GET /llm-consent` | `version, provider, purpose: string`、`fields: string[]`、`contextFields: string[]`、`accepted: boolean`。`fields` はプロフィール由来の送信項目のキー（現在 `["occupation", "about", "gender", "age"]`。`age` は生年月日からBEが算出した満年齢）、`contextFields` はアプリが同じ依頼に加える項目のキー（現在 `["poseDescription", "draftBody", "targetDateTime"]`）。FEはキーを表示名に置き換え、未知のキーはそのまま表示する。版は `2026-12-12.v2`（コードで固定。送信項目を変えるときは版を上げる） |
 | `PUT /profile`、`PUT /llm-consent`、`PUT /delivery` | それぞれ `Profile`、`{ version: string, accepted: true }`、`{ enabled: boolean }`。応答も同形。ただし配信の応答は `Delivery`。`enabled` が真偽値でなければ `422 { code: "invalid_input", fieldErrors: { enabled: "required" } }` |
-| アップロード開始、確定 | 開始の入力は `{ byteSize: integer, mediaType: string, requestKey: string }`（`byteSize` は `1〜52,428,800`［50 MiB上限］、`mediaType` 既定 `"application/octet-stream"`、`.ply` 拡張子不可）、応答は `{ uploadId: string, bucket: string, objectKey: string }`。確定は本文なしで `{ avatarId: string }` を返す |
+| アップロード開始、確定 | 開始の入力は `{ byteSize: integer, mediaType: string, requestKey: string }`（`byteSize` は `1〜52,428,800`［50 MiB上限］、`mediaType` 既定 `"application/octet-stream"`、`.ply` 拡張子不可）、応答は `{ uploadId: string, bucket: string, objectKey: string }`。確定は本文なしで `{ avatarId: string }` を返す。未確定の予約が上限に達していれば開始は `429 { code: "avatar_upload_limit" }`（[予約の上限](#アップロード予約の上限)） |
 | `GET /fortunes/latest` | `{ status: "waiting" }`、`{ status: "stopped" }`、公開時だけ下記の `published` 応答。`body` は表示用の完成文字列で、予言対象日時がある場合は `M月D日 HH:MM、本文` 形式（月日はゼロ埋めなし、時刻は24時間制ゼロ埋め）。FEは日時を付け足さない。追加項目 `targetAt` はJSTのISO 8601文字列（例: `"2026-12-11T13:25:00+09:00"`）または `null`（0003適用前の結果。`body` は保存値のまま） |
 | `POST /initial/retry` | 成功は `202 { initialStatus: "processing" }`。停止中・当日保留・成功済みは `409 { code: "initial_retry_unavailable" }` |
 
@@ -81,6 +81,22 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 - 展開後の上限は、ZIPに書かれた申告サイズと、実際に展開したサイズの両方で確認する。DEFLATE はファイルごとにストリーミングで展開し、申告サイズを超えた時点で中断する。展開後のサイズとCRC-32が申告と一致しなければ拒否する。
 - 上限の根拠: 同梱のCC0素体は軽量版4.65 MB・旧版19.59 MB。PR #58 の保存処理で作った合成データでは、展開後÷圧縮後の比は1.3〜3.6倍だった（球面調和係数が0の点群で最大）。最大比のまま圧縮後50 MiBまで増やすと、展開後はPLY約137 MiB・JSON約40 MiB・合計約181 MiBになる。これを収める値として、合計を圧縮後上限の4倍（200 MiB）とした。
 - STORE は従来どおり、HTTP Rangeで末尾・各ファイルの先頭部分だけを読む（全体は取得しない）。DEFLATE は圧縮データ全体を読むが、展開結果はファイルの先頭64バイトとCRC以外を保持しない。
+
+### アップロード予約の上限
+
+`POST /avatars/uploads` は、1人の利用者が同時に持てる未確定の予約（確定前のアップロード）を **2件まで** に制限する（`0009_avatar_upload_limit.sql`）。公開時の過剰利用でStorageが埋まるのを防ぐため。
+
+| 項目 | 規則 |
+| --- | --- |
+| 数える対象 | 確定していない予約だけ。登録済みの分身（確定済み）は数えない |
+| 同じ `requestKey` の再送 | 上限に達していても同じ予約（または登録済みの分身）を返す。二重に数えない |
+| 上限を超えた開始 | `429 { code: "avatar_upload_limit" }`。何も予約しない。入力不備（`422`）・未認証（`401`）の判定はこれより先 |
+| 期限切れ | 作成から30分を過ぎた未確定の予約は数えない。次の予約の開始時にDBから外し、Storageのファイル（あってもなくても）を削除待ちに入れる。予約し直さない利用者の分は、従来どおり24時間後の回収で消える |
+| 確定で拒否されたファイル | `422 invalid_gvrm`・`size_mismatch` を返した予約はその場で外し、ファイルを削除待ちに入れる（その予約IDの確定は以後 `404`）。`409 avatar_object_missing` の予約は残す（同じ予約へ送り直せる） |
+| 同時の開始 | 利用者ごとの行ロックの中で判定するので、同時に送っても上限を超えない |
+
+- 期限切れの予約は、上限で断られた利用者でも最長30分で再び開始できる（24時間締め出されることはない）。
+- 既存の登録済み分身・公開済みのオツゲは、上限・期限切れ・拒否のどの処理でも変わらない。
 
 ### モック独立動作と実API切替（FE・BE境界）
 
