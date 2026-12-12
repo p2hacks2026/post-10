@@ -17,6 +17,10 @@ export const AVATAR_PENDING_UPLOAD_LIMIT = 2;
 // An unfinished reservation older than this no longer counts: the next reservation releases it and
 // queues its object for deletion (the 24-hour collection in 0007 still covers users who never return).
 export const AVATAR_PENDING_UPLOAD_TTL_SECONDS = 30 * 60;
+// New reservations one user may create in the last AVATAR_UPLOAD_ATTEMPT_WINDOW_SECONDS. Same-key retries
+// and refused requests do not count; released (422) reservations still do (0012_avatar_upload_attempts.sql).
+export const AVATAR_UPLOAD_ATTEMPT_LIMIT = 20;
+export const AVATAR_UPLOAD_ATTEMPT_WINDOW_SECONDS = 60 * 60;
 
 export interface AvatarUploadStartResponse {
   uploadId: string;
@@ -110,6 +114,8 @@ export async function handlePostAvatarUpload(
     p_media_type: mediaType,
     p_max_pending: AVATAR_PENDING_UPLOAD_LIMIT,
     p_pending_ttl: `${AVATAR_PENDING_UPLOAD_TTL_SECONDS} seconds`,
+    p_max_attempts: AVATAR_UPLOAD_ATTEMPT_LIMIT,
+    p_attempt_window: `${AVATAR_UPLOAD_ATTEMPT_WINDOW_SECONDS} seconds`,
   });
 
   if (error) {
@@ -129,6 +135,12 @@ export function toUploadStartResponse(data: unknown): AvatarUploadStartResponse 
       `[otuge-api] avatar_upload_limit_reached:pending=${Number(row.pending) || 0}`,
     );
     throw new ApiError(429, "avatar_upload_limit");
+  }
+  if (row.status === "attempt_limit") {
+    console.warn(
+      `[otuge-api] avatar_attempt_limit_reached:attempts=${Number(row.attempts) || 0}`,
+    );
+    throw new ApiError(429, "avatar_attempt_limit");
   }
   if (
     (row.status !== "reserved" && row.status !== "existing") ||
