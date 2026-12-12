@@ -32,7 +32,7 @@ async function start() {
     }
     if (url && key) {
       const { createLiveClient } = await import('./api/live')
-      root.render(<main><p role="status">ログイン状態を確認しています…</p></main>)
+      root.render(<main><p className="screen-status" role="status">ログイン状態を確認しています…</p></main>)
       createLiveClient(url, key, base).observeRuntime(renderApp)
     } else {
       renderApp({ api: null, signIn: null, isAuthenticated: false })
