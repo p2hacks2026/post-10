@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react'
+import { useLayoutEffect, useRef, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router'
 import heroImage from '../assets/figma/hero-image.png'
 import logoHero from '../assets/figma/logo-hero.svg'
@@ -22,7 +22,18 @@ const centerOf = (rect: DOMRect) => ({ x: rect.left + rect.width / 2, y: rect.to
  */
 function useExpandTransition() {
   const navigate = useNavigate()
-  return (event: MouseEvent<HTMLAnchorElement>, color: string) => {
+  const cancelPending = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    // 戻る操作は React が Hero を取り外す前にも届く。
+    const cancel = () => cancelPending.current?.()
+    window.addEventListener('popstate', cancel)
+    return () => {
+      window.removeEventListener('popstate', cancel)
+      cancel()
+    }
+  }, [])
+
+  return async (event: MouseEvent<HTMLAnchorElement>, color: string) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     event.preventDefault()
@@ -66,7 +77,17 @@ function useExpandTransition() {
       { clipPath: `ellipse(${radius}px ${radius}px ${at})` }
     ], { duration: EXPAND_MS, easing: EASING, fill: 'forwards' })
 
-    Promise.all([expand.finished, move.finished]).then(async () => {
+    let cancelled = false
+    cancelPending.current = () => {
+      cancelled = true
+      expand.cancel()
+      move.cancel()
+    }
+    try {
+      await Promise.all([expand.finished, move.finished])
+      if (cancelled) return
+      // 自分の遷移で Hero が外れたときは、フェードを最後まで続ける。
+      cancelPending.current = null
       navigate(href)
       scrollTo(0, 0)
       await nextFrame()
@@ -77,11 +98,14 @@ function useExpandTransition() {
           { duration: 120, easing: 'ease-out', fill: 'forwards' }).finished
       }
       await overlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: 'ease-out', fill: 'forwards' }).finished
-    }).finally(() => {
+    } catch (error) {
+      if (!cancelled || !(error instanceof DOMException && error.name === 'AbortError')) throw error
+    } finally {
+      cancelPending.current = null
       overlay.remove()
       label.remove()
       transitioning = false
-    })
+    }
   }
 }
 
