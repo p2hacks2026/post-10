@@ -4,7 +4,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
 SET LOCAL timezone TO 'UTC';
-SELECT plan(43);
+SELECT plan(62);
 
 \set a '00000000-0000-0000-0000-0000000009a1'
 \set b '00000000-0000-0000-0000-0000000009b1'
@@ -118,6 +118,72 @@ SELECT is((SELECT v FROM latest_before), get_latest_fortune(:'a', '2026-12-12 12
   'Published fortune is unchanged');
 SELECT is((SELECT status FROM fortune_slots WHERE id = '00000000-0000-0000-0000-0000000009fa'), 'published',
   'Published slot is kept');
+
+-- P2: expiry and same-key retries. A same-key retry is answered before expiry is applied, so the user
+-- resumes the same reservation (its file may already be uploaded); a different key releases it.
+\set c '00000000-0000-0000-0000-0000000009c1'
+INSERT INTO auth.users (id) VALUES (:'c');
+SELECT pg_temp.reserve(:'c', 'c1', :'t0') AS c1 \gset
+SELECT is(pg_temp.reserve(:'c', 'c1', :'t0'::timestamptz + interval '31 minutes'),
+  jsonb_build_object('status', 'existing', 'upload_id', :'c1'::jsonb->>'upload_id', 'object_key', :'c1'::jsonb->>'object_key'),
+  'Same key after 30 minutes returns the same (expired) reservation');
+SELECT is(pg_temp.pending(:'c'), 1::bigint, 'Same-key retry after expiry neither releases nor adds');
+SELECT ok(NOT EXISTS (SELECT 1 FROM otuge_storage_deletions WHERE object_key = :'c1'::jsonb->>'object_key'),
+  'Same-key retry after expiry queues nothing');
+-- Its file was uploaded in time: finishing still works after 30 minutes if no other key released it.
+INSERT INTO storage.objects (bucket_id, name, owner, metadata)
+VALUES ('avatars', :'c1'::jsonb->>'object_key', :'c', '{"size": 1024}');
+SELECT is(finish_avatar_upload(:'c', (:'c1'::jsonb->>'upload_id')::uuid, 'notice', 'fields',
+  :'t0'::timestamptz + interval '32 minutes')->>'status', 'ready', 'Expired but unreleased reservation can be finished');
+SELECT is(pg_temp.reserve(:'c', 'c2', :'t0'::timestamptz + interval '40 minutes')->>'released', '0',
+  'A registered avatar is never released as expired');
+SELECT is((SELECT status FROM avatar_versions WHERE id = (:'c1'::jsonb->>'upload_id')::uuid), 'ready',
+  'Registered avatar stays after a later reservation');
+SELECT id AS c2_id, object_key AS c2_key FROM avatar_versions WHERE user_id = :'c' AND request_key = 'c2' \gset
+
+-- Different key after expiry: the old reservation is released; finishing it is not_found (API 404).
+SELECT pg_temp.reserve(:'c', 'c3', :'t0'::timestamptz + interval '80 minutes') AS c3 \gset
+SELECT is(:'c3'::jsonb->>'released', '1', 'Different key after expiry releases the old reservation');
+SELECT is(finish_avatar_upload(:'c', :'c2_id'::uuid, 'notice', 'fields', :'t0'::timestamptz + interval '81 minutes')->>'status',
+  'not_found', 'Finishing a released reservation is not_found');
+SELECT ok(NOT EXISTS (SELECT 1 FROM avatar_versions WHERE request_key = 'c2' AND user_id = :'c'), 'Released key is free');
+SELECT is(pg_temp.reserve(:'c', 'c2', :'t0'::timestamptz + interval '82 minutes')->>'status', 'reserved',
+  'The released key can be reserved again (new reservation)');
+SELECT isnt((SELECT id FROM avatar_versions WHERE request_key = 'c2' AND user_id = :'c'), :'c2_id'::uuid,
+  'The new reservation has a new id');
+
+-- Finish and expiry in either order (both take the same user lock, so they never interleave).
+-- Finish first: the avatar is ready and a later reservation does not release it (checked above).
+-- Expiry first: covered by the not_found case above. The real concurrent case is in the smoke test.
+
+-- A queued key that a registered avatar uses is never handed to the Storage removal.
+INSERT INTO otuge_storage_deletions (bucket_id, object_key) VALUES ('avatars', :'c1'::jsonb->>'object_key');
+SELECT ok(NOT EXISTS (SELECT 1 FROM list_safe_storage_deletions(1000) WHERE object_key = :'c1'::jsonb->>'object_key'),
+  'A registered avatar''s key is never listed for deletion, even if queued');
+DELETE FROM otuge_storage_deletions WHERE object_key = :'c1'::jsonb->>'object_key';
+
+-- P1 safety net: an avatars object that no row refers to is queued by the collection run after 1 hour.
+\set orphan '00000000-0000-0000-0000-0000000009c1/orphan-after-release.gvrm'
+INSERT INTO storage.objects (bucket_id, name, owner, metadata, created_at)
+VALUES ('avatars', :'orphan', :'c', '{"size": 1024}', :'t0'::timestamptz + interval '90 minutes');
+SELECT collect_fortune_garbage(100, :'t0'::timestamptz + interval '149 minutes');
+SELECT ok(NOT EXISTS (SELECT 1 FROM otuge_storage_deletions WHERE object_key = :'orphan'),
+  'An unreferenced object younger than 1 hour is left alone');
+SELECT collect_fortune_garbage(100, :'t0'::timestamptz + interval '151 minutes');
+SELECT ok(EXISTS (SELECT 1 FROM otuge_storage_deletions WHERE object_key = :'orphan'),
+  'An unreferenced object older than 1 hour is queued by the collection run');
+SELECT ok(EXISTS (SELECT 1 FROM list_safe_storage_deletions(1000) WHERE object_key = :'orphan'),
+  'The orphan is handed to the Storage removal');
+SELECT ok(NOT EXISTS (SELECT 1 FROM otuge_storage_deletions q JOIN avatar_versions av
+    ON av.object_key = q.object_key WHERE q.bucket_id = 'avatars' AND av.status = 'ready'),
+  'The safety net never queues a registered avatar''s object');
+SELECT ok(NOT EXISTS (SELECT 1 FROM otuge_storage_deletions WHERE object_key = :'c1'::jsonb->>'object_key'),
+  'The registered avatar''s object (older than 1 hour) is not queued');
+SELECT ok(NOT EXISTS (SELECT 1 FROM otuge_storage_deletions WHERE object_key = :'a' || '/registered.gvrm'),
+  'An avatar referenced by a published fortune is not queued');
+SELECT ok(NOT has_function_privilege('service_role',
+  'public.otuge_queue_orphan_avatar_objects(integer, timestamptz)', 'EXECUTE'),
+  'The safety net runs only inside the collection run');
 
 -- Only the service role may call the functions.
 SELECT ok(NOT has_function_privilege('authenticated',

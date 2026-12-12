@@ -70,7 +70,8 @@
 - `0009_avatar_upload_limit.sql` で、未確定のアップロード予約を利用者ごとに2件までにした。予約は `reserve_avatar_upload`（利用者の行ロック内で、同じキーの再送の返却 → 30分を過ぎた未確定予約の解放と削除待ち登録 → 件数確認 → 予約）で行う。確定で拒否したファイルは `release_avatar_upload` で外す。規則は [API契約](contracts/api.md#アップロード予約の上限)。
 - 上限を超えた開始は `429 { code: "avatar_upload_limit" }`。ログは件数だけの `[otuge-api] avatar_upload_limit_reached:pending=…`（ID・パスは出さない）。
 - **反映の順序**: `0009` を適用してから `otuge-api` を反映する（逆にすると予約がすべて `503` になる）。`0009` を先に適用するだけなら、旧 `otuge-api` は新しい関数を使わないので動作は変わらない。`otuge-dispatch` の再反映は不要。
-- 検証: pgTAP（`avatar_upload_limit.test.sql`、模擬時計で期限切れを確認）と結合テスト（`avatar_upload_limit_smoke.py`、同時予約・STORE/DEFLATE）。
+- 取り残し対策: 毎分の `collect_fortune_garbage` が、参照のない1時間以上前の `avatars` のファイルを削除待ちに入れる（`otuge_queue_orphan_avatar_objects`）。認証ユーザーを手動削除した後に残るファイルもこれで消える。
+- 検証: pgTAP（`avatar_upload_limit.test.sql`、模擬時計で期限切れを確認）と結合テスト（`avatar_upload_limit_smoke.py`: 同時予約・STORE/DEFLATE、`avatar_upload_race_smoke.py`: 送信中の期限切れ・確定との競合）。Storageの挙動はローカルの storage-api v1.106.5 で確認した（クラウドのStorageの版は未確認）。
 
 ### 実装と仕様の食い違い（要対応）
 

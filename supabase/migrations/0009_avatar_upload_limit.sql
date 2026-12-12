@@ -12,7 +12,17 @@
 --   4. otherwise inserts the reservation.
 -- Ready (registered) avatars never count. release_avatar_upload drops one unfinished reservation
 -- after its file was refused at finish (invalid GVRM / size mismatch), so a failed attempt frees its
--- place at once. No table, row or existing function changes.
+-- place at once.
+--
+-- Safety net (otuge_queue_orphan_avatar_objects, run by collect_fortune_garbage every minute): an
+-- avatars object older than one hour that no avatar_versions row refers to is queued for deletion.
+-- Rows are always created before their upload, so such an object is never in use. With the Storage
+-- version used locally (storage-api v1.106.5) an upload that finishes after its reservation was
+-- released is refused at commit (the insert policy is checked again inside the commit transaction,
+-- under the same per-object lock as deletes), so this should find nothing; it covers Storage versions
+-- or paths that behave differently, and objects left after an auth user is deleted (the rows cascade,
+-- the objects do not). No table or existing row changes; collect_fortune_garbage keeps its signature
+-- and return value.
 
 CREATE FUNCTION public.reserve_avatar_upload(
   p_user_id uuid,
@@ -142,6 +152,109 @@ BEGIN
   RETURN v_released > 0;
 END;
 $$;
+
+-- Queues avatars objects that no row refers to (see header). Called with the collection run only.
+CREATE FUNCTION public.otuge_queue_orphan_avatar_objects(
+  p_limit integer DEFAULT 100,
+  p_now timestamptz DEFAULT now()
+)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_queued integer;
+BEGIN
+  WITH orphan AS (
+    SELECT o.bucket_id, o.name
+    FROM storage.objects o
+    WHERE o.bucket_id = 'avatars'
+      AND o.created_at < p_now - interval '1 hour'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.avatar_versions av
+        WHERE av.bucket_id = o.bucket_id AND av.object_key = o.name
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM public.otuge_storage_deletions q
+        WHERE q.bucket_id = o.bucket_id AND q.object_key = o.name
+      )
+    ORDER BY o.created_at
+    LIMIT GREATEST(COALESCE(p_limit, 100), 1)
+  ), queued AS (
+    INSERT INTO public.otuge_storage_deletions (bucket_id, object_key)
+    SELECT bucket_id, name FROM orphan
+    ON CONFLICT (bucket_id, object_key) DO NOTHING
+    RETURNING 1
+  )
+  SELECT count(*) INTO v_queued FROM queued;
+  RETURN v_queued;
+END;
+$$;
+
+-- Same as 0007, plus the orphan safety net before the per-user collection.
+CREATE OR REPLACE FUNCTION public.collect_fortune_garbage(
+  p_limit integer DEFAULT 100,
+  p_now timestamptz DEFAULT now()
+)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_user uuid;
+  v_done integer := 0;
+BEGIN
+  PERFORM public.otuge_queue_orphan_avatar_objects(p_limit, p_now);
+
+  FOR v_user IN
+    SELECT d.user_id
+    FROM public.user_delivery_states d
+    WHERE EXISTS (
+        SELECT 1 FROM public.fortune_slots fs
+        WHERE fs.user_id = d.user_id AND fs.status = 'published'
+          AND d.latest_fortune_slot_id IS NOT NULL AND fs.id <> d.latest_fortune_slot_id
+      )
+      OR EXISTS (
+        SELECT 1 FROM public.avatar_versions av
+        WHERE av.user_id = d.user_id
+          AND (
+            (av.status = 'uploading' AND av.created_at < p_now - interval '24 hours')
+            OR (
+              av.status = 'ready'
+              AND NOT EXISTS (SELECT 1 FROM public.profiles p
+                              WHERE p.user_id = d.user_id AND p.active_avatar_version_id = av.id)
+              AND NOT EXISTS (SELECT 1 FROM public.fortune_slots fs
+                              WHERE fs.user_id = d.user_id AND fs.avatar_version_id = av.id)
+              AND NOT EXISTS (SELECT 1 FROM public.fortune_generation_inputs gi
+                              WHERE gi.user_id = d.user_id AND gi.avatar_version_id = av.id)
+            )
+          )
+      )
+    ORDER BY d.user_id
+    LIMIT GREATEST(COALESCE(p_limit, 100), 1)
+  LOOP
+    BEGIN
+      -- Same lock order as every run step; skip users busy in another transaction.
+      PERFORM 1 FROM public.user_delivery_states WHERE user_id = v_user FOR UPDATE SKIP LOCKED;
+      IF FOUND THEN
+        PERFORM public.otuge_collect_user_garbage(v_user, p_now);
+        v_done := v_done + 1;
+      END IF;
+    EXCEPTION WHEN foreign_key_violation THEN
+      -- A concurrent write started to reference the row; try again on the next run.
+      NULL;
+    END;
+  END LOOP;
+  RETURN v_done;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.otuge_queue_orphan_avatar_objects(integer, timestamptz)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.collect_fortune_garbage(integer, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.collect_fortune_garbage(integer, timestamptz) TO service_role;
 
 REVOKE ALL ON FUNCTION public.reserve_avatar_upload(uuid, text, bigint, text, integer, interval, timestamptz)
   FROM PUBLIC, anon, authenticated;
