@@ -1,19 +1,101 @@
+import type { MouseEvent } from 'react'
+import { useNavigate } from 'react-router'
 import heroImage from '../assets/figma/hero-image.png'
 import logoHero from '../assets/figma/logo-hero.svg'
 import { useRuntime } from '../api/runtime'
 import { AppLink } from '../components/AppLink'
 import './Hero.css'
 
+const EXPAND_MS = 650
+const FADE_MS = 250
+const EASING = 'cubic-bezier(0.65, 0, 0.35, 1)'
+/** 遷移先のタイトル（SubHeader の h1）の中心は、ヘッダーのバーの下端から 46px（上余白）+ 9px（行の高さの半分） */
+const TITLE_BELOW_HEADER = 55
+let transitioning = false
+
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+const centerOf = (rect: DOMRect) => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+
+/**
+ * 楕円ボタンの色を、ボタンの形から円へ広げて画面全体を覆ってから遷移する。
+ * 同時にボタンの文字を、遷移先のタイトルと同じ位置へ動かす。遷移先の背景・文字色も同じなので、覆った後は色の層を薄く消す
+ */
+function useExpandTransition() {
+  const navigate = useNavigate()
+  return (event: MouseEvent<HTMLAnchorElement>, color: string) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    event.preventDefault()
+    if (transitioning) return
+    transitioning = true
+    const pill = event.currentTarget
+    const href = pill.getAttribute('href')!
+    const rect = pill.getBoundingClientRect()
+    const { x: cx, y: cy } = centerOf(rect)
+    // 画面の四隅まで届く半径
+    const radius = Math.hypot(Math.max(cx, innerWidth - cx), Math.max(cy, innerHeight - cy))
+    const overlay = document.createElement('div')
+    overlay.className = 'hero-transition'
+    overlay.style.background = color
+    const at = `at ${cx}px ${cy}px`
+
+    // ボタンの文字の複製。ボタンと同じ書体・色で、文字の位置から始める
+    const range = document.createRange()
+    range.selectNodeContents(pill)
+    const from = centerOf(range.getBoundingClientRect())
+    const label = document.createElement('span')
+    label.className = 'hero-transition__label'
+    label.textContent = pill.textContent
+    const style = getComputedStyle(pill)
+    Object.assign(label.style, {
+      color: style.color, fontSize: style.fontSize, fontWeight: style.fontWeight,
+      letterSpacing: style.letterSpacing, lineHeight: '18px'
+    })
+    document.body.append(overlay, label)
+    const place = (point: { x: number, y: number }) =>
+      `translate(${point.x - label.offsetWidth / 2}px, ${point.y - label.offsetHeight / 2}px)`
+    // 遷移後は先頭までスクロールするので、ヘッダーの文書上の位置から行き先を求める
+    const bar = document.querySelector('.app-header__bar')?.getBoundingClientRect()
+    const to = bar
+      ? { x: bar.left + bar.width / 2, y: bar.bottom + scrollY + TITLE_BELOW_HEADER }
+      : from
+    const move = label.animate([{ transform: place(from) }, { transform: place(to) }],
+      { duration: EXPAND_MS, easing: EASING, fill: 'forwards' })
+    const expand = overlay.animate([
+      { clipPath: `ellipse(${rect.width / 2}px ${rect.height / 2}px ${at})` },
+      { clipPath: `ellipse(${radius}px ${radius}px ${at})` }
+    ], { duration: EXPAND_MS, easing: EASING, fill: 'forwards' })
+
+    Promise.all([expand.finished, move.finished]).then(async () => {
+      navigate(href)
+      scrollTo(0, 0)
+      await nextFrame()
+      // 実際のタイトルの位置に合わせる（見積もりとずれていた場合だけ少し動く）
+      const title = document.querySelector('.sub-header h1')
+      if (title) {
+        await label.animate([{ transform: place(to) }, { transform: place(centerOf(title.getBoundingClientRect())) }],
+          { duration: 120, easing: 'ease-out', fill: 'forwards' }).finished
+      }
+      await overlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: 'ease-out', fill: 'forwards' }).finished
+    }).finally(() => {
+      overlay.remove()
+      label.remove()
+      transitioning = false
+    })
+  }
+}
+
 function EntryActions({ label }: { label: string }) {
   const { isAuthenticated } = useRuntime()
+  const expand = useExpandTransition()
   return (
     <nav className="hero__actions" aria-label={label}>
       {isAuthenticated ? (
         <AppLink to="/fortune" className="hero__pill hero__pill--filled">オツゲを見る</AppLink>
       ) : (
         <>
-          <AppLink to="/signup" className="hero__pill hero__pill--filled">新規登録</AppLink>
-          <AppLink to="/login" className="hero__pill hero__pill--outline">ログイン</AppLink>
+          <AppLink to="/signup" className="hero__pill hero__pill--filled" onClick={event => expand(event, '#222')}>新規登録</AppLink>
+          <AppLink to="/login" className="hero__pill hero__pill--outline" onClick={event => expand(event, '#ccc')}>ログイン</AppLink>
         </>
       )}
     </nav>
