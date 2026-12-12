@@ -3,10 +3,23 @@
    body text add the 9px difference (48 -> 57, 68 -> 77). */
 .hero { padding-bottom: 98px; }
 
+.hero__top {
+  position: relative;
+  height: 531px;
+  overflow: hidden;
+}
 .hero__image {
   width: 100%;
-  height: 531px;
+  height: 100%;
   object-fit: cover;
+}
+/* Figmaのフレーム（幅402px）を画面中央に置き、重ねる画像はその座標で配置する */
+.hero__top-frame {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 201px);
+  width: 402px;
+  height: 531px;
 }
 
 .hero__intro,
@@ -76,14 +89,60 @@
   letter-spacing: var(--tracking-heading);
 }
 
-/* Grey boxes are the image slots in the Figma frame; final images are not delivered yet. */
-.hero__visual {
+/* 画像枠（Figma: 144px の高さの枠）。中身は HeroArt.tsx がFigmaの座標で絶対配置する */
+.hero-art {
+  position: relative;
   height: 144px;
   margin-top: 24px;
+}
+.hero-art--about { width: 232px; }
+/* Figma では本文の枠（68px）の下 24px。文字の実高さ 59px から測ると 33px */
+.hero-art--after-text { margin-top: 33px; }
+.hero-art--phone {
+  overflow: hidden;
   background: var(--color-placeholder);
 }
-.hero__visual--narrow { width: 232px; }
-.hero__visual--after-text { margin-top: 57px; }
+.hero-art__box {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hero-art__img {
+  flex: none;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+}
+.hero-art__mask {
+  position: absolute;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+}
+.hero-art__frame { position: absolute; }
+.hero-art__crop {
+  position: absolute;
+  overflow: hidden;
+}
+.hero-art__cropped {
+  position: absolute;
+  max-width: none;
+}
+.hero-art__scan {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 144px;
+  height: 144px;
+  /* Figma の image 8 は縦長の写真を正方形の枠いっぱいに引き伸ばしている（object-fit: fill）ので合わせる */
+  object-fit: fill;
+}
+.hero-art__arrow {
+  position: absolute;
+  top: 65px;
+  left: 177px;
+}
 
 /* 「新規登録」「ログイン」を押したとき、ボタンの色が画面全体に広がる（Hero.tsx の useExpandTransition） */
 .hero-transition {
