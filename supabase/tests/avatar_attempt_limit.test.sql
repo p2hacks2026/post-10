@@ -5,7 +5,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
 SET LOCAL timezone TO 'UTC';
-SELECT plan(47);
+SELECT plan(48);
 
 \set a '00000000-0000-0000-0000-0000000011a1'
 \set b '00000000-0000-0000-0000-0000000011b1'
@@ -97,6 +97,17 @@ SELECT ok(release_avatar_upload(:'d', (:'d2'::jsonb->>'upload_id')::uuid), 'D: d
 SELECT is(pg_temp.reserve(:'d', 'd3', :'d0')->>'status', 'attempt_limit',
   'D: with 1 unfinished, the 20-per-hour limit refuses');
 SELECT is(pg_temp.attempts(:'d'), 20::bigint, 'D: neither refusal was recorded');
+
+-- A request that waited for the lock can carry an older p_now (transaction start) than the attempt
+-- the previous lock holder just recorded: that attempt must still count (no upper time bound).
+\set e '00000000-0000-0000-0000-0000000011e1'
+\set e0 '2026-12-12 18:00+09'
+INSERT INTO auth.users (id) VALUES (:'e');
+INSERT INTO avatar_upload_attempts (user_id, created_at)
+SELECT :'e'::uuid, :'e0'::timestamptz - interval '10 minutes' FROM generate_series(1, 19)
+UNION ALL SELECT :'e', :'e0'::timestamptz + interval '200 milliseconds';
+SELECT is(pg_temp.reserve(:'e', 'e1', :'e0')->>'status', 'attempt_limit',
+  'An attempt recorded just after this request''s p_now still counts');
 
 -- After a 422 a new reservation is a new attempt; after a success the place is free but counted.
 \set b0 '2026-12-12 15:00+09'

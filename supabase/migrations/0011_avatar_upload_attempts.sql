@@ -110,11 +110,12 @@ BEGIN
   END IF;
 
   -- 4. New reservations in the last window. An attempt exactly p_attempt_window old no longer counts.
+  -- No upper bound on created_at: p_now defaults to now() (transaction start), so a request that waited
+  -- for the lock can be "older" than the attempt the previous holder just recorded; that one counts too.
   SELECT count(*), min(created_at) INTO v_attempts, v_first_attempt
   FROM public.avatar_upload_attempts
   WHERE user_id = p_user_id
-    AND created_at > p_now - p_attempt_window
-    AND created_at <= p_now;
+    AND created_at > p_now - p_attempt_window;
 
   IF v_attempts >= GREATEST(COALESCE(p_max_attempts, 20), 1) THEN
     RETURN jsonb_build_object(
