@@ -57,7 +57,7 @@
 
 - [ ] T014 [P] [US6] `frontend/src/pages/FortunePage.tsx` と `frontend/src/avatar/renderStill.ts` に静止チェキ・本文・状態表示、初回生成失敗の再試行と、同じ入力で行う画像だけの再試行を実装する。依存 T004、許諾済みまたは架空の素材。実接続は T013、T015。描画入力は `render.pose`（`staticPose`・`camera`・`backgroundId`）、fixtureは `contracts/fixtures/`。旧ポーズ（`staticPose: null`）は本文だけを表示する。
 - [x] T014a [US6] `supabase/migrations/0005_static_pose_render.sql` で `pose_versions.display_settings` に素材の `poseId`・静止ポーズJSON・カメラ設定・背景IDを格納し（CHECK制約で形を固定）、`GET /fortunes/latest` の `render.pose` を `{ scenarioId, poseId, cameraId, backgroundId, camera, staticPose }` にする。1行＝1シチュエーション。開発用の架空ポーズは `supabase/seeds/dev/`。試験は `supabase/tests/static_pose_render.test.sql`・`static_pose_smoke.py`。[ポーズの描画データ契約](contracts/pose-render.md)
-- [ ] T014b [US6] ポーズ定義JSONから検証済みSQLを作る一括登録スクリプト（仕様は[ポーズの描画データ契約](contracts/pose-render.md#正式なポーズの一括登録スクリプトは別pr)）と、ポーズ抽選の改善（シチュエーション数の偏り・時間帯）。別PR
+- [x] T014b [US6] ポーズ定義JSONから検証済みSQLを作る一括登録スクリプト（仕様は[ポーズの描画データ契約](contracts/pose-render.md#正式なポーズの一括登録)）と、初回・日次で共通の二段階抽選（素材単位、その後シチュエーション単位）。
 - [x] T015 [US6] `supabase/functions/otuge-api/fortune.ts` で公開済み最新分の取得を実装する。利用者JWTから生成枠へ直接アクセスできず、公開前の画像取得・一覧・署名URL発行も不可であることを `supabase/tests/fortune_visibility.test.sql` で確認する。依存 T005、T006、T013。
 - [ ] T016 [US6] `tests/e2e/first-fortune.spec.ts` と `specs/002-oracle-web-mvp/quickstart.md` に初回通しの確認結果を残す。12/10に実機の変換・本人静止画・LLM本文を確認する。依存 T007〜T015、開発用Supabase、#6 の初回素材と選定済みLLM。
 

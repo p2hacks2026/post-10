@@ -61,21 +61,24 @@ test('DB: 実際のマイグレーションを適用したDBで生成SQLを実�
     assert.equal(mustPsql("SELECT bool_and(public.otuge_pose_render_settings_is_valid(display_settings)) FROM public.pose_versions WHERE pose_id LIKE 'scn\\_%'"), 't');
   });
 
-  await t.test('開発用seed（static_pose_dev.sql）と同じ内容のサンプルは、seedの後に適用しても何も変えずに成功する', (t) => {
+  await t.test('利用条件が同じID・版で異なる場合は中止する', (t) => {
     reset();
     mustPsql(fs.readFileSync(path.join(REPO_ROOT, 'supabase', 'seeds', 'dev', 'static_pose_dev.sql'), 'utf8'));
-    const before = mustPsql("SELECT string_agg(id::text || created_at::text, ',' ORDER BY pose_id) FROM public.pose_versions WHERE pose_id LIKE 'scn\\_%'");
-    const r = psql(sqlFor(t));
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(mustPsql("SELECT string_agg(id::text || created_at::text, ',' ORDER BY pose_id) FROM public.pose_versions WHERE pose_id LIKE 'scn\\_%'"), before);
+    const before = state();
+    mustPsql(sqlFor(t));
+    assert.deepEqual(state(), before, '既存の開発用seedと同じ行は再登録できる');
+    const r = psql(sqlFor(t, { edit: (m) => { m.poses[0].licenseNote = '別の利用条件'; } }));
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /license_note/);
+    assert.deepEqual(state(), before);
   });
 
   await t.test('日本語・改行・引用符・バックスラッシュ・絵文字がそのまま保存される', (t) => {
     reset();
     const tricky = "朝の'改札'で\n深呼吸。\"引用\" \\n $$ $otuge$ ; DROP TABLE x; -- 🌅";
-    const r = psql(sqlFor(t, { edit: (m) => { m.scenarios[0].draftBody = tricky; } }));
+    const r = psql(sqlFor(t, { edit: (m) => { m.scenarios[0].description = tricky; } }));
     assert.equal(r.status, 0, r.stderr);
-    const got = mustPsql("SELECT encode(convert_to(draft_body, 'UTF8'), 'base64') FROM public.pose_versions WHERE pose_id = 'scn_dev_apose_station'");
+    const got = mustPsql("SELECT encode(convert_to(description, 'UTF8'), 'base64') FROM public.pose_versions WHERE pose_id = 'scn_dev_apose_station'");
     assert.equal(Buffer.from(got.replaceAll('\n', ''), 'base64').toString('utf8'), tricky);
   });
 
@@ -124,6 +127,26 @@ test('DB: 実際のマイグレーションを適用したDBで生成SQLを実�
     assert.deepEqual(state(), ['scn_dev_apose_evening:1:true', 'scn_dev_apose_station:1:true', 'scn_dev_apose_station:2:false', 'scn_dev_apose_station:3:false']);
   });
 
+  await t.test('検証記録なしの新版（--allow-provisional）は配信対象にならず、配信中の正式版も無効化しない', (t) => {
+    reset();
+    mustPsql(sqlFor(t));
+    const unverified = sqlFor(t, { checks: false, edit: (m) => {
+      m.scenarios = [scenario(m, { revision: 2, draftBody: '検証記録なしの版2。' }), scenario(m, { scenarioId: 'scn_dev_unverified_new' })];
+    } }, { allowProvisional: true });
+    const r = psql(unverified);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(state(), ['scn_dev_apose_evening:1:true', 'scn_dev_apose_station:1:true', 'scn_dev_apose_station:2:false', 'scn_dev_unverified_new:1:false']);
+  });
+
+  await t.test('1つのシナリオに有効な版を2つ作る手作業の更新は、DBの一意制約（0008）で拒否される', (t) => {
+    reset();
+    mustPsql(sqlFor(t, { edit: (m) => { m.scenarios.push(scenario(m, { revision: 2, draftBody: '版2。' })); } }));
+    const r = psql("UPDATE public.pose_versions SET is_active = true WHERE pose_id = 'scn_dev_apose_station' AND revision = 1");
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /pose_versions_one_active_revision/);
+    assert.deepEqual(state().filter((s) => s.startsWith('scn_dev_apose_station')), ['scn_dev_apose_station:1:false', 'scn_dev_apose_station:2:true']);
+  });
+
   await t.test('古い版のSQLを後から再適用しても、配信中の最新版は変わらない', (t) => {
     reset();
     const v1 = sqlFor(t);
@@ -169,25 +192,17 @@ test('DB: 実際のマイグレーションを適用したDBで生成SQLを実�
     assert.deepEqual(state(), before, '版2の登録も、版1の無効化も取り消される');
   });
 
-  await t.test('出典確認後の有効化（README の手順B）で、最新版だけが配信対象になり、再適用しても変わらない', (t) => {
+  await t.test('利用条件確認後は新版を有効にし、未確認の旧版は再適用しても無効のまま', (t) => {
     reset();
-    const pending = sqlFor(t, { edit: (m) => { m.poses[0].licenseStatus = 'pending'; m.scenarios.push(scenario(m, { revision: 2, draftBody: '版2。' })); } });
+    const pending = sqlFor(t, { edit: (m) => { m.poses[0].licenseStatus = 'pending'; } });
     mustPsql(pending);
     assert.ok(state().every((s) => s.endsWith(':false')));
-    mustPsql(`BEGIN;
-      UPDATE public.pose_versions SET license_note = '確認済み', credit_text = 'クレジット'
-      WHERE display_settings->>'poseId' = 'pose_dev_apose';
-      WITH latest AS (
-        SELECT DISTINCT ON (pose_id) pose_id, revision FROM public.pose_versions
-        WHERE display_settings->>'poseId' = 'pose_dev_apose' ORDER BY pose_id, revision DESC)
-      UPDATE public.pose_versions p SET is_active = (p.revision = l.revision) FROM latest l WHERE p.pose_id = l.pose_id;
-      COMMIT;`);
-    assert.deepEqual(state(), ['scn_dev_apose_evening:1:true', 'scn_dev_apose_station:1:false', 'scn_dev_apose_station:2:true']);
-    const again = psql(pending);
-    assert.equal(again.status, 0, again.stderr);
-    assert.match(again.stderr, /出典・クレジットが入力と違います。登録済みの値をそのまま残します/);
-    assert.deepEqual(state(), ['scn_dev_apose_evening:1:true', 'scn_dev_apose_station:1:false', 'scn_dev_apose_station:2:true']);
-    assert.equal(mustPsql("SELECT DISTINCT license_note FROM public.pose_versions WHERE pose_id LIKE 'scn\\_%'"), '確認済み');
+    mustPsql(sqlFor(t, { edit: (m) => {
+      m.poses[0].licenseNote = '架空データの利用条件を確認済み';
+      m.scenarios = [scenario(m, { revision: 2 })];
+    } }));
+    mustPsql(pending);
+    assert.deepEqual(state(), ['scn_dev_apose_evening:1:false', 'scn_dev_apose_station:1:false', 'scn_dev_apose_station:2:true']);
   });
 
   await t.test('psql の ON_ERROR_STOP なしで流しても（SQL Editor 相当）、エラー後の COMMIT は取り消しになる', (t) => {

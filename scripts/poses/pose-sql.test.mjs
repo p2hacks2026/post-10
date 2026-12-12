@@ -20,9 +20,9 @@ test('正常な正式納品: 1ポーズ2シナリオがそのまま配信対象�
   assert.equal(plan.summary.poses, 1);
   assert.equal(plan.summary.scenarios, 2);
   const sql = generateSql(plan);
-  assert.match(sql, /^BEGIN;$/m);
+  assert.match(sql, /^BEGIN ISOLATION LEVEL READ COMMITTED;$/m);
   assert.match(sql, /^COMMIT;$/m);
-  assert.ok(sql.indexOf('BEGIN;') < sql.indexOf('INSERT INTO public.pose_versions') && sql.indexOf('INSERT INTO public.pose_versions') < sql.indexOf('COMMIT;'));
+  assert.ok(sql.indexOf('BEGIN ISOLATION LEVEL READ COMMITTED;') < sql.indexOf('INSERT INTO public.pose_versions') && sql.indexOf('INSERT INTO public.pose_versions') < sql.indexOf('COMMIT;'));
   assert.match(sql, /ON CONFLICT \(pose_id, revision\) DO NOTHING/);
   assert.doesNotMatch(sql, /DELETE|TRUNCATE|DROP TABLE/i, '既存データを削除しない');
   assert.ok(!sql.includes(d.dir), '納品フォルダの絶対パスをSQLに書かない');
@@ -221,7 +221,7 @@ test('同じシナリオの複数の版を同時に入れると、最新の有�
 
 test('日本語・改行・引用符・バックスラッシュ・絵文字を安全にSQLへ埋め込む', (t) => {
   const tricky = "朝の'改札'で\n深呼吸。\"引用\" \\n $$ $otuge$ ; DROP TABLE x; -- 🌅";
-  const d = makeDelivery(t, { edit: (m) => { m.scenarios[0].draftBody = tricky; m.scenarios[0].description = "説明に ' と \\ と\r\n改行"; } });
+  const d = makeDelivery(t, { edit: (m) => { m.scenarios[0].description = tricky; } });
   const sql = generateSql(planDelivery(d.manifestFile));
   assert.ok(sql.includes(sqlString(tricky)));
   assert.equal(sqlString("a'b"), "'a''b'");
@@ -279,4 +279,71 @@ test('CLI: リポジトリの中でGitの管理対象になる場所には出力
   assert.equal(r.status, 2);
   assert.match(r.stderr, /Gitの管理対象になりえます/);
   assert.ok(!fs.existsSync(path.join(REPO_ROOT, 'docs', 'register-poses.sql')));
+});
+
+test('CLI: --manifest-only は廃止。検証記録なしでは --validate-only でも --out でも受け付けない', (t) => {
+  const d = makeDelivery(t, { checks: false });
+  const out = path.join(tmpDir(t), 'register-poses.sql');
+  for (const args of [['--manifest-only', '--validate-only'], ['--manifest-only', '--out', out], ['--manifest-only', '--allow-provisional', '--out', out]]) {
+    const r = cli('--manifest', d.manifestFile, ...args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, /--manifest-only は廃止/);
+    assert.doesNotMatch(r.stdout, /配信対象の予定/);
+  }
+  assert.ok(!fs.existsSync(out), 'SQLを作らない');
+});
+
+test('CLI: 検証記録なしは配信対象にできない（--validate-only はエラー、--allow-provisional は全件配信対象外）', (t) => {
+  const d = makeDelivery(t, { checks: false });
+  const v = cli('--manifest', d.manifestFile, '--validate-only');
+  assert.equal(v.status, 1);
+  assert.match(v.stderr, /検証記録（check-results.json）がありません/);
+  assert.doesNotMatch(v.stdout, /正式納品/);
+  const out = path.join(tmpDir(t), 'register-poses.sql');
+  const p = cli('--manifest', d.manifestFile, '--allow-provisional', '--out', out);
+  assert.equal(p.status, 0, p.stderr);
+  assert.match(p.stdout, /納品の種別: 検証記録なし（すべて配信対象外）/);
+  assert.match(p.stdout, /配信対象の予定: 0件/);
+  const sql = fs.readFileSync(out, 'utf8');
+  assert.match(sql, /納品の種別: unverified/);
+  assert.doesNotMatch(sql.slice(sql.indexOf('INSERT INTO otuge_pose_import'), sql.indexOf('-- 1. ')), /, true, /, 'SQLの入力行はすべて is_active = false');
+});
+
+test('CLI: 仮納品は --validate-only でも配信対象として表示しない', (t) => {
+  const d = makeDelivery(t, { checksOpts: { mode: 'provisional', avatars: 1 } });
+  const r = cli('--manifest', d.manifestFile, '--validate-only');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /仮納品.*登録しません/);
+  const ok = cli('--manifest', d.manifestFile, '--validate-only', '--allow-provisional');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /納品の種別: 仮納品（すべて配信対象外）/);
+  assert.match(ok.stdout, /配信対象の予定: 0件/);
+});
+
+test('原案の日時、マークアップ、未置換テンプレートを拒否し、短い原案は許容する', (t) => {
+  for (const body of ['１２月３日 １７：００、寝ている。', '午後3時に寝ている。', '{{予言原案}}', '**寝ている。**', '行1\n行2']) {
+    const d = makeDelivery(t, { edit: (m) => { m.scenarios[0].draftBody = body; } });
+    assert.ok(errorsOf(() => planDelivery(d.manifestFile)).some((e) => e.includes('scenarios[0].draftBody')));
+  }
+  const d = makeDelivery(t, { edit: (m) => { m.scenarios[0].draftBody = '寝ている。'; } });
+  assert.equal(planDelivery(d.manifestFile).summary.active, 2);
+});
+
+test('参照不整合、シナリオ版の重複、不正なボーンと四元数を拒否する', (t) => {
+  const d = makeDelivery(t, { edit: (m, dir) => {
+    m.scenarios.push(scenario(m, { poseId: 'pose_missing' }));
+    const invalidPose = otherPose();
+    invalidPose.bones.unknown = [0, 0, 0, 1];
+    invalidPose.bones.hips = [0, 0, 0, 2];
+    writeJson(path.join(dir, 'poses', 'pose_dev_apose.json'), invalidPose);
+  } });
+  const errors = errorsOf(() => planDelivery(d.manifestFile)).join('\n');
+  for (const message of ['pose_missing', '重複', 'unknown', 'hips の四元数']) assert.ok(errors.includes(message), errors);
+});
+
+test('過大な入力と丸め後に無効になるカメラを拒否する', (t) => {
+  const oversized = makeDelivery(t, { edit: (m) => { m.scenarios[0].description = 'x'.repeat(1024 * 1024); } });
+  assert.match(errorsOf(() => planDelivery(oversized.manifestFile)).join('\n'), /1 MiB/);
+  const invalidCamera = makeDelivery(t, { edit: (m) => { m.scenarios[0].camera.near = 1e-8; } });
+  assert.match(errorsOf(() => planDelivery(invalidCamera.manifestFile)).join('\n'), /scenarios\[0\].display_settings.*near/);
 });
