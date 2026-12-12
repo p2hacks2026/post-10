@@ -1,6 +1,6 @@
 // 静止ポーズの抽出と適用（ブラウザ用ESM）。
 // 抽出（extractStaticPoseFromFBX）は 2026-12-10〜11 の9ポーズ・プランク検証で使ったローカル検証ツールの実装を移植したもの。
-// applyPoseApp は frontend/src/avatar/renderStill.ts の applyPose と同じ処理（本番アプリでの見え方の確認用）。
+// applyPoseApp は frontend/src/avatar/renderStill.ts の applyPose と同じ処理（本番アプリでの見え方の確認用）。PR #91（664d11c）の VRM 0.x 補正に合わせた。
 import * as THREE from 'three';
 
 /**
@@ -216,17 +216,21 @@ export function applyPoseReference(avatar, pose) {
 export function applyPoseApp(avatar, pose, humanoidBoneNames) {
   const vrm = avatar.character.currentVrm;
   const { humanoid, hipPos0 } = vrm;
+  // PR #91（shun-god）の renderStill.ts と同じ: VRM 0.x だけ四元数の X・Z と腰の水平移動の符号を反転する（1.0・不明は変換しない）
+  const xzSign = vrm.meta?.metaVersion === '0' ? -1 : 1;
   for (const [name, rotation] of Object.entries(pose.bones)) {
     if (!humanoidBoneNames.has(name)) continue;
-    humanoid.getNormalizedBoneNode(name)?.quaternion.fromArray(rotation).normalize();
+    const [x, y, z, w] = rotation;
+    humanoid.getNormalizedBoneNode(name)?.quaternion.set(xzSign * x, y, xzSign * z, w).normalize();
   }
   const hips = humanoid.getNormalizedBoneNode('hips');
   if (hips && pose.hipsPosition) {
     const { yRatio, inPlace, xzRatio } = pose.hipsPosition;
     hips.position.y = hipPos0.y * yRatio;
     if (inPlace || xzRatio) {
-      hips.position.x = hipPos0.x + (inPlace ? 0 : (xzRatio?.[0] ?? 0) * hipPos0.y);
-      hips.position.z = hipPos0.z + (inPlace ? 0 : (xzRatio?.[1] ?? 0) * hipPos0.y);
+      const xzScale = inPlace ? 0 : xzSign * hipPos0.y;
+      hips.position.x = hipPos0.x + (xzRatio?.[0] ?? 0) * xzScale;
+      hips.position.z = hipPos0.z + (xzRatio?.[1] ?? 0) * xzScale;
     }
   }
   humanoid.update();

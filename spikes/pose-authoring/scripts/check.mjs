@@ -96,6 +96,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const s = summarize(results);
   console.log(`\n${s.table}\n`);
   if (s.clipped) console.log('要確認: 見切れ・写っていない画像があります。カメラを選び直してください。');
-  if (s.parityNg) console.log('参考: 「現在の本番方式」の画像が正しい姿勢と違います。FE側の既知の課題（README の「既知の課題」）で、デザイナー側の作業は不要です。');
+  if (s.parityNg) console.log('参考: 「現在の本番方式」の画像が正しい姿勢と違います。本番方式は PR #91 の処理に合わせてあり、通常は一致します。BE担当（issy-088）に知らせてください（素材の作り直しは不要）。');
   console.log(`一覧画像は local-data/work/checks/<シチュエーション>/_sheet.png にあります。`);
 }
