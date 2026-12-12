@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import type { FormEvent } from 'react'
+import { PushSettings } from '../push/PushControls'
 import { useRuntime } from '../api/runtime'
 import { ApiError, isProfileComplete } from '../api/types'
 import { AppLink } from '../components/AppLink'
@@ -132,6 +133,7 @@ export function EditProfile({ me }: { me: Me }) {
           </p>
         </section>
 
+        <PushSettings />
         {(!saved.consent.accepted || !isProfileComplete(saved.profile)) && (
           <section className="edit__notice" aria-labelledby="reconsent-title">
             <h2 id="reconsent-title">登録内容の確認が必要です</h2>

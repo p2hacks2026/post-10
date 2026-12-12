@@ -115,13 +115,23 @@ export interface ErrorResponse {
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly payload: ErrorResponse) {
+  constructor(readonly status: number, readonly payload: ErrorResponse, readonly retryAfter?: string | null) {
     super(payload.code)
     this.name = 'ApiError'
   }
 }
 
+export type PushConfig = { available: true; publicKey: string } | { available: false; publicKey: null }
+export type PushRegistration = { subscriptionId: string; enabled: true }
+export interface PushApi {
+  config(): Promise<PushConfig>
+  status(endpoint: string): Promise<PushRegistration | { subscriptionId: null; enabled: false }>
+  register(subscription: PushSubscriptionJSON): Promise<PushRegistration>
+  remove(id: string): Promise<{ enabled: false }>
+}
+
 export interface OtugeApi {
+  push?: PushApi
   getMe(): Promise<Me>
   saveProfile(profile: ProfileInput): Promise<Profile>
   getConsent(): Promise<ConsentNotice>
