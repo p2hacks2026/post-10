@@ -5,7 +5,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
 SET LOCAL search_path TO public, extensions;
 SET LOCAL timezone TO 'UTC';
-SELECT plan(142);
+SELECT plan(176);
 
 \set a '00000000-0000-0000-0000-0000000006a1'
 \set b '00000000-0000-0000-0000-0000000006b1'
@@ -116,7 +116,7 @@ SELECT pg_temp.completed_user(:'a', '2026-12-11');
 
 SELECT is(reserve_daily_fortune_slot(:'a', '2026-12-11 12:00+09', 0)->>'reason', 'initial_not_before_today',
   'No daily slot on the initial success day');
-SELECT is(run_daily_fortune_maintenance(500, '2026-12-11 23:59+09')->>'reserved', '0',
+SELECT is(run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-11 23:59+09')->>'reserved', '0',
   'The batch reserves nothing on the initial success day');
 SELECT is(pg_temp.daily_count(:'a'), 0::bigint, 'No daily row exists on the initial success day');
 
@@ -137,7 +137,7 @@ SELECT is((SELECT last_daily_scheduled_date FROM user_delivery_states WHERE user
 
 SELECT is(reserve_daily_fortune_slot(:'a', '2026-12-12 00:06+09', 0)->>'reason', 'already_reserved_today',
   'A duplicate reservation (second Cron) is refused');
-SELECT is(run_daily_fortune_maintenance(500, '2026-12-12 00:06+09')->>'reserved', '0',
+SELECT is(run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-12 00:06+09')->>'reserved', '0',
   'A repeated batch reserves nothing more');
 SELECT is(pg_temp.daily_count(:'a'), 1::bigint, 'Still exactly one daily slot for A on 12/12');
 SELECT throws_ok($$INSERT INTO fortune_slots (user_id, slot_kind, publish_date, target_date, scheduled_generate_at, scheduled_publish_at)
@@ -152,11 +152,11 @@ SELECT throws_ok($$INSERT INTO fortune_slots (user_id, slot_kind, publish_date, 
 -- age sent is the age on the target day (34), not on the claim day (33).
 UPDATE profiles SET occupation = '編集後の職業', gender = 'その他', birth_date = '1992-12-13' WHERE user_id = :'a';
 
-SELECT ok(NOT (:'a' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users(20, '2026-12-12 17:14:59+09')))),
+SELECT ok(NOT (:'a' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users('notice', 'fields', 20, '2026-12-12 17:14:59+09')))),
   'A is not claimable before 17:15');
 SELECT is(claim_daily_fortune_slot(:'a', 'notice', 'fields', 600, '2026-12-12 17:14:59+09')->>'reason', 'too_early',
   'Claim before the start window is refused');
-SELECT ok(:'a' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users(20, '2026-12-12 17:15+09'))),
+SELECT ok(:'a' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users('notice', 'fields', 20, '2026-12-12 17:15+09'))),
   'A is claimable from 17:15');
 
 SELECT claim_daily_fortune_slot(:'a', 'notice', 'fields', 600, '2026-12-12 17:15+09') AS claim_a \gset
@@ -174,7 +174,7 @@ SELECT ok((SELECT profile_snapshot::text NOT LIKE '%1992-12-13%' FROM fortune_ge
   WHERE fortune_slot_id = (:'claim_a'::jsonb->>'slot_id')::uuid), 'A: the frozen input has no birth date');
 SELECT is(claim_daily_fortune_slot(:'a', 'notice', 'fields', 600, '2026-12-12 17:15:01+09')->>'reason', 'not_scheduled',
   'A duplicate claim (second Cron) gets no run right');
-SELECT ok(NOT (:'a' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users(20, '2026-12-12 17:15:01+09')))),
+SELECT ok(NOT (:'a' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users('notice', 'fields', 20, '2026-12-12 17:15:01+09')))),
   'A claimed slot is no longer listed');
 
 -- Edit after the claim: the frozen input is not changed; the next day uses it.
@@ -196,20 +196,20 @@ SELECT is(complete_daily_fortune_slot(:'slot_a', :'a', :'token_a', :gen_a, '別�
 
 SELECT isnt(pg_temp.latest(:'a', '2026-12-12 17:59:59+09')->'fortune'->>'id', :'slot_a',
   'A: the ready result is not visible just before 18:00');
-SELECT is(publish_daily_fortune_slot(:'a', '2026-12-12 17:59:59+09')->>'reason', 'too_early',
+SELECT is(publish_daily_fortune_slot(:'a', 'notice', 'fields', '2026-12-12 17:59:59+09')->>'reason', 'too_early',
   'A: publishing at 17:59:59 is refused');
-SELECT is(run_daily_fortune_maintenance(500, '2026-12-12 17:59:59+09')->>'published', '0',
+SELECT is(run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-12 17:59:59+09')->>'published', '0',
   'The batch at 17:59:59 publishes nothing');
-SELECT is(run_daily_fortune_maintenance(500, '2026-12-12 18:00+09')->>'published', '1',
+SELECT is(run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-12 18:00+09')->>'published', '1',
   'The batch at 18:00 publishes A');
 SELECT is((pg_temp.daily(:'a')).status, 'published', 'A: slot is published');
 SELECT is((pg_temp.daily(:'a')).published_at, '2026-12-12 18:00+09'::timestamptz, 'A: published at 18:00');
 SELECT is(pg_temp.latest(:'a', '2026-12-12 18:00+09')->'fortune'->>'id', :'slot_a', 'A: the daily result is the latest');
 SELECT is(pg_temp.latest(:'a', '2026-12-12 18:00+09')->'fortune'->>'publishDate', '2026-12-12', 'A: publishDate 12/12');
 SELECT is(pg_temp.latest(:'a', '2026-12-12 18:00+09')->'fortune'->>'targetDate', '2026-12-13', 'A: targetDate 12/13');
-SELECT is(run_daily_fortune_maintenance(500, '2026-12-12 18:01+09')->>'published', '0',
+SELECT is(run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-12 18:01+09')->>'published', '0',
   'A repeated batch does not publish again');
-SELECT is(publish_daily_fortune_slot(:'a', '2026-12-12 18:01+09')->>'reason', 'not_ready',
+SELECT is(publish_daily_fortune_slot(:'a', 'notice', 'fields', '2026-12-12 18:01+09')->>'reason', 'not_ready',
   'A direct second publish is refused');
 
 -- Retention: the replaced initial result is removed and its image is queued for Storage removal.
@@ -244,22 +244,22 @@ SELECT is(pg_temp.run(:'d', '2026-12-12 21:10+09', '2026-12-12 21:30+09')->>'pub
 SELECT is(pg_temp.run(:'c', '2026-12-12 21:10+09', '2026-12-12 21:59:30+09')->>'published', 'true',
   'C: a body confirmed at 21:59 after the publish time is published at once');
 -- E: generation start deadline (publish 21:55 -> start until the 21:25 minute).
-SELECT ok(:'e' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users(20, '2026-12-12 21:25:59+09'))),
+SELECT ok(:'e' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users('notice', 'fields', 20, '2026-12-12 21:25:59+09'))),
   'E: still claimable during 21:25');
-SELECT ok(NOT (:'e' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users(20, '2026-12-12 21:26+09')))),
+SELECT ok(NOT (:'e' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users('notice', 'fields', 20, '2026-12-12 21:26+09')))),
   'E: not claimable from 21:26');
 SELECT is(claim_daily_fortune_slot(:'e', 'notice', 'fields', 600, '2026-12-12 21:26+09')->>'reason',
   'start_deadline_passed', 'E: a claim after the start deadline is refused');
-SELECT run_daily_fortune_maintenance(500, '2026-12-12 21:26+09');
+SELECT run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-12 21:26+09');
 SELECT is(pg_temp.daily_count(:'e'), 0::bigint, 'E: the slot that missed its start window is discarded');
 SELECT is(reserve_daily_fortune_slot(:'e', '2026-12-12 21:27+09', 0)->>'reason', 'already_reserved_today',
   'E: the discarded day is not reserved again');
 
-SELECT ok(publish_daily_fortune_slot(:'b', '2026-12-12 21:59:59+09')->>'published' = 'true',
+SELECT ok(publish_daily_fortune_slot(:'b', 'notice', 'fields', '2026-12-12 21:59:59+09')->>'published' = 'true',
   'B: publishing at 21:59:59 succeeds');
-SELECT is(publish_daily_fortune_slot(:'d', '2026-12-12 22:00+09')->>'reason', 'publish_deadline_passed',
+SELECT is(publish_daily_fortune_slot(:'d', 'notice', 'fields', '2026-12-12 22:00+09')->>'reason', 'publish_deadline_passed',
   'D: publishing at 22:00 is refused');
-SELECT is((run_daily_fortune_maintenance(500, '2026-12-12 22:00+09')->>'published')::int, 0,
+SELECT is((run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-12 22:00+09')->>'published')::int, 0,
   'The batch at 22:00 publishes nothing');
 SELECT is(pg_temp.daily_count(:'d'), 0::bigint, 'D: the unpublished slot is discarded at 22:00');
 SELECT isnt(pg_temp.latest(:'d', '2026-12-12 22:00+09')->'fortune'->>'publishDate', '2026-12-12',
@@ -271,7 +271,7 @@ SELECT reserve_daily_fortune_slot(:'f', '2026-12-12 00:05+09', :r2155);
 SELECT is(pg_temp.run(:'f', '2026-12-12 21:10+09', '2026-12-12 22:00+09')->>'reason', 'publish_deadline_passed',
   'F: a body confirmed at 22:00 is refused');
 SELECT is((pg_temp.daily(:'f')).status, 'failed', 'F: the run is failed (no retry)');
-SELECT run_daily_fortune_maintenance(500, '2026-12-12 22:01+09');
+SELECT run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-12 22:01+09');
 SELECT is(pg_temp.daily_count(:'f'), 0::bigint, 'F: the failed slot is discarded');
 
 -- ============================================================================
@@ -290,7 +290,7 @@ SELECT is(complete_daily_fortune_slot((:'claim_g'::jsonb->>'slot_id')::uuid, :'g
 SELECT is(claim_daily_fortune_slot(:'g', 'notice', 'fields', 600, '2026-12-13 00:02+09')->>'reason', 'no_slot',
   'G: the 12/12 slot is never claimed on 12/13');
 
-SELECT run_daily_fortune_maintenance(500, '2026-12-13 00:05+09') AS m13 \gset
+SELECT run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-13 00:05+09') AS m13 \gset
 SELECT ok((:'m13'::jsonb->>'reserved')::int >= 1, 'The 12/13 batch reserves the new day');
 SELECT is((SELECT count(*) FROM fortune_slots WHERE slot_kind = 'daily' AND status <> 'published'
   AND publish_date = '2026-12-12'), 0::bigint, 'No unpublished 12/12 slot survives into 12/13');
@@ -329,14 +329,14 @@ SELECT is(pg_temp.latest(:'h', '2026-12-13 17:59+09'), '{"status": "waiting"}'::
 SELECT is(pg_temp.run(:'h', '2026-12-13 17:15+09', '2026-12-13 17:30+09')->>'completed', 'true', 'H: 12/13 body confirmed');
 SELECT is(pg_temp.latest(:'h', '2026-12-13 17:59+09'), '{"status": "waiting"}'::jsonb,
   'H: still waiting until the new result is published');
-SELECT is(publish_daily_fortune_slot(:'h', '2026-12-13 18:00+09')->>'published', 'true', 'H: published at 18:00 on 12/13');
+SELECT is(publish_daily_fortune_slot(:'h', 'notice', 'fields', '2026-12-13 18:00+09')->>'published', 'true', 'H: published at 18:00 on 12/13');
 SELECT is(pg_temp.latest(:'h', '2026-12-13 18:00+09')->>'status', 'published', 'H: the new result is shown');
 SELECT is(pg_temp.latest(:'h', '2026-12-13 18:00+09')->'fortune'->>'publishDate', '2026-12-13', 'H: it is the 12/13 result');
 
 -- A stopped user is never reserved by the batch.
 SELECT pg_temp.completed_user(:'i', '2026-12-11');
 SELECT set_delivery_enabled(:'i', false, '2026-12-11 20:00+09');
-SELECT run_daily_fortune_maintenance(500, '2026-12-12 00:05+09');
+SELECT run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-12 00:05+09');
 SELECT is(pg_temp.daily_count(:'i'), 0::bigint, 'I: no slot is reserved while stopped');
 
 -- ============================================================================
@@ -351,11 +351,11 @@ SELECT claim_daily_fortune_slot(:'j', 'notice', 'fields', 30, '2026-12-13 17:15+
 SELECT is(complete_daily_fortune_slot((:'claim_j'::jsonb->>'slot_id')::uuid, :'j', (:'claim_j'::jsonb->>'run_token')::uuid,
   (:'claim_j'::jsonb->>'generation')::bigint, '本文。', 'llm', NULL, 'notice', 'fields', '2026-12-13 17:16+09')->>'reason',
   'stale_run', 'J: a result after the lease expired is refused');
-SELECT ok(NOT (:'j' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users(20, '2026-12-13 17:16+09')))),
+SELECT ok(NOT (:'j' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users('notice', 'fields', 20, '2026-12-13 17:16+09')))),
   'J: an expired run is not offered for another claim');
 SELECT is(claim_daily_fortune_slot(:'j', 'notice', 'fields', 600, '2026-12-13 17:16+09')->>'reason', 'not_scheduled',
   'J: the same inputs are not claimed (and sent) again');
-SELECT run_daily_fortune_maintenance(500, '2026-12-13 17:16+09');
+SELECT run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-13 17:16+09');
 SELECT is(pg_temp.daily_count(:'j'), 0::bigint, 'J: the expired run is discarded');
 SELECT is(reserve_daily_fortune_slot(:'j', '2026-12-13 17:17+09', 0)->>'reason', 'already_reserved_today',
   'J: the dropped day is not reserved again');
@@ -371,7 +371,7 @@ SELECT is(claim_daily_fortune_slot(:'k', 'notice', 'fields', 600, '2026-12-13 17
   'K: no claim without the current consent');
 SELECT is((SELECT count(*) FROM fortune_generation_inputs gi JOIN fortune_slots fs ON fs.id = gi.fortune_slot_id
   WHERE fs.user_id = :'k' AND fs.slot_kind = 'daily'), 0::bigint, 'K: no input is frozen');
-SELECT run_daily_fortune_maintenance(500, '2026-12-13 17:31+09');
+SELECT run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-13 17:31+09');
 SELECT is(pg_temp.daily_count(:'k'), 0::bigint, 'K: the slot is discarded after the start deadline');
 
 -- Incomplete profile (no gender / birth date, e.g. registered before 0006): nothing is fixed or sent.
@@ -474,12 +474,139 @@ SELECT ok(EXISTS (SELECT 1 FROM fortune_slots fs JOIN user_delivery_states d ON 
   WHERE d.user_id = :'i'), 'I: the hidden latest result of a stopped user is kept');
 
 -- ============================================================================
+-- 9b. Consent withdrawn after the body is ready, before the publish time (review P1)
+-- ============================================================================
+-- Day 2026-12-14, publish 18:00. 17:15 claim, 17:16 ready, 17:30 consent changes, 18:00 due.
+-- P: consent row removed. Q: required version raised (config v3), user still on the old one.
+-- R: re-consented to v3 after the body was generated under the old version. S: control.
+\set p '00000000-0000-0000-0000-000000000621'
+\set q '00000000-0000-0000-0000-000000000622'
+\set r '00000000-0000-0000-0000-000000000623'
+\set s '00000000-0000-0000-0000-000000000624'
+SELECT pg_temp.completed_user(u, '2026-12-11') FROM unnest(ARRAY[:'p', :'q', :'r', :'s']::uuid[]) AS u;
+SELECT reserve_daily_fortune_slot(u, '2026-12-14 00:05+09', :r1800)
+FROM unnest(ARRAY[:'p', :'q', :'r', :'s']::uuid[]) AS u \g /dev/null
+SELECT is((SELECT count(*) FROM unnest(ARRAY[:'p', :'q', :'r', :'s']::uuid[]) AS u
+  WHERE pg_temp.run(u, '2026-12-14 17:15+09', '2026-12-14 17:16+09')->>'completed' = 'true'), 4::bigint,
+  'P1: four bodies are ready at 17:16');
+SELECT latest_fortune_slot_id AS p_prev FROM user_delivery_states WHERE user_id = :'p' \gset
+SELECT (pg_temp.daily(:'p')).id AS p_slot, (pg_temp.daily(:'q')).id AS q_slot, (pg_temp.daily(:'r')).id AS r_slot \gset
+
+-- 17:30
+DELETE FROM llm_consents WHERE user_id = :'p';
+UPDATE llm_consents SET notice_version = 'notice-v3', allowed_fields_version = 'fields-v3' WHERE user_id = :'r';
+
+-- 18:00: Q and R are checked against the raised version, P and S by the batch with the current one.
+SELECT is(publish_daily_fortune_slot(:'q', 'notice-v3', 'fields-v3', '2026-12-14 18:00+09')->>'reason',
+  'consent_invalid', 'P1 Q: not published when the required consent version was raised');
+SELECT is(publish_daily_fortune_slot(:'r', 'notice-v3', 'fields-v3', '2026-12-14 18:00+09')->>'reason',
+  'consent_invalid', 'P1 R: a body generated under the old version is not published after re-consent');
+SELECT is((pg_temp.daily(:'q')).body, NULL, 'P1 Q: the unpublished body is cleared at once');
+SELECT run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-14 18:00+09') AS m_p1 \gset
+SELECT is((:'m_p1'::jsonb->>'published')::int, 1, 'P1: only the control user S is published at 18:00');
+SELECT is((pg_temp.daily(:'s')).status, 'published', 'P1 S: consent intact, published on time');
+SELECT is((SELECT count(*) FROM fortune_slots WHERE id IN (:'p_slot', :'q_slot', :'r_slot')), 0::bigint,
+  'P1: the refused unpublished slots are discarded in the same run');
+SELECT is((SELECT count(*) FROM fortune_generation_inputs WHERE fortune_slot_id IN (:'p_slot', :'q_slot', :'r_slot')),
+  0::bigint, 'P1: their generation inputs are discarded too');
+SELECT is((SELECT latest_fortune_slot_id FROM user_delivery_states WHERE user_id = :'p'), :'p_prev'::uuid,
+  'P1 P: latest_fortune_slot_id is not switched');
+SELECT ok((SELECT status = 'published' AND body IS NOT NULL FROM fortune_slots WHERE id = :'p_prev'),
+  'P1 P: the previously published result is kept');
+SELECT is((SELECT count(*) FROM otuge_storage_deletions WHERE object_key = :'p' || '/initial.png'), 0::bigint,
+  'P1 P: the previous result''s image is not queued for deletion');
+-- No resend: nothing is claimable or reservable for P again that day, and later runs change nothing.
+SELECT run_daily_fortune_maintenance('notice', 'fields', 500, '2026-12-14 18:01+09');
+SELECT is(pg_temp.daily_count(:'p'), 0::bigint, 'P1 P: no new slot the same day (one per day, no resend)');
+SELECT is(reserve_daily_fortune_slot(:'p', '2026-12-14 18:02+09', 0)->>'reason', 'already_reserved_today',
+  'P1 P: reservation is refused for the rest of the day');
+
+-- Delivery stopped after ready (17:30): not published, the next generation is used after resume.
+\set t '00000000-0000-0000-0000-000000000625'
+SELECT pg_temp.completed_user(:'t', '2026-12-11');
+SELECT reserve_daily_fortune_slot(:'t', '2026-12-14 00:05+09', :r1800);
+SELECT is(pg_temp.run(:'t', '2026-12-14 17:15+09', '2026-12-14 17:16+09')->>'completed', 'true', 'T: ready at 17:16');
+SELECT latest_fortune_slot_id AS t_prev, generation AS t_gen0 FROM user_delivery_states WHERE user_id = :'t' \gset
+SELECT set_delivery_enabled(:'t', false, '2026-12-14 17:30+09');
+SELECT is(publish_daily_fortune_slot(:'t', 'notice', 'fields', '2026-12-14 18:00+09')->>'published', 'false',
+  'T: a ready body is not published after the stop');
+SELECT is((SELECT latest_fortune_slot_id FROM user_delivery_states WHERE user_id = :'t'), :'t_prev'::uuid,
+  'T: latest is unchanged');
+-- Stop / resume twice: the generation only moves forward, and only the newest one is reserved.
+SELECT set_delivery_enabled(:'t', true, '2026-12-14 19:00+09');
+SELECT set_delivery_enabled(:'t', false, '2026-12-14 19:01+09');
+SELECT set_delivery_enabled(:'t', true, '2026-12-14 19:02+09');
+SELECT ok((SELECT generation > :t_gen0 FROM user_delivery_states WHERE user_id = :'t'), 'T: the generation moved forward');
+SELECT is(reserve_daily_fortune_slot(:'t', '2026-12-15 00:05+09', :r1800)->>'reserved', 'true', 'T: resume day reserves');
+SELECT is((pg_temp.daily(:'t')).generation, (SELECT generation FROM user_delivery_states WHERE user_id = :'t'),
+  'T: the new slot carries the newest generation');
+SELECT is(pg_temp.latest(:'t', '2026-12-15 17:59+09'), '{"status": "waiting"}'::jsonb,
+  'T: waiting until the new result is published');
+
+-- ============================================================================
+-- 9c. Ineligible users do not occupy the generation batch (review P2)
+-- ============================================================================
+-- 25 users, same publish time 2026-12-16 18:00 (start window 17:15-17:30). Users 01-10 old consent,
+-- 11-20 incomplete profile, 21-25 fully eligible. The ineligible slots get the smallest ids, so they
+-- come first in the list order. Cron is simulated each minute with the production limit (20).
+CREATE FUNCTION pg_temp.u25(i integer) RETURNS uuid LANGUAGE sql AS
+  $$ SELECT ('00000000-0000-0000-0000-0000000025' || lpad(i::text, 2, '0'))::uuid $$;
+CREATE FUNCTION pg_temp.cron_claims(p_now timestamptz, p_limit integer DEFAULT 20) RETURNS integer
+LANGUAGE plpgsql AS $$
+DECLARE v uuid; n integer := 0;
+BEGIN
+  FOR v IN SELECT list_claimable_daily_fortune_users('notice', 'fields', p_limit, p_now) LOOP
+    IF (claim_daily_fortune_slot(v, 'notice', 'fields', 7200, p_now)->>'claimed')::boolean THEN n := n + 1; END IF;
+  END LOOP;
+  RETURN n;
+END $$;
+SELECT pg_temp.completed_user(pg_temp.u25(i), '2026-12-11') FROM generate_series(1, 25) AS i;
+UPDATE llm_consents SET notice_version = 'old-notice' WHERE user_id IN (SELECT pg_temp.u25(i) FROM generate_series(1, 10) i);
+UPDATE profiles SET gender = NULL, birth_date = NULL WHERE user_id IN (SELECT pg_temp.u25(i) FROM generate_series(11, 20) i);
+SELECT reserve_daily_fortune_slot(pg_temp.u25(i), '2026-12-16 00:05+09', :r1800) FROM generate_series(1, 25) AS i \g /dev/null
+UPDATE fortune_slots SET id = ('00000000-0000-4000-8000-0000000000' || lpad(right(user_id::text, 2), 2, '0'))::uuid
+WHERE slot_kind = 'daily' AND publish_date = '2026-12-16' AND user_id IN (SELECT pg_temp.u25(i) FROM generate_series(1, 20) i);
+
+SELECT is(ARRAY(SELECT list_claimable_daily_fortune_users('notice', 'fields', 20, '2026-12-16 17:15+09') ORDER BY 1),
+  ARRAY(SELECT pg_temp.u25(i) FROM generate_series(21, 25) i ORDER BY 1),
+  'P2: the batch lists the five eligible users, not the ineligible head');
+SELECT is(pg_temp.cron_claims('2026-12-16 17:15+09'), 5, 'P2: all five are claimed on the first run (17:15)');
+SELECT is(pg_temp.cron_claims('2026-12-16 17:16+09'), 0, 'P2: a second run claims nothing (no double generation)');
+SELECT is((SELECT count(*) FROM fortune_slots WHERE slot_kind = 'daily' AND publish_date = '2026-12-16'
+  AND status = 'generating'), 5::bigint, 'P2: exactly the five eligible users are generating');
+SELECT is((SELECT count(*) FROM fortune_generation_inputs gi JOIN fortune_slots fs ON fs.id = gi.fortune_slot_id
+  WHERE fs.publish_date = '2026-12-16' AND fs.user_id IN (SELECT pg_temp.u25(i) FROM generate_series(1, 20) i)),
+  0::bigint, 'P2: nothing is frozen for the ineligible users');
+-- The claim still re-checks: an ineligible user handed over directly is refused.
+SELECT is(claim_daily_fortune_slot(pg_temp.u25(1), 'notice', 'fields', 600, '2026-12-16 17:16+09')->>'reason',
+  'consent_invalid', 'P2: the claim still refuses old consent');
+SELECT is(claim_daily_fortune_slot(pg_temp.u25(11), 'notice', 'fields', 600, '2026-12-16 17:16+09')->>'reason',
+  'missing_requirements', 'P2: the claim still refuses an incomplete profile');
+-- Re-consent within the window: the user is listed and generated at the next run.
+UPDATE llm_consents SET notice_version = 'notice' WHERE user_id = pg_temp.u25(1);
+SELECT is(pg_temp.cron_claims('2026-12-16 17:20+09'), 1, 'P2: a user who re-consents in time is claimed');
+-- After the start deadline the re-consented user is too late; still one slot per day.
+UPDATE llm_consents SET notice_version = 'notice' WHERE user_id = pg_temp.u25(2);
+SELECT is(pg_temp.cron_claims('2026-12-16 17:31+09'), 0, 'P2: nothing starts after the start deadline');
+SELECT is(reserve_daily_fortune_slot(pg_temp.u25(21), '2026-12-16 17:32+09', 0)->>'reason', 'already_reserved_today',
+  'P2: still one slot per user per day');
+-- The batch size still bounds the work: with limit 2 the backlog is served across runs, in order.
+\set v '00000000-0000-0000-0000-000000002600'
+SELECT pg_temp.completed_user(('00000000-0000-0000-0000-00000000260' || i)::uuid, '2026-12-11') FROM generate_series(1, 5) AS i;
+SELECT reserve_daily_fortune_slot(('00000000-0000-0000-0000-00000000260' || i)::uuid, '2026-12-17 00:05+09', :r1800)
+FROM generate_series(1, 5) AS i \g /dev/null
+SELECT is((SELECT count(*) FROM list_claimable_daily_fortune_users('notice', 'fields', 2, '2026-12-17 17:15+09')),
+  2::bigint, 'P2: the list never exceeds the batch size');
+SELECT is(pg_temp.cron_claims('2026-12-17 17:15+09', 2) + pg_temp.cron_claims('2026-12-17 17:16+09', 2)
+  + pg_temp.cron_claims('2026-12-17 17:17+09', 2), 5, 'P2: with a small batch, all five start within three runs');
+
+-- ============================================================================
 -- 10. Privileges
 -- ============================================================================
 
-SELECT ok(NOT has_function_privilege('anon', 'public.run_daily_fortune_maintenance(integer,timestamptz)', 'EXECUTE'),
+SELECT ok(NOT has_function_privilege('anon', 'public.run_daily_fortune_maintenance(text,text,integer,timestamptz)', 'EXECUTE'),
   'anon cannot run the maintenance');
-SELECT ok(NOT has_function_privilege('authenticated', 'public.run_daily_fortune_maintenance(integer,timestamptz)', 'EXECUTE'),
+SELECT ok(NOT has_function_privilege('authenticated', 'public.run_daily_fortune_maintenance(text,text,integer,timestamptz)', 'EXECUTE'),
   'authenticated cannot run the maintenance');
 SELECT ok(NOT has_function_privilege('authenticated', 'public.claim_daily_fortune_slot(uuid,text,text,integer,timestamptz)', 'EXECUTE'),
   'authenticated cannot claim');
@@ -489,7 +616,13 @@ SELECT ok(NOT has_function_privilege('authenticated', 'public.collect_fortune_ga
   'authenticated cannot collect');
 SELECT ok(NOT has_function_privilege('service_role', 'public.otuge_collect_user_garbage(uuid,timestamptz)', 'EXECUTE'),
   'The lock-dependent collector is not callable directly');
-SELECT ok(has_function_privilege('service_role', 'public.run_daily_fortune_maintenance(integer,timestamptz)', 'EXECUTE'),
+SELECT ok(NOT has_function_privilege('service_role', 'public.otuge_daily_user_is_generatable(uuid,text,text)', 'EXECUTE')
+  AND NOT has_function_privilege('authenticated', 'public.otuge_daily_user_is_generatable(uuid,text,text)', 'EXECUTE'),
+  'The batch eligibility helper is internal');
+SELECT ok(NOT has_function_privilege('authenticated', 'public.publish_daily_fortune_slot(uuid,text,text,timestamptz)', 'EXECUTE')
+  AND NOT has_function_privilege('authenticated', 'public.list_claimable_daily_fortune_users(text,text,integer,timestamptz)', 'EXECUTE'),
+  'authenticated cannot publish or list claimable users');
+SELECT ok(has_function_privilege('service_role', 'public.run_daily_fortune_maintenance(text,text,integer,timestamptz)', 'EXECUTE'),
   'service_role can run the maintenance');
 SELECT ok(has_function_privilege('service_role', 'public.list_safe_storage_deletions(integer)', 'EXECUTE'),
   'service_role can list queued files');
@@ -500,7 +633,7 @@ SELECT set_config('request.jwt.claim.sub', :'a', true);
 SELECT set_config('request.jwt.claims', json_build_object('sub', :'a', 'role', 'authenticated')::text, true);
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*) FROM fortune_slots), 0::bigint, 'Owner JWT still cannot read fortune slots directly');
-SELECT throws_ok($$SELECT run_daily_fortune_maintenance()$$, '42501', NULL, 'Owner JWT cannot call the maintenance');
+SELECT throws_ok($$SELECT run_daily_fortune_maintenance('notice', 'fields')$$, '42501', NULL, 'Owner JWT cannot call the maintenance');
 RESET ROLE;
 
 SELECT * FROM finish();

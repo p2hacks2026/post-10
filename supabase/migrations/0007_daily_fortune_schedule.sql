@@ -626,7 +626,35 @@ END;
 $$;
 
 -- Users with a daily slot that may start generating now.
+-- Per-user generation requirements, the same ones claim_daily_fortune_slot checks (current consent
+-- version, complete profile, ready active avatar). Used to filter BEFORE the batch LIMIT, so users who
+-- cannot be generated never occupy the batch and push eligible users past their start deadline.
+-- The claim still re-checks everything under the row lock.
+CREATE OR REPLACE FUNCTION public.otuge_daily_user_is_generatable(
+  p_user_id uuid,
+  p_required_notice_version text,
+  p_required_fields_version text
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT public.otuge_consent_is_valid(p_user_id, p_required_notice_version, p_required_fields_version)
+    AND EXISTS (
+      SELECT 1
+      FROM public.profiles p
+      JOIN public.avatar_versions av
+        ON av.id = p.active_avatar_version_id AND av.user_id = p.user_id AND av.status = 'ready'
+      WHERE p.user_id = p_user_id
+        AND public.otuge_profile_is_complete(p)
+    );
+$$;
+
 CREATE OR REPLACE FUNCTION public.list_claimable_daily_fortune_users(
+  p_required_notice_version text,
+  p_required_fields_version text,
   p_limit integer DEFAULT 20,
   p_now timestamptz DEFAULT now()
 )
@@ -644,6 +672,8 @@ AS $$
     AND fs.generation = d.generation
     AND public.otuge_daily_can_start(fs, p_now)
     AND public.otuge_delivery_is_active(d, (p_now AT TIME ZONE 'Asia/Tokyo')::date)
+    AND public.otuge_daily_user_is_generatable(fs.user_id, p_required_notice_version, p_required_fields_version)
+  -- Earliest start deadline first, so a backlog is served in deadline order.
   ORDER BY fs.scheduled_publish_at ASC, fs.id
   LIMIT GREATEST(COALESCE(p_limit, 20), 1);
 $$;
@@ -697,6 +727,8 @@ $$;
 CREATE OR REPLACE FUNCTION public.otuge_publish_daily_locked(
   p_delivery public.user_delivery_states,
   p_slot public.fortune_slots,
+  p_required_notice_version text,
+  p_required_fields_version text,
   p_now timestamptz
 )
 RETURNS jsonb
@@ -726,6 +758,24 @@ BEGIN
      OR (p_slot.target_at IS NOT NULL AND NOT public.otuge_target_is_current(p_slot.target_at, p_now)) THEN
     RETURN jsonb_build_object('published', false, 'reason', 'publish_deadline_passed');
   END IF;
+  -- Consent is checked again at the moment of publishing: the stored consent must match the current
+  -- required version (config.ts, same as claim/complete), and the body must have been generated under
+  -- that same version. Otherwise the unpublished body is dropped (never resent); the slot is marked
+  -- failed so maintenance deletes it with its input row. The previous latest stays untouched.
+  IF NOT public.otuge_consent_is_valid(p_slot.user_id, p_required_notice_version, p_required_fields_version)
+     OR NOT EXISTS (
+       SELECT 1 FROM public.fortune_generation_inputs gi
+       WHERE gi.fortune_slot_id = p_slot.id
+         AND gi.consent_notice_version = p_required_notice_version
+         AND gi.consent_fields_version = p_required_fields_version
+     ) THEN
+    UPDATE public.fortune_generation_inputs SET profile_snapshot = NULL WHERE fortune_slot_id = p_slot.id;
+    UPDATE public.fortune_slots
+    SET status = 'failed', body = NULL, body_source = NULL, llm_error_code = NULL,
+        run_token = NULL, run_token_expires_at = NULL
+    WHERE id = p_slot.id;
+    RETURN jsonb_build_object('published', false, 'reason', 'consent_invalid');
+  END IF;
 
   UPDATE public.fortune_slots
   SET status = 'published',
@@ -749,6 +799,8 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.publish_daily_fortune_slot(
   p_user_id uuid,
+  p_required_notice_version text,
+  p_required_fields_version text,
   p_now timestamptz DEFAULT now()
 )
 RETURNS jsonb
@@ -774,7 +826,9 @@ BEGIN
     RETURN jsonb_build_object('published', false, 'reason', 'no_slot');
   END IF;
 
-  RETURN public.otuge_publish_daily_locked(v_delivery, v_slot, p_now);
+  RETURN public.otuge_publish_daily_locked(
+    v_delivery, v_slot, p_required_notice_version, p_required_fields_version, p_now
+  );
 END;
 $$;
 
@@ -873,7 +927,9 @@ BEGIN
   UPDATE public.fortune_generation_inputs SET profile_snapshot = NULL WHERE fortune_slot_id = v_slot.id;
 
   IF v_slot.scheduled_publish_at <= p_now THEN
-    v_publish := public.otuge_publish_daily_locked(v_delivery, v_slot, p_now);
+    v_publish := public.otuge_publish_daily_locked(
+      v_delivery, v_slot, p_required_notice_version, p_required_fields_version, p_now
+    );
   ELSE
     v_publish := jsonb_build_object('published', false, 'reason', 'too_early');
   END IF;
@@ -932,6 +988,8 @@ $$;
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION public.run_daily_fortune_maintenance(
+  p_required_notice_version text,
+  p_required_fields_version text,
   p_limit integer DEFAULT 500,
   p_now timestamptz DEFAULT now()
 )
@@ -958,12 +1016,14 @@ BEGIN
     ORDER BY fs.scheduled_publish_at, fs.id
     LIMIT v_limit
   LOOP
-    IF (public.publish_daily_fortune_slot(v_user, p_now)->>'published')::boolean THEN
+    IF (public.publish_daily_fortune_slot(
+          v_user, p_required_notice_version, p_required_fields_version, p_now
+        )->>'published')::boolean THEN
       v_published := v_published + 1;
     END IF;
   END LOOP;
 
-  -- 2. Discard unpublished daily slots that can no longer be published today. Each user's row is
+  -- 2. Discard unpublished daily slots (including ones step 1 just refused for consent) that can no longer be published today. Each user's row is
   --    locked first (same order as the run steps); busy users are handled on the next run.
   FOR v_user IN
     SELECT DISTINCT fs.user_id
@@ -1032,13 +1092,14 @@ REVOKE ALL ON FUNCTION public.ack_storage_deletions(bigint[]) FROM PUBLIC, anon,
 REVOKE ALL ON FUNCTION public.reserve_daily_fortune_slot(uuid, timestamptz, double precision) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.reserve_due_daily_fortune_slots(integer, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.claim_daily_fortune_slot(uuid, text, text, integer, timestamptz) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.list_claimable_daily_fortune_users(integer, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.otuge_daily_user_is_generatable(uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.list_claimable_daily_fortune_users(text, text, integer, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.daily_fortune_can_generate(uuid, uuid, uuid, bigint, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.otuge_publish_daily_locked(public.user_delivery_states, public.fortune_slots, timestamptz) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.publish_daily_fortune_slot(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.otuge_publish_daily_locked(public.user_delivery_states, public.fortune_slots, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.publish_daily_fortune_slot(uuid, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.complete_daily_fortune_slot(uuid, uuid, uuid, bigint, text, text, text, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fail_daily_fortune_slot(uuid, uuid, uuid, bigint) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.run_daily_fortune_maintenance(integer, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.run_daily_fortune_maintenance(text, text, integer, timestamptz) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.otuge_jst_at(date, time) TO service_role;
 GRANT EXECUTE ON FUNCTION public.otuge_daily_publish_deadline(date) TO service_role;
@@ -1051,14 +1112,15 @@ GRANT EXECUTE ON FUNCTION public.ack_storage_deletions(bigint[]) TO service_role
 GRANT EXECUTE ON FUNCTION public.reserve_daily_fortune_slot(uuid, timestamptz, double precision) TO service_role;
 GRANT EXECUTE ON FUNCTION public.reserve_due_daily_fortune_slots(integer, timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION public.claim_daily_fortune_slot(uuid, text, text, integer, timestamptz) TO service_role;
-GRANT EXECUTE ON FUNCTION public.list_claimable_daily_fortune_users(integer, timestamptz) TO service_role;
+GRANT EXECUTE ON FUNCTION public.list_claimable_daily_fortune_users(text, text, integer, timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION public.daily_fortune_can_generate(uuid, uuid, uuid, bigint, text, text, timestamptz) TO service_role;
-GRANT EXECUTE ON FUNCTION public.publish_daily_fortune_slot(uuid, timestamptz) TO service_role;
+GRANT EXECUTE ON FUNCTION public.publish_daily_fortune_slot(uuid, text, text, timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION public.complete_daily_fortune_slot(uuid, uuid, uuid, bigint, text, text, text, text, text, timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION public.fail_daily_fortune_slot(uuid, uuid, uuid, bigint) TO service_role;
-GRANT EXECUTE ON FUNCTION public.run_daily_fortune_maintenance(integer, timestamptz) TO service_role;
+GRANT EXECUTE ON FUNCTION public.run_daily_fortune_maintenance(text, text, integer, timestamptz) TO service_role;
 -- otuge_collect_user_garbage and otuge_publish_daily_locked need the caller's row lock: they are
 -- only called from the functions above (SECURITY DEFINER, owner postgres). Supabase's default
 -- privileges grant new functions to service_role, so revoke that explicitly.
 REVOKE ALL ON FUNCTION public.otuge_collect_user_garbage(uuid, timestamptz) FROM service_role;
-REVOKE ALL ON FUNCTION public.otuge_publish_daily_locked(public.user_delivery_states, public.fortune_slots, timestamptz) FROM service_role;
+REVOKE ALL ON FUNCTION public.otuge_publish_daily_locked(public.user_delivery_states, public.fortune_slots, text, text, timestamptz) FROM service_role;
+REVOKE ALL ON FUNCTION public.otuge_daily_user_is_generatable(uuid, text, text) FROM service_role;

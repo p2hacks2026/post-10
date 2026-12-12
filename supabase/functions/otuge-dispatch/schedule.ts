@@ -181,6 +181,8 @@ export async function runDailyBatch(options: ScheduleOptions): Promise<DailyRepo
 
   try {
     report.maintenance = await call(rpc, "run_daily_fortune_maintenance", {
+      p_required_notice_version: options.consent.noticeVersion,
+      p_required_fields_version: options.consent.fieldsVersion,
       p_limit: options.limits?.maintenance ?? 500,
       ...clock(now),
     }) as DailyReport["maintenance"];
@@ -190,7 +192,11 @@ export async function runDailyBatch(options: ScheduleOptions): Promise<DailyRepo
   }
 
   try {
+    // Users who cannot be generated (old consent, incomplete profile) are filtered in the DB before
+    // the limit, so they never occupy the batch.
     const userIds = await call(rpc, "list_claimable_daily_fortune_users", {
+      p_required_notice_version: options.consent.noticeVersion,
+      p_required_fields_version: options.consent.fieldsVersion,
       p_limit: options.limits?.claim ?? 20,
       ...clock(now),
     }) as string[];

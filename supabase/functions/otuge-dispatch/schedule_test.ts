@@ -211,6 +211,12 @@ Deno.test("batch: maintenance, claims, garbage collection and file removal; one 
   ]);
   assert.equal(names()[0], "run_daily_fortune_maintenance");
   assert.equal(calls.find((call) => call.fn === "run_daily_fortune_maintenance")?.args.p_now, now);
+  // The publish step and the batch filter use the same consent version as claim/complete (config.ts).
+  for (const fn of ["run_daily_fortune_maintenance", "list_claimable_daily_fortune_users"]) {
+    const args = calls.find((call) => call.fn === fn)?.args;
+    assert.equal(args?.p_required_notice_version, CONSENT_NOTICE_VERSION, fn);
+    assert.equal(args?.p_required_fields_version, CONSENT_FIELDS_VERSION, fn);
+  }
 });
 
 Deno.test("files are acknowledged only after the Storage API removed them", async () => {
@@ -270,6 +276,8 @@ function dailyDb() {
   const published: Record<string, { body: string; source: string }> = {};
   const { rpc } = fakeRpc({
     run_daily_fortune_maintenance: () => ({ data: { published: 0, discarded: 0, reserved: 4 }, error: null }),
+    // The real list filters old consent / incomplete profiles before the limit (0007); returning them
+    // here checks that the claim still refuses them (defence in depth).
     list_claimable_daily_fortune_users: () => ({
       data: [listed, unlisted, oldConsent, incomplete],
       error: null,
