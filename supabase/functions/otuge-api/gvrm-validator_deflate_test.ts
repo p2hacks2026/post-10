@@ -5,7 +5,9 @@ import {
   crc32Update,
   createStorageStreamFetcher,
   GVRM_LIMITS,
+  gvrmFetchErrorForLog,
   type GvrmLimits,
+  gvrmReasonForLog,
   GvrmStorageFetchError,
   type RangeFetcher,
   type StreamFetcher,
@@ -547,4 +549,191 @@ Deno.test("storage stream fetcher rejects 200 responses, wrong ranges and short 
     const err = await fetcher(0, 9).catch((e) => e);
     assert(err instanceof GvrmStorageFetchError && err.kind === "missing", "missing object");
   });
+});
+
+// ---- Logs never carry user-chosen entry names ----------------------------------------------------------------------
+
+const HOSTILE_NAMES = [
+  "secret-plan-for-alice.bin",
+  "user@example.test.bin",
+  "1b4e28ba-2fa1-11d2-883f-0016d3cca427.gvrm",
+  "folder/../../etc/passwd",
+  "line1\nforged_log_line\r\u001b[31m.bin",
+  "名前入りのファイル.ply",
+  "model.vrm.bak",
+  "MODEL.VRM",
+];
+
+function assertLogSafe(logLine: string, name: string): void {
+  assert(!logLine.includes(name), `log contains the entry name: ${JSON.stringify(logLine)}`);
+  assert(/^[a-z_]+(:(model\.vrm|model\.ply|data\.json|other))?$/.test(logLine), `unexpected log form: ${JSON.stringify(logLine)}`);
+}
+
+Deno.test("rejection logs replace user-chosen entry names with 'other'", async () => {
+  for (const name of HOSTILE_NAMES) {
+    // Unsupported method on an extra entry, and an oversized extra entry: both reasons name the entry.
+    for (const extra of [
+      { name, data: new Uint8Array(4), method: 14, payload: new Uint8Array(4) },
+      { name, data: new Uint8Array(1 * MiB + 1), method: 0 },
+    ]) {
+      const result = await validate(await buildZip([...gvrmEntries(), extra]));
+      assert(!result.ok, name);
+      assert(result.reason.endsWith(`:${name}`), "internal reason keeps the name");
+      const logLine = gvrmReasonForLog(result.reason);
+      assertLogSafe(logLine, name);
+      assert(logLine.endsWith(":other"), logLine);
+    }
+  }
+});
+
+Deno.test("required entry names stay readable in rejection logs", () => {
+  assertEquals(gvrmReasonForLog("crc_mismatch:model.ply"), "crc_mismatch:model.ply");
+  assertEquals(gvrmReasonForLog("missing_entry:model.vrm"), "missing_entry:model.vrm");
+  assertEquals(gvrmReasonForLog("invalid_payload_header:data.json"), "invalid_payload_header:data.json");
+  assertEquals(gvrmReasonForLog("missing_eocd"), "missing_eocd");
+});
+
+Deno.test("unknown codes and arbitrary text never reach the logs", () => {
+  for (const reason of [
+    "",
+    "user@example.test",
+    "storage said: {\"error\":\"x\"}",
+    "crc_mismatch\n:model.ply",
+    "evil_code:model.ply",
+    "1b4e28ba-2fa1-11d2-883f-0016d3cca427",
+  ]) {
+    assertEquals(gvrmReasonForLog(reason), "unknown", reason);
+  }
+});
+
+Deno.test("every rejection code the validator can produce is on the log allow-list", async () => {
+  const source = await Deno.readTextFile(new URL("./gvrm-validator.ts", import.meta.url));
+  const codes = new Set<string>();
+  for (const match of source.matchAll(/reason: [`"]([a-z_]+)/g)) codes.add(match[1]);
+  for (const match of source.matchAll(/reason: "([a-z_]+)" \}/g)) codes.add(match[1]);
+  // InflateOutcome reasons are joined with the entry name.
+  for (const match of source.matchAll(/reason: "(inflate_failed|inflated_size_exceeded)"/g)) codes.add(match[1]);
+  assert(codes.size >= 25, `found only ${codes.size} codes`);
+  for (const code of codes) {
+    assertEquals(gvrmReasonForLog(code), code, `not loggable: ${code}`);
+    assertEquals(gvrmReasonForLog(`${code}:anything/else`), `${code}:other`);
+  }
+});
+
+Deno.test("I/O failure logs carry fixed codes only, never response bodies or exception text", () => {
+  assertEquals(gvrmFetchErrorForLog(new GvrmStorageFetchError("upstream", "storage_unreachable")), "storage_unreachable");
+  assertEquals(gvrmFetchErrorForLog(new GvrmStorageFetchError("upstream", "storage_http_503")), "storage_http_503");
+  assertEquals(gvrmFetchErrorForLog(new GvrmStorageFetchError("upstream", "storage_stream_http_200")), "storage_stream_http_200");
+  assertEquals(gvrmFetchErrorForLog(new GvrmStorageFetchError("upstream", "storage_http_503 body=secret")), "unexpected");
+  assertEquals(gvrmFetchErrorForLog(new GvrmStorageFetchError("upstream", "u/1b4e28ba.gvrm")), "unexpected");
+  assertEquals(gvrmFetchErrorForLog(new Error("service-role-test leaked")), "unexpected");
+  assertEquals(gvrmFetchErrorForLog("plain string"), "unexpected");
+});
+
+// ---- Resource use: early cancellation and one entry at a time -------------------------------------------------------
+
+function pseudoRandom(length: number, seed = 0x9e3779b9): Uint8Array {
+  const out = new Uint8Array(length);
+  let s = seed >>> 0;
+  for (let i = 0; i < length; i++) {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    out[i] = s & 0xff;
+  }
+  return out;
+}
+
+interface TrackedStreams {
+  opened: number;
+  open: number;
+  maxOpen: number;
+  cancelled: number;
+  bytesPulled: number;
+  requestedBytes: number;
+}
+
+/** Like memoryStream, but records concurrency, cancellation and how much of each requested range was pulled. */
+function trackedStream(bytes: Uint8Array, t: TrackedStreams): StreamFetcher {
+  return (start, end) => {
+    t.opened++;
+    t.open++;
+    t.maxOpen = Math.max(t.maxOpen, t.open);
+    t.requestedBytes += end - start + 1;
+    let position = start;
+    let finished = false;
+    const finish = () => {
+      if (!finished) {
+        finished = true;
+        t.open--;
+      }
+    };
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (position > end) {
+          finish();
+          controller.close();
+          return;
+        }
+        const chunk = bytes.slice(position, Math.min(end + 1, position + 64 * 1024));
+        position += chunk.length;
+        t.bytesPulled += chunk.length;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        t.cancelled++;
+        finish();
+      },
+    }, { highWaterMark: 0 });
+    return Promise.resolve({ stream, totalSize: bytes.length });
+  };
+}
+
+function newTracked(): TrackedStreams {
+  return { opened: 0, open: 0, maxOpen: 0, cancelled: 0, bytesPulled: 0, requestedBytes: 0 };
+}
+
+Deno.test("entries are inflated one at a time and every stream is closed", async () => {
+  const t = newTracked();
+  const zip = await buildZip(gvrmEntries({ "model.ply": { data: pseudoRandom(2 * MiB) } }));
+  const result = await validateGvrmArchive(zip.length, memoryRange(zip), { fetchStream: trackedStream(zip, t) });
+  // model.ply is random, so its first bytes are not "ply": rejected only after its whole stream was read.
+  assert(!result.ok && result.reason === "invalid_payload_header:model.ply", JSON.stringify(result));
+  assertEquals(t.maxOpen, 1, "never two entries at once");
+  assertEquals(t.open, 0, "no stream left open");
+
+  const ok = newTracked();
+  const valid = await buildZip(gvrmEntries({ "model.ply": { data: ply(8 * MiB) } }));
+  const accepted = await validateGvrmArchive(valid.length, memoryRange(valid), { fetchStream: trackedStream(valid, ok) });
+  assert(accepted.ok, JSON.stringify(accepted));
+  assertEquals(ok.opened, 3);
+  assertEquals(ok.maxOpen, 1);
+  assertEquals(ok.open, 0);
+  assertEquals(ok.cancelled, 0);
+  assertEquals(ok.bytesPulled, ok.requestedBytes, "a valid archive is read exactly once");
+});
+
+Deno.test("a size overrun cancels the storage stream after a few chunks", async () => {
+  const t = newTracked();
+  const data = pseudoRandom(8 * MiB); // incompressible: about 8 MiB of compressed data to stream
+  const zip = await buildZip(gvrmEntries({ "model.ply": { data, cdUncompressedSize: 4096 } }));
+  const result = await validateGvrmArchive(zip.length, memoryRange(zip), { fetchStream: trackedStream(zip, t) });
+  assert(!result.ok && result.reason === "inflated_size_exceeded:model.ply", JSON.stringify(result));
+  assertEquals(t.open, 0, "stream closed");
+  assert(t.cancelled >= 1, "stream cancelled");
+  assert(t.bytesPulled < 1 * MiB, `pulled ${t.bytesPulled} bytes of ${t.requestedBytes}`);
+});
+
+Deno.test("corrupt compressed data cancels the storage stream instead of reading to the end", async () => {
+  const t = newTracked();
+  const data = pseudoRandom(8 * MiB);
+  const payload = await deflateRaw(data);
+  const corrupt = payload.slice();
+  corrupt[0] = 0xff; // first block header: block type 3 is invalid, so inflation fails at the first chunk
+  const zip = await buildZip(gvrmEntries({ "model.ply": { data, payload: corrupt } }));
+  const result = await validateGvrmArchive(zip.length, memoryRange(zip), { fetchStream: trackedStream(zip, t) });
+  assert(!result.ok && result.reason === "inflate_failed:model.ply", JSON.stringify(result));
+  assertEquals(t.open, 0, "stream closed");
+  assert(t.cancelled >= 1, "stream cancelled");
+  assert(t.bytesPulled < 1 * MiB, `pulled ${t.bytesPulled} bytes of ${t.requestedBytes}`);
 });

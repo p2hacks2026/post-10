@@ -12,6 +12,8 @@ Optional, local only: OTUGE_GVRM_FIXTURE_DIR=<dir> also registers every *.gvrm i
 import io
 import json
 import os
+from pathlib import Path
+import re
 import shlex
 import struct
 import subprocess
@@ -24,6 +26,15 @@ from initial_flow_smoke import build_synthetic_minimal_gvrm, send
 
 MiB = 1024 * 1024
 MAX_UPLOAD_BYTES = 50 * MiB
+CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
+
+
+def edge_runtime_logs():
+    """Logs of the local Edge Runtime container started by `supabase functions serve`."""
+    project_id = re.search(r'^project_id = "([^"]+)"', CONFIG.read_text(), re.M).group(1)
+    result = subprocess.run(["docker", "logs", f"supabase_edge_runtime_{project_id}"],
+                            capture_output=True, text=True, errors="replace", check=True)
+    return result.stdout + result.stderr
 
 
 class _Unseekable(io.RawIOBase):
@@ -186,6 +197,21 @@ def main():
         register(token, data, label, expected=422)
         assert api("GET", "/me", jwt=token)["avatar"] == {"id": deflate_id}, label
     assert api("GET", "/fortunes/latest", jwt=token) == published
+
+    # 3b. A user-chosen entry name never reaches the logs: only the code and "other" are written.
+    marker = f"otuge-private-name-{uuid.uuid4().hex}"
+    named = patch_entry(build_gvrm(zipfile.ZIP_DEFLATED, extra={f"{marker}.bin": b"synthetic"}),
+                        f"{marker}.bin", method=14)
+    register(token, named, "named-extra", expected=422)
+    deadline = time.monotonic() + 10
+    logs = edge_runtime_logs()
+    while "gvrm_validation_rejected:unsupported_entry_mode:other" not in logs and time.monotonic() < deadline:
+        time.sleep(0.5)
+        logs = edge_runtime_logs()
+    assert "gvrm_validation_rejected:unsupported_entry_mode:other" in logs, "expected the sanitized rejection log"
+    assert marker not in logs, "a user-chosen ZIP entry name was written to the logs"
+    for code in re.findall(r'gvrm_validation_rejected:([^\s"\\]*)', logs):
+        assert re.fullmatch(r"[a-z_]+(:(model\.vrm|model\.ply|data\.json|other))?", code), code
 
     # 4. Under 50 MiB compressed but over 50 MiB uncompressed: accepted (separate uncompressed cap).
     large = build_gvrm(zipfile.ZIP_DEFLATED, ply_body=96 * MiB)

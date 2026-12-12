@@ -3,7 +3,8 @@ import { triggerInitial } from "./dispatch-trigger.ts";
 import {
   createStorageRangeFetcher,
   createStorageStreamFetcher,
-  GvrmStorageFetchError,
+  gvrmFetchErrorForLog,
+  gvrmReasonForLog,
   validateGvrmArchive,
 } from "./gvrm-validator.ts";
 import { ApiError, createStatelessClient, parseJsonObject } from "./http.ts";
@@ -224,10 +225,7 @@ export async function handlePostAvatarUploadFinish(
         },
       );
     } catch (err) {
-      const reason = err instanceof GvrmStorageFetchError
-        ? err.message
-        : "unexpected";
-      console.error(`[otuge-api] gvrm_validation_io_failed:${reason}`);
+      console.error(`[otuge-api] gvrm_validation_io_failed:${gvrmFetchErrorForLog(err)}`);
       throw new ApiError(503, "service_unavailable");
     }
 
@@ -238,7 +236,8 @@ export async function handlePostAvatarUploadFinish(
       if (validation.kind === "size_mismatch") {
         throw new ApiError(422, "invalid_input", { byteSize: "size_mismatch" });
       }
-      console.warn(`[otuge-api] gvrm_validation_rejected:${validation.reason}`);
+      // Known codes only; entry names other than the required three become "other".
+      console.warn(`[otuge-api] gvrm_validation_rejected:${gvrmReasonForLog(validation.reason)}`);
       throw new ApiError(422, "invalid_input", { file: "invalid_gvrm" });
     }
     // Sizes and timing only (no ids or paths), to compare STORE and DEFLATE costs in the cloud logs.

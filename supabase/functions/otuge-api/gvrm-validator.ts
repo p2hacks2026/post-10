@@ -176,6 +176,80 @@ export function crc32Update(crc: number, bytes: Uint8Array): number {
   return ~c >>> 0;
 }
 
+/**
+ * Rejection codes that may appear in logs. validation.reason keeps the entry name for tests and internal use, but
+ * logs only ever carry one of these codes plus a required entry name or "other" (ZIP entry names come from users).
+ */
+const LOGGABLE_REASON_CODES: ReadonlySet<string> = new Set([
+  "central_directory_bounds_invalid",
+  "central_directory_corrupt",
+  "central_directory_read_mismatch",
+  "crc_mismatch",
+  "data_descriptor_mismatch",
+  "encrypted_entry",
+  "entry_out_of_bounds",
+  "entry_overlap",
+  "file_too_small",
+  "incomplete_tail_read",
+  "inflate_failed",
+  "inflated_size_exceeded",
+  "inflated_size_mismatch",
+  "invalid_entry_count",
+  "invalid_entry_size",
+  "invalid_local_header",
+  "invalid_payload_header",
+  "local_header_mismatch",
+  "local_name_invalid",
+  "local_name_mismatch",
+  "local_size_mismatch",
+  "missing_entry",
+  "missing_eocd",
+  "payload_out_of_bounds",
+  "payload_prefix_read_failed",
+  "size_changed_during_validation",
+  "total_size_mismatch",
+  "uncompressed_entry_too_large",
+  "uncompressed_total_too_large",
+  "unsupported_entry_mode",
+  "unsupported_zip_structure",
+]);
+
+/** Fixed transport error codes raised by this module (plus storage_http_NNN / storage_stream_http_NNN). */
+const LOGGABLE_FETCH_ERRORS: ReadonlySet<string> = new Set([
+  "storage_unreachable",
+  "storage_not_found",
+  "storage_bad_request",
+  "range_unsatisfiable",
+  "range_window_exceeded",
+  "range_window_invalid",
+  "invalid_content_range",
+  "range_too_large",
+  "truncated_range_body",
+  "range_ignored_for_large_object",
+  "range_out_of_bounds",
+  "storage_stream_failed",
+  "truncated_stream_body",
+  "stream_body_too_long",
+  "range_stream_mismatch",
+]);
+
+/** Log-safe form of a validation reason: a known code, optionally ":model.vrm" / ":model.ply" / ":data.json" / ":other". */
+export function gvrmReasonForLog(reason: string): string {
+  const separator = reason.indexOf(":");
+  const code = separator < 0 ? reason : reason.slice(0, separator);
+  if (!LOGGABLE_REASON_CODES.has(code)) return "unknown";
+  if (separator < 0) return code;
+  return `${code}:${isRequiredEntry(reason.slice(separator + 1)) ? reason.slice(separator + 1) : "other"}`;
+}
+
+/** Log-safe form of a validation I/O failure. Never includes response bodies, exception text or object paths. */
+export function gvrmFetchErrorForLog(err: unknown): string {
+  if (!(err instanceof GvrmStorageFetchError)) return "unexpected";
+  const message = err.message;
+  if (LOGGABLE_FETCH_ERRORS.has(message) || /^storage_(stream_)?http_\d{3}$/.test(message)) return message;
+  return "unexpected";
+}
+
 function encodeStoragePath(objectKey: string): string {
   return objectKey
     .split("/")
