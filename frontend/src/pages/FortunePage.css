@@ -15,6 +15,24 @@
 }
 .fortune > * { position: relative; }
 
+/* 差し込む光（オーバーレイ・不透明度70%）。光の帯がチェキの上半分にかかる位置に置く。
+   画像（836×1040、元の1608×2000を縮小）は幅の152%（元の1926×2000版で182%と同じ縮尺）で、画面の中央がチェキの中心に来るようにずらす。
+   縦はお告げ画面全体を覆う。
+   画面が縦に長い端末では、画像の外を画像の影と同じグレーで埋めて端が見えないようにする */
+.fortune { container-type: inline-size; }
+.fortune > .fortune-light {
+  position: absolute;
+  top: -6cqw;
+  left: -41cqw;
+  width: 151.95cqw; /* 182cqw × 1608 / 1926 */
+  aspect-ratio: 1608 / 2000;
+  background: url('../assets/fortune/light.jpg') center / 100% 100% no-repeat;
+  box-shadow: 0 0 0 200vmax #545454;
+  mix-blend-mode: overlay;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
 /* .glb を描く背景。床の上にカメラとチェキがある */
 .fortune > .fortune-scene {
   position: absolute;
@@ -82,6 +100,13 @@
 }
 /* Figma 143:262 main_Re_draft: 描画失敗時の写真面 */
 .fortune-photo[data-failed] { background: #c4c4c4; }
+.fortune-photo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
 .fortune-photo img {
   width: 100%;
   height: 100%;
