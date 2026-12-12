@@ -65,6 +65,13 @@
 - ログ: 確定時に `[otuge-api] gvrm_validated:methods=… bytes=… uncompressed=… ms=…` を記録する（`ms` は経過時間でCPU時間ではない）。拒否時の `gvrm_validation_rejected:` は既知のコードと `model.vrm`・`model.ply`・`data.json`・`other` だけを出し、利用者が付けたファイル名・パス・ID・Storageの応答本文は出さない。
 - 資源使用（ローカルのEdge Runtime v1.81、CPU上限を変えたワーカーで計測）: 50 MiB近い最悪ケース（展開後194 MiB）でワーカーのCPU時間は450〜500 ms、ヒープ増分は約1 MiB。PR #58 の20万点（47 MB）は200〜300 ms。展開はファイルを1つずつ行い、失敗時はStorageからの読み取りを途中で打ち切る。クラウドのCPU時間（上限2秒）は未計測。
 
+### 前日と同じポーズの回避（PR作成時点ではDraft）
+
+- `0011_pose_previous_day_exclusion.sql` で、日次の生成開始（`claim_daily_fortune_slot`）の抽選を、前日（日本時間）に公開されたその利用者のオツゲの素材を外した二段階抽選にした（`otuge_pick_pose_version(slot, 除外する素材)`）。候補が残らなければ除外しない。初回・再試行・公開済みのオツゲは変わらない。0008 の1引数の関数はそのまま。
+- 前日のオツゲは `user_delivery_states.latest_fortune_slot_id` の枠が `published` かつ `publish_date = 当日 - 1` のときだけ数える（`otuge_previous_day_material`）。
+- **反映**: 共有環境では `0009` の後に適用する（`0010` は Draft PR #82 が予約済みの番号。番号順の適用が必要なら #82 の扱いを先に決める）。Edge Functions の再反映は不要。
+- 検証: pgTAP（`pose_previous_day_exclusion.test.sql`）。
+
 ### アップロード予約の上限（公開前の過剰利用防止、PR作成時点ではDraft）
 
 - `0009_avatar_upload_limit.sql` で、未確定のアップロード予約を利用者ごとに2件までにした。予約は `reserve_avatar_upload`（利用者の行ロック内で、同じキーの再送の返却 → 30分を過ぎた未確定予約の解放と削除待ち登録 → 件数確認 → 予約）で行う。確定で拒否したファイルは `release_avatar_upload` で外す。規則は [API契約](contracts/api.md#アップロード予約の上限)。
