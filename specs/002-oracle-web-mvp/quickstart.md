@@ -42,7 +42,7 @@ npx supabase test db
 python3 supabase/tests/initial_flow_smoke.py
 ```
 
-原案フォールバックの表示を外部通信なしで見る場合は、`OTUGE_LLM_MODE=live` と空の `OPENAI_API_KEY` だけを書いた一時的なenvファイルを `npx supabase functions serve --env-file <ファイル>` に渡す。送信前に `configuration` として原案に切り替わり、`GET /fortunes/latest` の本文は `M月D日 HH:MM、<原案>` になる（このときスモークテストは `body_source` が `llm` でないため最後の確認で止まる）。
+原案フォールバックの表示を外部通信なしで見る場合は、`OTUGE_LLM_MODE=live`・`OTUGE_LLM_LIVE_USER_IDS=ALL`・空の `OPENAI_API_KEY` だけを書いた一時的なenvファイル（`OTUGE_LLM_LIVE_USER_IDS` が空だと模擬LLMになる）を `npx supabase functions serve --env-file <ファイル>` に渡す。送信前に `configuration` として原案に切り替わり、`GET /fortunes/latest` の本文は `M月D日 HH:MM、<原案>` になる（このときスモークテストは `body_source` が `llm` でないため最後の確認で止まる）。
 
 ## 合格条件
 

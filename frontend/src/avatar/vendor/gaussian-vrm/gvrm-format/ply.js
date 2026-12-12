@@ -15,8 +15,8 @@ export class PLYParser {
     ]);
   }
 
-  async parsePLY(url, showProgress, coordinatesOnly = false) {
-    const response = await fetch(url);
+  async parsePLY(url, showProgress, coordinatesOnly = false, signal) {
+    const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`PLY load failed (HTTP ${response.status})`);
     const display = document.getElementById('loaddisplay');
     let arrayBuffer;
@@ -133,8 +133,9 @@ export class PLYParser {
     return finalArray;
   }
 
-  async splitPLY(plyUrl, sceneSplatIndices, expectedCount) {
-    const plyData = await this.parsePLY(plyUrl, false, true);
+  async splitPLY(plyUrl, sceneSplatIndices, expectedCount, signal) {
+    const plyData = await this.parsePLY(plyUrl, false, true, signal);
+    signal?.throwIfAborted();
     if (expectedCount !== undefined && plyData.vertices.length !== expectedCount) {
       throw new Error('PLY と点の割り当てデータの件数が一致しない。');
     }

@@ -1,11 +1,12 @@
-import type { ConsentNotice, ErrorResponse, LatestFortune, Me } from './types'
+import type { ConsentNotice, ErrorResponse, Fortune, LatestFortune, Me } from './types'
 
 export const emptyProfile = { occupation: null, about: null, gender: null, birthDate: null }
 export const consentNotice: ConsentNotice = {
-  version: 'fixture-v1',
+  version: 'fixture-v2',
   provider: '架空のLLM提供元',
-  purpose: 'オツゲの本文を生成する',
-  fields: ['職業', 'あなたについて'],
+  purpose: 'あなた向けのオツゲ本文を生成するため',
+  fields: ['occupation', 'about', 'gender', 'age'],
+  contextFields: ['poseDescription', 'draftBody', 'targetDateTime'],
   accepted: false
 }
 export const fixtureErrors = {
@@ -14,14 +15,16 @@ export const fixtureErrors = {
 } satisfies Record<string, ErrorResponse>
 
 const registered: Me = {
-  profile: { ...emptyProfile, occupation: '図書館員', about: '帰り道に新しい喫茶店を探すのが好き。' },
+  profile: {
+    occupation: '図書館員', about: '帰り道に新しい喫茶店を探すのが好き。', gender: '回答しない', birthDate: '1995-04-01'
+  },
   consent: { version: consentNotice.version, accepted: true },
   avatar: { id: 'fixture-avatar' },
   delivery: { enabled: true, resumeOn: null },
   initialStatus: 'completed'
 }
 
-const published: LatestFortune = {
+const published = {
   status: 'published',
   fortune: {
     id: 'fixture-1',
@@ -32,6 +35,36 @@ const published: LatestFortune = {
       avatar: { bucket: 'avatars', objectKey: 'fixture/avatar.gvrm' },
       pose: { poseId: 'pose_001', assetUrl: '/examples/pose.fbx', frameSeconds: 0.35, cameraId: 'default' },
       image: null
+    }
+  }
+} satisfies LatestFortune
+
+// contracts/fixtures/fortune-latest-static-pose.json の開発用 A ポーズ。
+const staticPoseFortune: Fortune = {
+  ...published.fortune,
+  id: 'fixture-static-pose',
+  render: {
+    ...published.fortune.render,
+    pose: {
+      scenarioId: 'scn_dev_apose_station', poseId: 'pose_dev_apose', cameraId: 'cheki_fullbody_angle',
+      backgroundId: 'bg_dev_gradient',
+      camera: {
+        width: 672, height: 928, fov: 34, near: 0.01, far: 100,
+        position: [1.38, 0.88, 3.45], lookAt: [0, 0.8, 0], scaleWithAvatar: true, referenceModelScale: 0.894
+      },
+      staticPose: {
+        format: 'otuge-static-pose-v1', coordinateSystem: 'vrm1-normalized-humanoid',
+        hipsPosition: { yRatio: 1, inPlace: true },
+        bones: {
+          hips: [0, 0, 0, 1],
+          spine: [0.043619, 0, 0, 0.999048],
+          neck: [-0.087156, 0, 0, 0.996195],
+          leftUpperArm: [0, 0, -0.5, 0.866025],
+          rightUpperArm: [0, 0, 0.5, 0.866025],
+          leftLowerArm: [0, 0, -0.087156, 0.996195],
+          rightLowerArm: [0, 0, 0.087156, 0.996195]
+        }
+      }
     }
   }
 }
@@ -64,6 +97,10 @@ export const scenarios = {
     me: { ...registered, initialStatus: 'processing' }
   },
   published: { label: 'オツゲ表示', path: '/fortune', me: registered, fortune: published },
+  staticPose: {
+    label: '静止ポーズの描画', path: '/fortune', me: registered,
+    fortune: { status: 'published', fortune: staticPoseFortune }
+  },
   stopped: {
     label: '配信停止中', path: '/fortune', fortune: stopped,
     me: { ...registered, delivery: { enabled: false, resumeOn: null }, initialStatus: 'paused' }
@@ -84,7 +121,15 @@ export const scenarios = {
   // 保存失敗は FortunePage が開発用モックでだけ再現する（保存処理の接続まで）
   saveFailed: { label: '保存失敗', path: '/fortune', me: registered, fortune: published },
   expired: { label: '認証切れ', path: '/fortune', me: null, fortune: waiting },
-  settings: { label: '登録情報編集', path: '/settings', me: registered, fortune: published }
+  settings: { label: '登録情報編集', path: '/settings', me: registered, fortune: published },
+  // 同意文の版更新前に登録し、性別・生年月日が未入力の既存利用者。公開済みのオツゲは見られる
+  reconsent: {
+    label: '再同意が必要', path: '/settings', fortune: published,
+    me: {
+      ...registered, profile: { ...registered.profile, gender: null, birthDate: null },
+      consent: { version: 'fixture-v1', accepted: false }
+    }
+  }
 } satisfies Record<string, Scenario>
 
 export type ScenarioId = keyof typeof scenarios

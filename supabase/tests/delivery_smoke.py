@@ -66,7 +66,7 @@ def main():
             "code": "invalid_input", "fieldErrors": {"enabled": "required"}}, bad
 
     # Register the owner and wait for the initial fortune (mock LLM).
-    profile = {"occupation": "研究者", "about": "散歩が好き", "gender": None, "birthDate": None}
+    profile = {"occupation": "研究者", "about": "散歩が好き", "gender": "回答しない", "birthDate": "1990-01-01"}
     api("PUT", "/profile", payload=profile, jwt=token)
     consent = api("GET", "/llm-consent", jwt=token)
     api("PUT", "/llm-consent", payload={"version": consent["version"], "accepted": True}, jwt=token)

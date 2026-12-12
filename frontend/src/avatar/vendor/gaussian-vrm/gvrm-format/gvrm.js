@@ -147,17 +147,19 @@ export class GVRM extends THREE.Group {
     this.t = 0;
   }
 
-  static async initVRM(vrmPath, scene, camera, renderer, modelScale, boneOperations, { prepareArmFit = false, vrmPosition } = {}) {
+  static async initVRM(vrmPath, scene, camera, renderer, modelScale, boneOperations, { prepareArmFit = false, vrmPosition, signal } = {}) {
     if ( !boneOperations ) {
-      boneOperations = (await (await fetch("./config/vroid-pose.json")).json()).boneOperations;
+      boneOperations = (await (await fetch("./config/vroid-pose.json", { signal })).json()).boneOperations;
     }
     if ( !modelScale ) {
       modelScale = 1.0;
     }
-    const character = new VRMCharacter(scene, vrmPath, '', modelScale, true);
+    signal?.throwIfAborted();
+    const character = new VRMCharacter(scene, vrmPath, '', modelScale, true, signal);
     await character.loadingPromise;
 
     try {
+      signal?.throwIfAborted();
       const vrmScene = character.currentVrm.scene;
       if (vrmPosition) {
         vrmScene.position.fromArray(vrmPosition);
@@ -243,11 +245,12 @@ export class GVRM extends THREE.Group {
   }
 
 
-  static async initGS(gsPath, gsPosition, gsQuaternion, scene) {
-    const gs = await new GaussianSplatting(gsPath, 1, gsPosition, gsQuaternion);
+  static async initGS(gsPath, gsPosition, gsQuaternion, scene, signal) {
+    const gs = new GaussianSplatting(gsPath, 1, gsPosition, gsQuaternion, signal);
 
     await gs.loadingPromise;  // TODO: refactor
     try {
+      signal?.throwIfAborted();
       gs.splatMesh = gs.viewer.splatMesh;
       gs.centers = gs.splatMesh.splatDataTextures.baseData.centers;
       gs.colors = gs.splatMesh.splatDataTextures.baseData.colors;
@@ -268,10 +271,11 @@ export class GVRM extends THREE.Group {
   }
 
 
-  static async load(url, scene, camera, renderer, fileName) {
+  static async load(url, scene, camera, renderer, fileName, signal) {
     console.log('Loading GVRM:', url);
-    const response = await fetch(url);
+    const response = await fetch(url, { signal });
     const zip = await JSZip.loadAsync(response.arrayBuffer());
+    signal?.throwIfAborted();
     const vrmFile = zip.file('model.vrm');
     const plyFile = zip.file('model.ply');
     const dataFile = zip.file('data.json');
@@ -279,8 +283,11 @@ export class GVRM extends THREE.Group {
       throw new Error('Expected model.vrm, model.ply, and data.json at the archive root.');
     }
     const vrmBuffer = await vrmFile.async('arraybuffer');
+    signal?.throwIfAborted();
     const plyBuffer = await plyFile.async('arraybuffer');
+    signal?.throwIfAborted();
     const extraData = JSON.parse(await dataFile.async('text'));
+    signal?.throwIfAborted();
 
     const vrmBlob = new Blob([vrmBuffer], { type: 'application/octet-stream' });
 
@@ -300,6 +307,7 @@ export class GVRM extends THREE.Group {
       try {
         character = gvrm.character = await GVRM.initVRM(vrmUrl, scene, camera, renderer, modelScale, boneOperations, {
           vrmPosition: extraData.vrmPosition,
+          signal,
         });
       } finally {
         URL.revokeObjectURL(vrmUrl);
@@ -315,17 +323,18 @@ export class GVRM extends THREE.Group {
       const plyUrl = URL.createObjectURL(plyBlob);
       let sceneUrls;
       try {
-        sceneUrls = await parser.splitPLY(plyUrl, sceneSplatIndices, count);
+        sceneUrls = await parser.splitPLY(plyUrl, sceneSplatIndices, count, signal);
       } finally {
         URL.revokeObjectURL(plyUrl);
       }
       let gs;
       try {
-        gs = gvrm.gs = await GVRM.initGS(sceneUrls, extraData.gsPosition, extraData.gsQuaternion, scene);
+        gs = gvrm.gs = await GVRM.initGS(sceneUrls, extraData.gsPosition, extraData.gsQuaternion, scene, signal);
       } finally {
         for (const sceneUrl of sceneUrls) URL.revokeObjectURL(sceneUrl);
       }
 
+      signal?.throwIfAborted();
       if (gs.splatCount !== count) throw new Error("PLY と点の割り当てデータの件数が一致しない。");
       gvrm.modelScale = modelScale;
       gvrm.boneOperations = boneOperations;

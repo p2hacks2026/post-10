@@ -9,7 +9,7 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 
 
 export class VRMCharacter {
-    constructor(scene, modelUrl = null, animationUrl = null, scale = 1.0, center = false) {
+    constructor(scene, modelUrl = null, animationUrl = null, scale = 1.0, center = false, signal) {
         this.modelUrl = modelUrl;
         this.animationUrl = animationUrl;
         this.currentVrm = undefined;
@@ -24,12 +24,12 @@ export class VRMCharacter {
         this.center = center;
         this._isLoading = true;
         this.clock = new THREE.Clock();
-        this.loadVRM(this.modelUrl, this.animationUrl);
+        this.loadVRM(this.modelUrl, this.animationUrl, null, signal);
         const loaded = this.loadingPromise;
         this.loadingPromise = this.place().then(() => loaded);
     }
 
-    loadVRM(modelUrl = null, animationUrl = null, scale = null) {
+    loadVRM(modelUrl = null, animationUrl = null, scale = null, signal) {
         this._isLoading = true;
 
         if (modelUrl) this.modelUrl = modelUrl;
@@ -48,14 +48,24 @@ export class VRMCharacter {
                 parser, { helperRoot: helperRoot, autoUpdateHumanBones: true });
         });
 
-        this.loadingPromise = loader.loadAsync(this.modelUrl, progress => {
+        const load = signal ? fetch(this.modelUrl, { signal }).then(async response => {
+            if (!response.ok) throw new Error(`VRM load failed (HTTP ${response.status})`);
+            const contents = await response.arrayBuffer();
+            signal.throwIfAborted();
+            return loader.parseAsync(contents, THREE.LoaderUtils.extractUrlBase(this.modelUrl));
+        }) : loader.loadAsync(this.modelUrl, progress => {
             let progressLoaded = parseFloat(
                 (100.0 * (progress.loaded / progress.total)).toPrecision(3));
             const loaddisplay = document.getElementById('loaddisplay');
             if (loaddisplay) {
                 loaddisplay.innerHTML = progressLoaded + '%';
             }
-        }).then(async gltf => {
+        });
+        this.loadingPromise = load.then(async gltf => {
+            if (signal?.aborted) {
+                VRMUtils.deepDispose(gltf.scene);
+                signal.throwIfAborted();
+            }
             const vrm = gltf.userData.vrm;
             if (!vrm) {
                 VRMUtils.deepDispose(gltf.scene);

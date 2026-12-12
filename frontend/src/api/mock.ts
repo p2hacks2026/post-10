@@ -1,11 +1,18 @@
 import { consentNotice, fixtureErrors, scenarios } from './fixtures'
 import type { ScenarioId } from './fixtures'
-import { ApiError } from './types'
-import type { Me, OtugeApi } from './types'
+import { ApiError, isProfileComplete } from './types'
+import type { LatestFortune, Me, OtugeApi } from './types'
 
-export function createMockApi(scenario: ScenarioId): OtugeApi {
+export function createMockApi(scenario: ScenarioId, localGvrm?: File): OtugeApi {
   const fixture = structuredClone(scenarios[scenario])
-  let { fortune } = fixture
+  const fixtureUrl = import.meta.env.VITE_MOCK_GVRM_URL
+  let fortune: LatestFortune = fixture.fortune
+  if (scenario === 'staticPose' && !localGvrm && !fixtureUrl && fortune.status === 'published') {
+    const pose = fortune.fortune.render.pose
+    if ('scenarioId' in pose) {
+      fortune.fortune.render.pose = { ...pose, staticPose: null, camera: null, backgroundId: null }
+    }
+  }
   const reserved = new Set<string>()
   const uploads = new Map<string, Blob>()
   const finished = new Set<string>()
@@ -16,7 +23,7 @@ export function createMockApi(scenario: ScenarioId): OtugeApi {
   }
 
   function checkInitial(me: Me) {
-    if (me.initialStatus === 'missing_requirements' && me.profile.occupation && me.profile.about &&
+    if (me.initialStatus === 'missing_requirements' && isProfileComplete(me.profile) &&
         me.consent.accepted && me.avatar && me.delivery.enabled && !me.delivery.resumeOn) {
       me.initialStatus = 'processing'
     }
@@ -33,7 +40,9 @@ export function createMockApi(scenario: ScenarioId): OtugeApi {
       const me = getMe()
       const fieldErrors = {
         ...(!profile.occupation.trim() && { occupation: 'required' }),
-        ...(!profile.about.trim() && { about: 'required' })
+        ...(!profile.about.trim() && { about: 'required' }),
+        ...(!profile.gender?.trim() && { gender: 'required' }),
+        ...(!profile.birthDate && { birthDate: 'required' })
       }
       if (Object.keys(fieldErrors).length) {
         throw new ApiError(422, { ...fixtureErrors.invalidInput, fieldErrors })
@@ -42,7 +51,11 @@ export function createMockApi(scenario: ScenarioId): OtugeApi {
       checkInitial(me)
       return { ...me.profile }
     },
-    async getConsent() { return { ...structuredClone(consentNotice), ...getMe().consent } },
+    async getConsent() {
+      // Like the API: always the current notice; accepted only for that version.
+      const { consent } = getMe()
+      return { ...structuredClone(consentNotice), accepted: consent.accepted && consent.version === consentNotice.version }
+    },
     async acceptConsent(input) {
       const me = getMe()
       if (input.version !== consentNotice.version) throw new ApiError(409, { code: 'stale_consent_version' })
@@ -77,8 +90,16 @@ export function createMockApi(scenario: ScenarioId): OtugeApi {
       if (uploads.has(ref.objectKey)) throw new ApiError(409, { code: 'object_already_exists' })
       uploads.set(ref.objectKey, gvrm)
     },
-    async download(ref) {
+    async download(ref, signal) {
       getMe()
+      signal?.throwIfAborted()
+      if (scenario === 'staticPose' && ref.bucket === 'avatars' && ref.objectKey === 'fixture/avatar.gvrm') {
+        if (localGvrm) return localGvrm
+        if (fixtureUrl) {
+          const response = await fetch(fixtureUrl, { signal })
+          if (response.ok) return response.blob()
+        }
+      }
       const body = uploads.get(ref.objectKey)
       if (!body) throw new ApiError(404, { code: 'not_found' })
       return body

@@ -71,7 +71,12 @@ Deno.test("parseDeliveryInput accepts only a boolean enabled", () => {
 
 Deno.test("computeInitialStatus follows the delivery state", () => {
   const ready = {
-    profile: { occupation: "研究者", about: "散歩", gender: null, birthDate: null },
+    profile: {
+      occupation: "研究者",
+      about: "散歩",
+      gender: "回答しない",
+      birthDate: "1990-01-01",
+    },
     consentAccepted: true,
     avatar: { id: "avatar" },
     initialCompletedDate: null,
@@ -128,5 +133,40 @@ Deno.test("computeInitialStatus follows the delivery state", () => {
   assert.deepEqual(
     computeInitialStatus({ ...ready, delivery: active, initialSlotStatus: "failed" }),
     "failed",
+  );
+});
+
+Deno.test("computeInitialStatus requires gender and birth date (D-13)", () => {
+  const base = {
+    profile: {
+      occupation: "研究者",
+      about: "散歩",
+      gender: "女性",
+      birthDate: "1990-01-01",
+    },
+    consentAccepted: true,
+    avatar: { id: "avatar" },
+    delivery: { enabled: true, resumeOn: null },
+    initialCompletedDate: null,
+    initialSlotStatus: null,
+  };
+  assert.equal(computeInitialStatus(base), "processing");
+  for (const missing of ["gender", "birthDate"] as const) {
+    assert.equal(
+      computeInitialStatus({ ...base, profile: { ...base.profile, [missing]: null } }),
+      "missing_requirements",
+      missing,
+    );
+  }
+  // An already published fortune stays completed even if the profile is incomplete.
+  assert.equal(
+    computeInitialStatus({
+      ...base,
+      profile: { ...base.profile, gender: null },
+      consentAccepted: false,
+      initialCompletedDate: "2026-12-10",
+      initialSlotStatus: "published",
+    }),
+    "completed",
   );
 });

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { useRuntime } from '../api/runtime'
-import { ApiError } from '../api/types'
-import type { ConsentNotice, LatestFortune, Me } from '../api/types'
+import { ApiError, isProfileComplete } from '../api/types'
+import type { ConsentNotice, LatestFortune, Me, OtugeApi } from '../api/types'
 import { AppLink } from '../components/AppLink'
 import { AvatarRegistration } from '../avatar/registration'
+import { useFortuneStill } from '../avatar/useFortuneStill'
 import { EditProfile } from '../pages/EditProfile'
 import { FortunePage } from '../pages/FortunePage'
 import { ProfileSetup } from '../pages/ProfileSetup'
@@ -16,7 +17,10 @@ type AccountData =
   | { state: 'ready'; me: Me; latest?: LatestFortune; consent?: ConsentNotice }
 
 function nextSetup(me: Me, isMock: boolean) {
-  if (!me.profile.occupation || !me.profile.about || !me.consent.accepted) return '/setup'
+  // A user whose first fortune is out can always see it again; an outdated consent or a missing
+  // profile item is asked for on the settings page instead (EditProfile).
+  if (me.initialStatus === 'completed') return '/fortune'
+  if (!isProfileComplete(me.profile) || !me.consent.accepted) return '/setup'
   // Only the mock allows skipping avatar registration while D-11 is undecided.
   if (!isMock && !me.avatar) return '/setup/avatar'
   return '/fortune'
@@ -74,6 +78,20 @@ function AccountScreen({ screen }: { screen: Screen }) {
   if (screen === 'setup' && consent) return <ProfileSetup me={me} consent={consent} />
   if (screen === 'avatar') return <AvatarRegistration avatar={me.avatar} api={api} isMock={isMock} />
   if (screen === 'settings') return <EditProfile me={me} />
-  if (latest) return <FortunePage me={me} latest={latest} onRefresh={reload} />
+  if (latest) return <FortuneScreen key={latest.status === 'published' ? latest.fortune.id : latest.status}
+    api={api} isMock={isMock} me={me} latest={latest} onRefresh={reload} />
   return null
+}
+
+function FortuneScreen({ api, isMock, me, latest, onRefresh }: {
+  api: OtugeApi; isMock: boolean; me: Me; latest: LatestFortune; onRefresh: () => void
+}) {
+  const fortune = latest.status === 'published' && me.delivery.enabled && !me.delivery.resumeOn &&
+    me.initialStatus !== 'paused' ? latest.fortune : null
+  const still = useFortuneStill(api, fortune)
+  // 既存の画面確認モックは仮画像の分岐を使う。
+  const useMockPhoto = __ALLOW_MOCK__ && isMock && fortune &&
+    'assetUrl' in fortune.render.pose
+  return <FortunePage me={me} latest={latest} onRefresh={onRefresh}
+    still={fortune && !useMockPhoto ? still : undefined} />
 }
