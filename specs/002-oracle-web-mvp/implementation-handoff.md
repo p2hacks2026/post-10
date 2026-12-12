@@ -87,6 +87,14 @@
 - **反映の順序**: `0009` → `0012` → `otuge-api`（この順で続けて行う。`0010`・`0011` との順序は別途調整）。`otuge-dispatch` の再反映は不要。#71 の `otuge-api` が動いている間に `0012` を適用すると、回数上限を超えた開始は `429` ではなく `503` になる（旧コードは `attempt_limit` を知らないため）。現在のクラウドの `otuge-api`（46cd0e4）は予約関数を使わないので影響しない。
 - 検証: pgTAP（`avatar_attempt_limit.test.sql`）と結合テスト（`avatar_attempt_limit_smoke.py`）。
 
+### 同じ予約の確定の同時送信（PR作成時点ではDraft）
+
+- `0013_avatar_validation_lease.sql` で、確定時のGVRM検証を予約ごとに1件だけにした。検証の前に `claim_avatar_validation` で「検証中」の権利（`avatar_validation_leases`、トークン付き・最長150秒）をDBで取り、ほかの確定は `409 { code: "avatar_validation_in_progress" }` を返す。登録・解除・権利の返却はトークンを確かめる関数（`finish_avatar_upload_leased`・`release_avatar_upload_leased`・`drop_avatar_validation_lease`）で行う。Storageを読む間はDBのトランザクションを持たない。
+- 期限の根拠: Edge Functionsは150秒応答がないと `504` を返す（request idle timeout）。ローカルの計測では、展開後150 MiBのDEFLATEの検証が約0.65秒。検証のStorage読み取りは1回あたり15秒（範囲）・60秒（DEFLATE本体）で打ち切る。
+- `reserve_avatar_upload`（0012）を置き換え、検証中の予約は30分を過ぎても外さないようにした（それ以外は0012と同じ）。
+- **反映の順序**: `0009` → `0012` → `0013` → `otuge-api`。`0013` だけを先に適用しても、旧 `otuge-api` は新しい関数を使わないので動作は変わらない。新しい `otuge-api` を `0013` より先に反映すると、確定がすべて `503` になる。
+- 検証: pgTAP（`avatar_validation_lease.test.sql`）と結合テスト（`avatar_validation_lease_smoke.py`: 8件同時の確定で検証1回、Storage停止時の `503` と権利の返却、ワーカー停止後の期限経過での復旧、利用者の独立）。
+
 ### 実装と仕様の食い違い（要対応）
 
 - 性別・生年月日の必須化（D-13）は2026-12-12に決定し、`feat/profile-llm-consent`（`0006_profile_llm_consent.sql`）で仕様・BE・FEをそろえた（マージ前はDraft PR）。

@@ -31,7 +31,7 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 | `GET /me` | `profile: Profile`（未入力時は各項目 `null`）、`consent: { version: string, accepted: boolean }`、`avatar: null` または `{ id: string }`、`delivery: Delivery`、`initialStatus` |
 | `GET /llm-consent` | `version, provider, purpose: string`、`fields: string[]`、`contextFields: string[]`、`accepted: boolean`。`fields` はプロフィール由来の送信項目のキー（現在 `["occupation", "about", "gender", "age"]`。`age` は生年月日からBEが算出した満年齢）、`contextFields` はアプリが同じ依頼に加える項目のキー（現在 `["poseDescription", "draftBody", "targetDateTime"]`）。FEはキーを表示名に置き換え、未知のキーはそのまま表示する。版は `2026-12-12.v2`（コードで固定。送信項目を変えるときは版を上げる） |
 | `PUT /profile`、`PUT /llm-consent`、`PUT /delivery` | それぞれ `Profile`、`{ version: string, accepted: true }`、`{ enabled: boolean }`。応答も同形。ただし配信の応答は `Delivery`。`enabled` が真偽値でなければ `422 { code: "invalid_input", fieldErrors: { enabled: "required" } }` |
-| アップロード開始、確定 | 開始の入力は `{ byteSize: integer, mediaType: string, requestKey: string }`（`byteSize` は `1〜52,428,800`［50 MiB上限］、`mediaType` 既定 `"application/octet-stream"`、`.ply` 拡張子不可）、応答は `{ uploadId: string, bucket: string, objectKey: string }`。確定は本文なしで `{ avatarId: string }` を返す。未確定の予約が上限に達していれば開始は `429 { code: "avatar_upload_limit" }`、直近1時間の新規予約が上限に達していれば `429 { code: "avatar_attempt_limit" }`（[予約の上限](#アップロード予約の上限)） |
+| アップロード開始、確定 | 開始の入力は `{ byteSize: integer, mediaType: string, requestKey: string }`（`byteSize` は `1〜52,428,800`［50 MiB上限］、`mediaType` 既定 `"application/octet-stream"`、`.ply` 拡張子不可）、応答は `{ uploadId: string, bucket: string, objectKey: string }`。確定は本文なしで `{ avatarId: string }` を返す。同じ予約の確定がほかの要求で検証中なら `409 { code: "avatar_validation_in_progress" }`。未確定の予約が上限に達していれば開始は `429 { code: "avatar_upload_limit" }`、直近1時間の新規予約が上限に達していれば `429 { code: "avatar_attempt_limit" }`（[予約の上限](#アップロード予約の上限)） |
 | `GET /fortunes/latest` | `{ status: "waiting" }`、`{ status: "stopped" }`、公開時だけ下記の `published` 応答。`body` は表示用の完成文字列で、予言対象日時がある場合は `M月D日 HH:MM、本文` 形式（月日はゼロ埋めなし、時刻は24時間制ゼロ埋め）。FEは日時を付け足さない。追加項目 `targetAt` はJSTのISO 8601文字列（例: `"2026-12-11T13:25:00+09:00"`）または `null`（0003適用前の結果。`body` は保存値のまま） |
 | `POST /initial/retry` | 成功は `202 { initialStatus: "processing" }`。停止中・当日保留・成功済みは `409 { code: "initial_retry_unavailable" }` |
 
@@ -94,7 +94,9 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 | 期限切れ | 作成から30分を過ぎた未確定の予約は数えない。同じ利用者が **別の** `requestKey` で予約を開始したときにDBから外し、Storageのキー（ファイルがあってもなくても）を削除待ちに入れる。予約し直さない利用者の分は、従来どおり24時間後の回収で消える |
 | 期限切れ後の同じ `requestKey` | 期限切れより同じキーの判定を先に行う。外されていなければ同じ予約（同じ `uploadId`・`objectKey`）を返し、外しも追加もしない。そのまま送信・確定できる（応答が失われた後の再送で、送信済みのファイルを確定できるようにするため） |
 | 外された予約 | その `uploadId` の確定は `404 { code: "not_found" }`。そのキーへのStorage送信は拒否される（送信中に外れた場合は送信完了時に拒否）。同じ `requestKey` で開始し直すと新しい予約（新しい `uploadId`）になる |
-| 確定と期限切れが同時 | どちらも利用者ごとの同じ行ロックの中で処理するため、混ざらない。確定が先なら登録済みになり以後外されない。外す処理が先なら確定は `404` |
+| 確定と期限切れが同時 | どちらも利用者ごとの同じ行ロックの中で処理するため、混ざらない。確定が先なら登録済みになり以後外されない。外す処理が先なら確定は `404`。ファイルの検証中（下の「検証中」）の予約は、30分を過ぎていても外さない |
+| 同じ予約の確定の同時送信（`0013_avatar_validation_lease.sql`） | ファイルを検証するのは1件だけ。検証を始める前に予約ごとの「検証中」の権利（最長150秒）をDBで取り、ほかの確定は `409 { code: "avatar_validation_in_progress" }` を返す（検証しない）。登録済みの予約への確定の再送は、従来どおり検証せずに同じ `avatarId` を返す |
+| 検証中の権利の期限 | 150秒（Edge Functionsが応答なしで `504` を返すまでの時間）。検証の途中でワーカーが止まっても、150秒後には次の確定が検証できる。Storageの通信失敗（`503`）・ファイルなし（`409 avatar_object_missing`）のときは権利をすぐ返す。期限を過ぎて別の確定に引き継がれた古い処理は、登録も予約の解除もできない |
 | 確定で拒否されたファイル | `422 invalid_gvrm`・`size_mismatch` を返した予約はその場で外し、ファイルを削除待ちに入れる（その予約IDの確定は以後 `404`）。`409 avatar_object_missing` の予約は残す（同じ予約へ送り直せる） |
 | 同時の開始 | 利用者ごとの行ロックの中で判定するので、同時に送っても上限を超えない |
 | 新規予約の回数（`0012_avatar_upload_attempts.sql`） | 直近1時間に **新しく成立した予約** が20件に達していれば `429 { code: "avatar_attempt_limit" }`。何も予約しない。ちょうど1時間前の予約は数えない |
@@ -108,15 +110,20 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 
 #### FEでの扱い
 
-| 応答 | FEの対応 |
-| --- | --- |
-| 開始で `429 avatar_upload_limit` | 再試行ボタンで同じ操作を繰り返さない。「未完了のアップロードが多いため、30分ほど待ってからやり直してください」と表示する。現在の試行（`requestKey`）は捨てない（同じキーの再送は上限に関係なく通る） |
-| 開始で `429 avatar_attempt_limit` | 再試行ボタンで同じ操作を繰り返さない。「短い時間に何度も登録を試したため、1時間ほど時間をおいてからやり直してください」と表示する。現在の試行（`requestKey`）は捨てない（同じキーの再送は通る） |
-| 確定で `404 not_found` | 予約が期限切れで外れたか、拒否済み。現在の試行を捨て（`requestKey` を作り直し）、予約からやり直す。同じ `uploadId` の確定を繰り返さない |
-| 送信（Storage）で拒否（`403`・RLS違反） | 予約が外れている。試行を捨てて予約からやり直す |
-| 確定で `422`（`invalid_gvrm`・`size_mismatch`） | 予約はBEで外れている。ファイルを選び直し・変換し直した後、新しい `requestKey` で予約する |
-| 確定で `409 avatar_object_missing` | 同じ予約へ送り直す（予約は残っている） |
-| 無限再試行の防止 | 自動の再試行は行わない。同じ試行で「予約からやり直す」のは1回までとし、続けて失敗したら案内を表示して利用者の操作を待つ |
+「試行」はFEが1回の登録操作に使う `requestKey` と、その予約の `uploadId` の組。
+
+| 応答 | 表示の目安 | 自動の再試行 | `requestKey`・`uploadId` |
+| --- | --- | --- | --- |
+| 開始で `429 avatar_upload_limit` | 「未完了のアップロードが多いため、30分ほど待ってからやり直してください」 | しない（利用者の操作を待つ） | 維持（同じキーの再送は上限に関係なく通る） |
+| 開始で `429 avatar_attempt_limit` | 「短い時間に何度も登録を試したため、1時間ほど時間をおいてからやり直してください」 | しない | 維持 |
+| 確定で `409 avatar_validation_in_progress` | 「登録を確認しています…」（エラーにしない） | する: 3秒ほど待って同じ `uploadId` の確定を送り直す。合計60秒（目安）で止め、案内を出す | 維持 |
+| 確定で `409 avatar_object_missing` | 「アップロードしたGVRMを確認できませんでした。もう一度送信してください」 | しない（利用者の操作で送り直す） | 維持（同じ予約へ送信し直す） |
+| 確定で `404 not_found` | 「登録の受付が切れました。もう一度登録してください」 | しない | 破棄（新しい `requestKey` で予約から） |
+| 送信（Storage）で `403`（RLS違反） | 同上（予約が外れている） | しない | 破棄 |
+| 確定で `422`（`invalid_gvrm`・`size_mismatch`） | 「GVRMの形式（サイズ）を確認できませんでした。PLYを変換し直してください」 | しない | 破棄（予約はBEで外れている。変換し直した後に新しい `requestKey`） |
+| `503 service_unavailable` | 「通信状態を確認し、もう一度お試しください」 | しない（利用者の操作で同じ操作を送り直す） | 維持（同じキー・同じ予約で再開できる） |
+
+- 無限再試行の防止: 自動で送り直すのは `409 avatar_validation_in_progress` だけ（時間の上限つき）。「予約からやり直す」のは同じ操作で1回までとし、続けて失敗したら案内を出して利用者の操作を待つ。
 
 ### モック独立動作と実API切替（FE・BE境界）
 
