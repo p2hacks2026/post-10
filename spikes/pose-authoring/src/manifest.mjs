@@ -136,7 +136,7 @@ export function validateManifest(m, readPose) {
     else if (!p.poseId.startsWith('pose_')) warnings.push(`${at}: poseId は pose_ で始める慣例`);
     if (poses.has(p.poseId)) errors.push(`${at}: poseId が重複`);
     if (typeof p.sourceLabel !== 'string' || !p.sourceLabel.trim()) errors.push(`${at}: sourceLabel（抽出元の記録。例 static-pose:otuge_all_motions@60.767）が空`);
-    if (!(isNum(p.frameSeconds) && p.frameSeconds >= 0 && p.frameSeconds < 100000)) errors.push(`${at}: frameSeconds は0以上の数値`);
+    if (!(isNum(p.frameSeconds) && p.frameSeconds >= 0 && p.frameSeconds <= 99999.999)) errors.push(`${at}: frameSeconds は0以上の数値`);
     else if (Math.round(p.frameSeconds * 1000) / 1000 !== p.frameSeconds) warnings.push(`${at}: frameSeconds はDBで小数3桁に丸められる`);
     if (!['confirmed', 'pending'].includes(p.licenseStatus)) errors.push(`${at}: licenseStatus は "confirmed" か "pending"`);
     else if (p.licenseStatus !== 'confirmed') warnings.push(`${at}: licenseStatus が confirmed ではないため、このポーズを使うシチュエーションは配信対象外（is_active = false）で登録される`);
@@ -168,7 +168,7 @@ export function validateManifest(m, readPose) {
     if (extra.length) warnings.push(`${at}: 契約にないキーは登録に使われない: ${extra.join(', ')}`);
     if (typeof s.scenarioId !== 'string' || !ID_RE.test(s.scenarioId)) errors.push(`${at}: scenarioId は英小文字・数字・_ の64字以内`);
     else if (!s.scenarioId.startsWith('scn_')) warnings.push(`${at}: scenarioId は scn_ で始める慣例`);
-    if (!(Number.isInteger(s.revision) && s.revision >= 1)) errors.push(`${at}: revision は1以上の整数`);
+    if (!(Number.isInteger(s.revision) && s.revision >= 1 && s.revision <= 2147483647)) errors.push(`${at}: revision は1〜2147483647の整数`);
     const key = `${s.scenarioId}#${s.revision}`;
     if (seen.has(key)) errors.push(`${at}: scenarioId と revision の組が重複`);
     seen.add(key);

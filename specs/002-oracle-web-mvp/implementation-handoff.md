@@ -45,7 +45,7 @@
 | --- | --- |
 | FEの実API接続の完成（Google認証の分岐・ログアウト） | #26・T007・T023 |
 | 分身の静止画描画（静止ポーズの適用・透過描画・背景合成） | #28・T014 |
-| 正式なポーズの登録（スクリプトは実装済み: [scripts/poses/](../../scripts/poses/README.md)。デザイナーの正式納品と共有環境への登録が未完了。仕様は[ポーズの描画データ契約](contracts/pose-render.md#正式なポーズの一括登録スクリプトは別pr)） | #6 |
+| 正式なポーズの登録（スクリプトは実装済み: [scripts/poses/](../../scripts/poses/README.md)。デザイナーの正式納品と共有環境への登録が未完了。仕様は[ポーズの描画データ契約](contracts/pose-render.md#正式なポーズの一括登録)） | #6 |
 | チェキと本文のPNG保存 | #29・T024 |
 | FE CI（`shun-god`） | T003 |
 | 実機での通し確認 | #30・T016 |
@@ -164,6 +164,7 @@ Supabaseへの反映は `issy-088` が手動で行う。Gitにマージされて
 - Walking 1種類について、PR #35 のCC0素体で作ったGVRMで、静止ポーズの再現と透過描画に成功した（開発者のローカル検証）。
 
 - 静止ポーズJSON・カメラ設定・背景IDのDB格納とAPI（`0005_static_pose_render.sql`）を実装した（`feat/static-pose-render`）。1つの静止ポーズ（素材 `poseId`）を複数のシチュエーション（`scenarioId`、原案・背景・時間帯の組）で使う。MVPでは `pose_versions` の1行を1シチュエーションとして登録する（2026-12-10 決定）。形は[ポーズの描画データ契約](contracts/pose-render.md)。開発用の架空ポーズ `pose_dev_apose` はseed（`supabase/seeds/dev/`）で入れる。
+- `0008_pose_selection.sql` で初回・日次の抽選を共通化した。素材IDから均等に選び、その素材の有効なシチュエーションから均等に選ぶ。正式素材の検証と登録SQLの生成手順は [登録手順](../../scripts/poses/README.md) を参照。
 
 ### 未完了
 

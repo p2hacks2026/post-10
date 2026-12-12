@@ -160,6 +160,9 @@ SELECT pg_temp.ready_user(:'u10') AS ready \gset
 SELECT is(reserve_initial_fortune_slot(:'u4', 'notice', 'fields', '2025-12-10 01:00+00')->>'outcome', 'reserved',
   'u4 reserved at 10:00 JST');
 SELECT claim_initial_fortune_slot(:'u4', 'notice', 'fields', 60, '2025-12-10 01:00+00') AS c4 \gset
+SELECT is((SELECT pose_version_id FROM fortune_slots WHERE user_id = :'u4'),
+  (public.otuge_pick_pose_version((:'c4'::jsonb->>'slot_id')::uuid)).id, 'Initial claim uses the two-stage picker');
+UPDATE pose_versions SET is_active = false WHERE id = (SELECT pose_version_id FROM fortune_slots WHERE user_id = :'u4');
 SELECT (SELECT target_at FROM fortune_slots WHERE user_id = :'u4') AS first_target \gset
 SELECT is(fail_initial_fortune_slot((:'c4'::jsonb->>'slot_id')::uuid, :'u4',
   (:'c4'::jsonb->>'run_token')::uuid, 1)->>'failed', 'true', 'The first run fails');
@@ -171,6 +174,8 @@ SELECT is((SELECT target_at FROM fortune_slots WHERE user_id = :'u4'), :'first_t
   'Same-day retry keeps target_at');
 SELECT is(:'r4'::jsonb->>'target_time', :'c4'::jsonb->>'target_time', 'Same-day retry sends the same time to the LLM');
 SELECT is(:'r4'::jsonb->>'draft_body', :'c4'::jsonb->>'draft_body', 'Same-day retry keeps the pose and its draft');
+
+UPDATE pose_versions SET is_active = true WHERE id = (SELECT pose_version_id FROM fortune_slots WHERE user_id = :'u4');
 
 -- Fallback publication on the same day.
 SELECT is(complete_initial_fortune_slot((:'r4'::jsonb->>'slot_id')::uuid, :'u4', (:'r4'::jsonb->>'run_token')::uuid, 1,

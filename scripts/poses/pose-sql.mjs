@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { validateManifest } from '../../spikes/pose-authoring/src/manifest.mjs';
+import { checkDisplaySettings, checkStaticPose, validateManifest } from '../../spikes/pose-authoring/src/manifest.mjs';
 
 /** FEに最初から入っている背景（画像なしで描ける）。frontend/src/avatar/renderStill.ts の backgrounds と合わせる */
 export const BUILTIN_BACKGROUNDS = new Set(['bg_dev_gradient']);
@@ -63,8 +63,16 @@ function insideFile(dir, rel) {
 
 function readJsonFile(file, label) {
   let text;
-  try { text = fs.readFileSync(file, 'utf8'); } catch (err) { throw new Error(`${label} を読めません: ${err.code ?? err.message}`); }
-  try { return { value: JSON.parse(text), bytes: Buffer.from(text) }; } catch (err) { throw new Error(`${label} がJSONとして正しくありません: ${err.message}`); }
+  try {
+    if (fs.statSync(file).size > 1024 * 1024) throw new Error('1 MiBを超えています');
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) { throw new Error(`${label} を読めません: ${err.code ?? err.message}`); }
+  try { return { value: JSON.parse(text, (key, value) => {
+    if ([key, value].some((item) => typeof item === 'string' && (item.includes('\0') || !item.isWellFormed()))) {
+      throw new Error('NULまたは不正なUnicode文字が含まれています: ' + key);
+    }
+    return value;
+  }), bytes: Buffer.from(text) }; } catch (err) { throw new Error(`${label} がJSONとして正しくありません: ${err.message}`); }
 }
 
 /**
@@ -78,7 +86,9 @@ function readJsonFile(file, label) {
  */
 export function planDelivery(manifestFile, o = {}) {
   const errors = [], warnings = [];
-  const dir = fs.realpathSync(path.dirname(path.resolve(manifestFile)));
+  let dir;
+  try { dir = fs.realpathSync(path.dirname(path.resolve(manifestFile))); }
+  catch (err) { throw new DeliveryError(['マニフェストのフォルダを開けません: ' + err.message]); }
   const hash = crypto.createHash('sha256');
   const add = (label, bytes) => { hash.update(`${label}\0${bytes.length}\0`); hash.update(bytes); };
 
@@ -94,6 +104,10 @@ export function planDelivery(manifestFile, o = {}) {
     if (!file) throw new Error('納品フォルダの外を指しています（相対パスで poses/ の中を指定してください）');
     if (!fs.existsSync(file)) throw new Error('ファイルがありません');
     const r = readJsonFile(file, rel);
+    // Reject malformed source rotations before normalization can hide them.
+    const { format, coordinateSystem, hipsPosition, bones } = r.value ?? {};
+    const issues = checkStaticPose({ format, coordinateSystem, hipsPosition, bones });
+    if (issues.length) throw new Error(issues.join('、'));
     poseFiles.set(rel, r.bytes);
     return r.value;
   };
@@ -106,7 +120,9 @@ export function planDelivery(manifestFile, o = {}) {
   let deliveryMode = null;
   let checks = null;
   const crFile = path.join(dir, 'check-results.json');
-  if (!fs.existsSync(crFile)) {
+  if (o.manifestOnly && !fs.existsSync(crFile)) {
+    deliveryMode = 'manifest';
+  } else if (!fs.existsSync(crFile)) {
     if (o.allowProvisional) { deliveryMode = 'unverified'; warnings.push('検証記録（check-results.json）がありません。--allow-provisional のため、すべて配信対象外で登録します'); }
     else errors.push('検証記録（check-results.json）がありません。正式納品として扱えません（npm run pack で作った納品フォルダを指定してください。確認用に登録するだけなら --allow-provisional）');
   } else {
@@ -168,7 +184,7 @@ export function planDelivery(manifestFile, o = {}) {
     const s = manifest.scenarios[i];
     if (!s.active) reasons.push('manifest で active: false');
     if (licenseOf.get(r.display_settings.poseId) !== 'confirmed') reasons.push('出典未確認（licenseStatus が confirmed ではない）');
-    if (deliveryMode !== 'formal') reasons.push(deliveryMode === 'provisional' ? '仮納品' : '検証記録なし');
+    if (deliveryMode !== 'formal' && deliveryMode !== 'manifest') reasons.push(deliveryMode === 'provisional' ? '仮納品' : '検証記録なし');
     const bg = bgStatus(r.display_settings.backgroundId);
     if (bg.kind === 'missing') reasons.push(`背景画像なし（${r.display_settings.backgroundId}）`);
     if (deliveryMode === 'formal' && Array.isArray(checks.results)) {
@@ -176,7 +192,32 @@ export function planDelivery(manifestFile, o = {}) {
       checkErrors.push(...c.errors);
       if (!c.errors.length && c.clipped) reasons.push('描画検証で見切れ・写っていない分身がある');
     }
-    return { ...r, frame_seconds: Number(r.frame_seconds.toFixed(3)), requested_active: s.active, is_active: reasons.length === 0, reasons };
+    const round = (value) => typeof value === 'number' ? Number(value.toFixed(6)) : value;
+    const camera = Object.fromEntries(Object.entries(r.display_settings.camera).map(([key, value]) => [
+      key, Array.isArray(value) ? value.map(round) : round(value),
+    ]));
+    const display_settings = { ...r.display_settings, camera };
+    for (const error of checkDisplaySettings(display_settings)) {
+      errors.push('scenarios[' + i + '].display_settings（小数6桁に丸めた値）: ' + error);
+    }
+    // Check PostgreSQL's formatted jsonb size, including spaces after delimiters.
+    const pgJson = JSON.stringify(display_settings).replace(/"(?:[^"\\]|\\.)*"|[:,]/g,
+      (token) => token.length === 1 ? token + ' ' : token);
+    if (Buffer.byteLength(pgJson) > 16384) {
+      errors.push('scenarios[' + i + '].display_settings は16 KiB以下にしてください');
+    }
+    const draft = r.draft_body.normalize('NFKC');
+    const at = 'scenarios[' + i + '].draftBody';
+    if (/\p{Cc}|[\u2028\u2029]|<[^>]+>|https?:\/\/|`|\[[^\]]+\]\(|^\s*(?:#{1,6}\s|[-*>]\s|\d+[.)]\s)|\*\*|__|~~/iu.test(draft)) {
+      errors.push(at + ' は1行のプレーンテキストにしてください（URL、HTML、Markdown不可）');
+    }
+    if (/\{[^{}]*\}|\$\{|\[\[[\s\S]*?\]\]|<[^>]+>|\b(?:TODO|TBD|XXX)\b|^[(（].*[)）]$/iu.test(draft.trim())) {
+      errors.push(at + ' に未置換プレースホルダーがあります');
+    }
+    if (/\d{1,4}[-/.]\d{1,2}(?:[-/.]\d{1,2})?|\d{1,2}:\d{2}|\d{1,4}年|\d{1,2}月|\d{1,2}日(?:に|の|[、。]|$)|(?:午前|午後)|[0-9〇零一二三四五六七八九十]+時(?!間)|^(?:今日|明日|明後日|あさって|きょう|あした)|[月火水木金土日]曜日/u.test(draft)) {
+      errors.push(at + ' に日付・時刻があります。日時は配信時に付与されます');
+    }
+    return { ...r, display_settings, frame_seconds: Number(r.frame_seconds.toFixed(3)), requested_active: s.active, is_active: reasons.length === 0, reasons };
   });
   if (checkErrors.length) {
     errors.push(...checkErrors, RERUN_PACK);
@@ -190,9 +231,8 @@ export function planDelivery(manifestFile, o = {}) {
 
   for (const [id, st] of bgFiles) if (st.kind === 'missing') warnings.push(`背景 ${id} の画像が納品物（backgrounds/）にありません。これを使うシナリオは配信対象外にします（FEに組み込み済みなら --known-backgrounds ${id}）`);
 
-  const poseIds = [...new Set(rows.map((r) => r.display_settings.poseId))];
   const summary = {
-    poses: poseIds.length,
+    poses: manifest.poses.length,
     scenarios: new Set(rows.map((r) => r.pose_id)).size,
     rows: rows.length,
     active: rows.filter((r) => r.is_active).length,
@@ -243,7 +283,7 @@ export function generateSql(plan, { options = {} } = {}) {
     r.is_active ? 'true' : 'false', sqlTime(r.window_start), sqlTime(r.window_end),
   ].join(', ')})`).join(',\n');
   const scenarioList = [...new Set(rows.map((r) => r.pose_id))].sort().map(sqlString).join(', ');
-  const opt = [options.allowProvisional ? '--allow-provisional' : null, options.knownBackgrounds?.length ? `--known-backgrounds ${[...options.knownBackgrounds].sort().join(',')}` : null].filter(Boolean).join(' ') || 'なし';
+  const opt = [options.manifestOnly ? '--manifest-only' : null, options.allowProvisional ? '--allow-provisional' : null, options.knownBackgrounds?.length ? `--known-backgrounds ${[...options.knownBackgrounds].sort().join(',')}` : null].filter(Boolean).join(' ') || 'なし';
   const rowNotes = rows.map((r) => `--   ${r.pose_id} rev${r.revision}（素材 ${r.display_settings.poseId}・背景 ${r.display_settings.backgroundId}）: ${r.is_active ? '配信対象' : `配信対象外（${r.reasons.join('、')}）`}`).join('\n');
 
   return `-- オツゲ ポーズ登録SQL（scripts/poses/build-pose-sql.mjs で生成。手で編集しない）
@@ -261,7 +301,7 @@ ${rowNotes}
 -- このSQLがすること（1つのトランザクション。途中で失敗したら何も変わらない）:
 --   1. 同じ素材IDの既存行と骨格データ（staticPose）が違えばエラーで中止する
 --   2. 同じシナリオID・版の既存行と内容（不変項目と時間帯）が違えばエラーで中止する
---      （同じ内容なら何もしない＝何度実行しても同じ結果。出典・クレジットが違う場合は既存の値を残して通知する）
+--      （出典とクレジットを含む。同じ内容なら何度実行しても同じ結果）
 --   3. 新しい行を登録する。同じシナリオの、より新しい有効な版がDBにすでにある場合は配信対象外で入れる
 --      （古い版のSQLを後から実行しても、配信中の最新版を壊さない）
 --   4. 配信対象で登録された（または登録済みで配信中の）最新版があるシナリオだけ、古い版を配信対象外にする
@@ -269,7 +309,10 @@ ${rowNotes}
 --   5. 1つのシナリオに配信対象の版が2つ以上残っていればエラーで中止する
 --   既存の行は削除しない。既存の行で変えるのは is_active だけ（4.）。
 
-BEGIN;
+BEGIN ISOLATION LEVEL READ COMMITTED;
+
+-- Serialize imports and other writers across validation and insertion.
+LOCK TABLE public.pose_versions IN SHARE ROW EXCLUSIVE MODE;
 
 SET LOCAL standard_conforming_strings = on;
 
@@ -335,13 +378,15 @@ BEGIN
       CASE WHEN p.draft_body IS DISTINCT FROM i.draft_body THEN 'draft_body（原案）' END,
       CASE WHEN p.camera_id IS DISTINCT FROM i.camera_id THEN 'camera_id' END,
       CASE WHEN p.display_settings IS DISTINCT FROM i.display_settings THEN 'display_settings（素材・背景・カメラ・骨格）' END,
+      CASE WHEN p.license_note IS DISTINCT FROM i.license_note THEN 'license_note' END,
+      CASE WHEN p.credit_text IS DISTINCT FROM i.credit_text THEN 'credit_text' END,
       CASE WHEN p.window_start IS DISTINCT FROM i.window_start OR p.window_end IS DISTINCT FROM i.window_end THEN '時間帯' END
     ) AS cols INTO r
   FROM otuge_pose_import i
   JOIN public.pose_versions p USING (pose_id, revision)
-  WHERE (p.asset_url, p.frame_seconds, p.description, p.draft_body, p.camera_id, p.display_settings, p.window_start, p.window_end)
+  WHERE (p.asset_url, p.frame_seconds, p.description, p.draft_body, p.camera_id, p.display_settings, p.license_note, p.credit_text, p.window_start, p.window_end)
         IS DISTINCT FROM
-        (i.asset_url, i.frame_seconds, i.description, i.draft_body, i.camera_id, i.display_settings, i.window_start, i.window_end)
+        (i.asset_url, i.frame_seconds, i.description, i.draft_body, i.camera_id, i.display_settings, i.license_note, i.credit_text, i.window_start, i.window_end)
   ORDER BY i.ord
   LIMIT 1;
   IF FOUND THEN
@@ -349,15 +394,6 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
 
-  FOR r IN
-    SELECT i.pose_id, i.revision
-    FROM otuge_pose_import i
-    JOIN public.pose_versions p USING (pose_id, revision)
-    WHERE (p.license_note, p.credit_text) IS DISTINCT FROM (i.license_note, i.credit_text)
-    ORDER BY i.ord
-  LOOP
-    RAISE NOTICE '% rev% は登録済みで、出典・クレジットが入力と違います。登録済みの値をそのまま残します', r.pose_id, r.revision;
-  END LOOP;
 END
 $otuge$;
 
