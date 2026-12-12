@@ -25,7 +25,8 @@ BEGIN
   INSERT INTO auth.users (id) VALUES (p_id);
   INSERT INTO avatar_versions (id, user_id, object_key, byte_size, status, registered_at)
   VALUES (v_avatar, p_id, p_id || '/avatar.gvrm', 12, 'ready', now());
-  UPDATE profiles SET occupation = '研究者', about = '散歩が好き', active_avatar_version_id = v_avatar
+  UPDATE profiles SET occupation = '研究者', about = '散歩が好き', gender = '回答しない',
+    birth_date = '1990-01-01', active_avatar_version_id = v_avatar
   WHERE user_id = p_id;
   INSERT INTO llm_consents (user_id, notice_version, allowed_fields_version, allowed_fields, consented_at)
   VALUES (p_id, 'notice', 'fields', ARRAY['occupation', 'about'], now());

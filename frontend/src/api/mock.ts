@@ -1,6 +1,6 @@
 import { consentNotice, fixtureErrors, scenarios } from './fixtures'
 import type { ScenarioId } from './fixtures'
-import { ApiError } from './types'
+import { ApiError, isProfileComplete } from './types'
 import type { LatestFortune, Me, OtugeApi } from './types'
 
 export function createMockApi(scenario: ScenarioId, localGvrm?: File): OtugeApi {
@@ -23,7 +23,7 @@ export function createMockApi(scenario: ScenarioId, localGvrm?: File): OtugeApi 
   }
 
   function checkInitial(me: Me) {
-    if (me.initialStatus === 'missing_requirements' && me.profile.occupation && me.profile.about &&
+    if (me.initialStatus === 'missing_requirements' && isProfileComplete(me.profile) &&
         me.consent.accepted && me.avatar && me.delivery.enabled && !me.delivery.resumeOn) {
       me.initialStatus = 'processing'
     }
@@ -40,7 +40,9 @@ export function createMockApi(scenario: ScenarioId, localGvrm?: File): OtugeApi 
       const me = getMe()
       const fieldErrors = {
         ...(!profile.occupation.trim() && { occupation: 'required' }),
-        ...(!profile.about.trim() && { about: 'required' })
+        ...(!profile.about.trim() && { about: 'required' }),
+        ...(!profile.gender?.trim() && { gender: 'required' }),
+        ...(!profile.birthDate && { birthDate: 'required' })
       }
       if (Object.keys(fieldErrors).length) {
         throw new ApiError(422, { ...fixtureErrors.invalidInput, fieldErrors })
@@ -49,7 +51,11 @@ export function createMockApi(scenario: ScenarioId, localGvrm?: File): OtugeApi 
       checkInitial(me)
       return { ...me.profile }
     },
-    async getConsent() { return { ...structuredClone(consentNotice), ...getMe().consent } },
+    async getConsent() {
+      // Like the API: always the current notice; accepted only for that version.
+      const { consent } = getMe()
+      return { ...structuredClone(consentNotice), accepted: consent.accepted && consent.version === consentNotice.version }
+    },
     async acceptConsent(input) {
       const me = getMe()
       if (input.version !== consentNotice.version) throw new ApiError(409, { code: 'stale_consent_version' })

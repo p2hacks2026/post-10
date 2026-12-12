@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 const MODEL_URL = '/models/polaroidAnimation.glb'
 // 床面で見せる範囲（glb の単位）。チェキ幅0.2 を Figma の 402px 中 174px に合わせた横幅
 export const VIEW_WIDTH = 0.462
-// 画面上端に来る床の z 座標。下の STAGE_BOTTOM と合わせて本文の位置を決める
+// 画面上端に来る床の z 座標。FortunePage.css の .fortune-stage の比と合わせて本文の位置を決める
 export const VIEW_TOP = -0.23
 const DEVELOP_SECONDS = 2
 // チェキ（Plane.002: 0.2 × 0.3185）上の写真面。テクスチャ Group 25 の暗い領域に合わせた寸法

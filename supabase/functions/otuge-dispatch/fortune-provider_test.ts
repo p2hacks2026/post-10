@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  buildFortuneRequestInput,
   FORTUNE_INSTRUCTIONS,
   type FortuneInput,
   generateFortune,
@@ -10,7 +11,12 @@ import {
 const input: FortuneInput = {
   slotKind: "initial",
   consentValid: true,
-  profile: { occupation: "架空の研究職", about: "散歩が好き" },
+  profile: {
+    occupation: "架空の研究職",
+    about: "散歩が好き",
+    gender: "その他",
+    age: 34,
+  },
   poseDescription: "片手を上げて足元を見る",
   draftBody: "  明日の帰り道で小さな発見がありそう。  ",
   targetDate: "2026-12-11",
@@ -84,25 +90,44 @@ Deno.test("200 Responses API sends only consented fields with the target moment 
     ]);
     assert.equal(request.text.format.schema.properties.fortune.type, "string");
     assert.equal(request.text.format.schema.additionalProperties, false);
+    // Exact keys, in order: nothing beyond the consented items and the app context.
+    assert.deepEqual(Object.keys(JSON.parse(request.input)), [
+      "targetDate",
+      "targetTime",
+      "occupation",
+      "about",
+      "gender",
+      "age",
+      "poseDescription",
+      "draftBody",
+    ]);
     assert.deepEqual(JSON.parse(request.input), {
       targetDate: "2026-12-11",
       targetTime: "13:25",
       occupation: input.profile.occupation,
       about: input.profile.about,
+      gender: "その他",
+      age: 34,
       poseDescription: input.poseDescription,
       draftBody: input.draftBody,
     });
+    // The whole HTTP body: no birth date, email or avatar reference anywhere.
+    const raw = String(init?.body);
+    for (const secret of ["1992-04-01", "birth", "fixture@example.test", "email", "fixture.gvrm", "gvrm"]) {
+      assert.ok(!raw.toLowerCase().includes(secret), `request must not contain ${secret}`);
+    }
     return Promise.resolve(reply({ fortune }));
   };
   const extraFields = {
     ...input,
     profile: {
       ...input.profile,
-      birthDate: "1900-01-01",
-      gender: "fixture",
+      birthDate: "1992-04-01",
+      birth_date: "1992-04-01",
       email: "fixture@example.test",
     },
     avatar: "fixture.gvrm",
+    avatarObjectKey: "user/fixture.gvrm",
   };
   assert.deepEqual(await generateFortune(extraFields, { ...live, fetcher }), {
     body: fortune,
@@ -287,4 +312,45 @@ Deno.test("style guard accepts designer examples and rejects unsafe forms", () =
       "寝る。",
     ]
   ) assert.equal(validateFortuneBody(ng), undefined, ng);
+});
+
+Deno.test("a snapshot frozen under the old consent (no gender/age) sends only the old items", async () => {
+  let sent: Record<string, unknown> | undefined;
+  const fetcher: typeof fetch = (_url, init) => {
+    sent = JSON.parse(JSON.parse(String(init?.body)).input);
+    return Promise.resolve(reply({ fortune: "寝ている。" }));
+  };
+  const legacy = {
+    ...input,
+    profile: { occupation: "架空の研究職", about: "散歩が好き" },
+  };
+  await generateFortune(legacy, { ...live, fetcher });
+  assert.deepEqual(Object.keys(sent ?? {}), [
+    "targetDate",
+    "targetTime",
+    "occupation",
+    "about",
+    "poseDescription",
+    "draftBody",
+  ]);
+});
+
+Deno.test("request input drops empty gender and implausible ages", () => {
+  for (const age of [-1, 1.5, 150, Number.NaN]) {
+    const built = buildFortuneRequestInput({
+      ...input,
+      profile: { ...input.profile, gender: "  ", age },
+    });
+    assert.ok(!("gender" in built), `gender with age ${age}`);
+    assert.ok(!("age" in built), `age ${age}`);
+  }
+  assert.equal(
+    buildFortuneRequestInput({ ...input, profile: { ...input.profile, age: 0 } }).age,
+    0,
+  );
+});
+
+Deno.test("instructions tell the model not to write gender or age", () => {
+  assert.match(FORTUNE_INSTRUCTIONS, /性別（gender）・年齢（age）/);
+  assert.match(FORTUNE_INSTRUCTIONS, /本文に性別・年齢・年代を書かず/);
 });

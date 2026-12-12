@@ -9,6 +9,11 @@ import './ProfileFields.css'
 
 const genders = ['男性', '女性', 'その他', '回答しない']
 
+/** Today in JST (the API rejects later birth dates by the JST calendar). */
+function todayJst() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date())
+}
+
 export type ProfileValues = Record<keyof Profile, string>
 export type ProfileErrors = Partial<Record<keyof Profile, string>>
 
@@ -21,7 +26,7 @@ export function profileValues(profile: Profile): ProfileValues {
   }
 }
 
-/** Gender and birth date are required on screen (spec D-13, matching Figma 33:67); the API still allows null. */
+/** All four items are required (D-13, decided 2026-12-12; Figma 33:67). The API rejects null gender/birthDate. */
 export function validateProfile(values: ProfileValues): ProfileErrors {
   return {
     ...(!values.gender && { gender: '性別を選択してください' }),
@@ -113,7 +118,7 @@ export function ProfileFields({ values, errors, onChange, showRequired = true }:
         <div className="setup__row">
           <label htmlFor="birthDate">生年月日{tag}</label>
           <div className="setup__control">
-            <input id="birthDate" type="date" required min="1900-01-01" max={new Date().toISOString().slice(0, 10)}
+            <input id="birthDate" type="date" required min="1900-01-01" max={todayJst()}
               value={values.birthDate} onChange={event => onChange('birthDate', event.target.value)}
               {...fieldErrorProps('birthDate', errors.birthDate)} />
             <FieldError id="birthDate" message={errors.birthDate} />

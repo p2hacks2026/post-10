@@ -158,7 +158,7 @@ SELECT ok(has_table_privilege('service_role', 'public.fortune_slots', 'SELECT'),
 
 -- P0-2: Atomic write + initial reservation RPCs reserve in the same transaction
 SELECT save_profile_and_reserve_initial(
-  :'other', 'デザイナー', '猫が好き', NULL, NULL, 'notice', 'fields'
+  :'other', 'デザイナー', '猫が好き', '女性', '1995-05-05', 'notice', 'fields'
 ) AS other_prof_res \gset
 SELECT is(:'other_prof_res'::jsonb->>'outcome', 'missing_requirements',
   'Atomic profile save alone does not reserve before consent and avatar');

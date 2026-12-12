@@ -86,6 +86,8 @@ export function computeInitialStatus(params: {
   const hasAllRequirements = Boolean(
     profile.occupation?.trim() &&
       profile.about?.trim() &&
+      profile.gender?.trim() &&
+      profile.birthDate &&
       consentAccepted &&
       avatar !== null,
   );

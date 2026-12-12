@@ -1,7 +1,7 @@
 // Daily fortune schedule (T017): the batch steps otuge-dispatch runs on every Cron call.
-// All time rules, locking and generation checks live in the DB (0006_daily_fortune_schedule.sql);
+// All time rules, locking and generation checks live in the DB (0007_daily_fortune_schedule.sql);
 // this module only orders the calls and keeps one user's failure from stopping the others.
-import type { FortuneInput } from "./fortune-provider.ts";
+import type { FortuneInput, FortuneProfile, FortuneResult } from "./fortune-provider.ts";
 
 export interface RpcResult {
   data: unknown;
@@ -12,12 +12,14 @@ export type Rpc = (
   args?: Record<string, unknown>,
 ) => PromiseLike<RpcResult>;
 
+/**
+ * Generates one body for the slot owner. Production wires this to generateFortuneForUser, so the
+ * per-user OpenAI opt-in (OTUGE_LLM_LIVE_USER_IDS) is decided exactly as for the initial run.
+ */
 export type Generate = (
+  userId: string,
   input: FortuneInput,
-) => Promise<
-  | { body: string; bodySource: "llm" | "fallback_draft"; llmErrorCode: string | null }
-  | null
->;
+) => Promise<FortuneResult | null>;
 
 export interface StorageRemover {
   remove(bucket: string, keys: string[]): Promise<{ error: unknown }>;
@@ -47,7 +49,7 @@ type DailyClaim = { claimed: false; reason?: string } | {
   slot_id: string;
   generation: number;
   run_token: string;
-  profile_snapshot: { occupation: string; about: string };
+  profile_snapshot: FortuneProfile;
   pose_description: string;
   draft_body: string;
   target_date: string;
@@ -100,7 +102,7 @@ export async function dispatchDaily(
       ...consent,
       ...clock(now),
     });
-    const fortune = await generate({
+    const fortune = await generate(userId, {
       slotKind: "daily",
       consentValid: gate === true,
       profile: claim.profile_snapshot,
