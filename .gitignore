@@ -403,6 +403,7 @@ credentials.local.*
 /local-scans/
 /private-models/
 !/frontend/public/avatar-engine/lib/
+!/gaussian-vrm/lib/
 /spikes/**/local-data/
 *.local.ply
 *.local.gvrm

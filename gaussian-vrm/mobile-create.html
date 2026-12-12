@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GVRM モバイル生成</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; min-height: 100dvh; background: #10131a;
+      color: #f0f3fa; font: 16px system-ui, sans-serif;
+      padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+        max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+    main { width: min(100%, 720px); margin: auto; }
+    h1 { font-size: 1.5rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, select, .download, .page-link {
+      display: inline-flex; align-items: center; min-height: 48px; padding: 0 12px;
+      font: inherit; color: inherit; background: #242c3b; border: 1px solid #73819a;
+      border-radius: 8px;
+    }
+    [hidden] { display: none !important; }
+    button:disabled { opacity: .5; }
+    #preview { width: 100%; height: clamp(160px, 34dvh, 380px); margin-top: 12px; }
+    #preview canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+    #filename, #status, pre { overflow-wrap: anywhere; }
+    pre { max-height: 160px; overflow: auto; white-space: pre-wrap; }
+    a { color: #b5ceff; }
+  </style>
+  <script src="./lib/tfjs-core.js"></script>
+  <script src="./lib/tfjs-converter.js"></script>
+  <script src="./lib/tfjs-backend-webgl.js"></script>
+  <script src="./lib/pose-detection.js"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+      "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@2.1.0/lib/three-vrm.module.js",
+      "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js",
+      "three/addons/controls/TrackballControls.js": "./lib/TrackballControls.js",
+      "gaussian-splats-3d": "./lib/gaussian-splats-3d.module.js",
+      "jszip": "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm"
+    }
+  }
+  </script>
+</head>
+<body>
+  <main>
+    <h1>PLY から GVRM を生成</h1>
+    <nav aria-label="ページ切替">
+      <a class="page-link" href="./mobile-viewer.html">アニメーションビューアへ</a>
+    </nav>
+    <input type="file" id="file" accept=".ply" hidden>
+    <p>同梱の素体：桜田 史利矢（腕の比率を調整・<a href="https://vroid.pixiv.help/hc/en-us/articles/360014788554-Sakurada-Fumiriya" target="_blank" rel="noopener">CC0</a>）</p>
+    <label for="base-vrm">別の素体 VRM を使う（任意）</label>
+    <input type="file" id="base-vrm" accept=".vrm" disabled>
+    <p>
+      <label for="gvrm-format">出力形式</label>
+      <select id="gvrm-format" disabled>
+        <option value="compact">軽量版（ZIP 圧縮・非表示点を削除）</option>
+        <option value="standard">通常版（ZIP 無圧縮・全点を保存）</option>
+      </select>
+    </p>
+    <p id="filename">PLY ファイル未選択</p>
+    <div class="actions">
+      <button id="choose" disabled>PLY を選ぶ</button>
+      <select id="mode" aria-label="生成モード" disabled>
+        <option value="cpu">CPU</option>
+        <option value="gpu">GPU</option>
+      </select>
+      <button id="generate" disabled>CPU で生成</button>
+      <button id="retry" hidden>CPU で再実行</button>
+      <button id="reload" hidden>再読み込み</button>
+      <a id="download" class="download" hidden>GVRM を保存</a>
+    </div>
+    <p id="status" role="status">生成ページを起動中…</p>
+    <p id="stage" hidden></p>
+    <p>経過 <output id="elapsed">0:00</output> <span id="loaddisplay"></span></p>
+    <div id="preview" aria-label="前処理プレビュー"></div>
+    <img id="capturedImage" alt="" hidden>
+    <canvas id="poseCanvas" hidden></canvas>
+    <canvas id="poseCanvas2" hidden></canvas>
+    <details id="diagnostics" open>
+      <summary>処理ログ</summary>
+      <pre id="log" tabindex="0" aria-label="処理ログ"></pre>
+    </details>
+    <details id="previous-run" hidden>
+      <summary>前回の生成記録</summary>
+      <pre id="previous-log"></pre>
+    </details>
+  </main>
+  <script type="module">
+    import { bundledBaseVrmName, openBundledBaseVrm } from './config/base-vrm.js';
+
+    const byId = (id) => document.getElementById(id);
+    const status = byId('status');
+    const stageDisplay = byId('stage');
+    const diagnostics = byId('diagnostics');
+    const logPanel = byId('log');
+    const preview = byId('preview');
+    const input = byId('file');
+    const choose = byId('choose');
+    const generate = byId('generate');
+    const retry = byId('retry');
+    const download = byId('download');
+    const mode = byId('mode');
+    const outputFormat = byId('gvrm-format');
+    const params = new URLSearchParams(location.search);
+    mode.value = params.has('gpu') ? 'gpu' : 'cpu';
+    outputFormat.value = params.get('gvrm-format') === 'standard' ? 'standard' : 'compact';
+    const actions = {
+      1: '頭から足先まで写っていて、背景と体が分かれている PLY を選んでね。',
+      2: '顔が確認できる全身の PLY を選んでね。',
+      3: '足先と地面の位置が分かる全身の PLY を選んでね。',
+      4: '左右の腕を体から離した A ポーズの PLY を選んでね。',
+      5: '全身の点が入った PLY を選んでね。',
+      6: '腕と脚の位置が分かる全身の PLY を選んでね。',
+      7: 'CPU で再実行してね。CPU でも続く場合は、全身が入った別の PLY を試してね。',
+      8: 'PLY ファイルと通信状態を確認して、もう一度生成してね。',
+      9: 'ページを再読み込みしてね。繰り返す場合は、ほかのタブを閉じてから試してね。',
+      10: 'CPU モードで再実行してね。'
+    };
+
+    const recordKey = 'gvrm.mobile.last-generation';
+    function saveRecord() {
+      try {
+        localStorage.setItem(recordKey, new Date().toLocaleString() + '\n' + logPanel.textContent);
+      } catch { /* Storage may be unavailable in this browser. */ }
+    }
+    try {
+      const previous = localStorage.getItem(recordKey);
+      if (previous) {
+        byId('previous-log').textContent = previous;
+        byId('previous-run').hidden = false;
+      }
+    } catch { /* The live log still works without storage. */ }
+
+    function log(message) {
+      logPanel.textContent = (logPanel.textContent + message + '\n').slice(-14000);
+      logPanel.scrollTop = logPanel.scrollHeight;
+    }
+
+    function reportError(id, message) {
+      status.textContent = `ErrorID ${id} · ${message} ${actions[id] ?? actions[8]}`;
+      log(status.textContent);
+      diagnostics.open = true;
+    }
+
+    function describeWebGL(renderer) {
+      const gl = renderer.getContext();
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      if (!info) return 'プレビュー WebGL · GPU 名はブラウザから取得できない';
+      const name = gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
+      return `プレビュー WebGL · ${name || 'GPU 名を取得できない'}`;
+    }
+
+    async function start() {
+      const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      // This is a reuse threshold, not a limit on textures needed by a live inference.
+      const poseTextureThresholdMiB = 32;
+      if (appleMobile) {
+        tf.env().set('WEBGL_DELETE_TEXTURE_THRESHOLD', poseTextureThresholdMiB * 1024 ** 2);
+      }
+      const [THREE, { preprocess }, { isSplatHiddenOnLoad, getSplatVisibilityBones }, { VRMUtils }] = await Promise.all([
+        import('three'), import('./apps/preprocess/preprocess.js'),
+        import('./gvrm-format/gvrm.js'), import('@pixiv/three-vrm')
+      ]);
+      const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance', antialias: false });
+      const camera = new THREE.PerspectiveCamera(65, 1, 0.01, 2000);
+      preview.append(renderer.domElement);
+      let file;
+      const baseVrmInput = byId('base-vrm');
+      let job;
+      let lost = false;
+      let downloadURL;
+
+      function resize() {
+        if (job || lost || !preview.clientWidth || !preview.clientHeight) return;
+        renderer.setSize(preview.clientWidth, preview.clientHeight, false);
+        camera.aspect = preview.clientWidth / preview.clientHeight;
+        camera.updateProjectionMatrix();
+      }
+
+      new ResizeObserver(resize).observe(preview);
+      resize();
+
+      function syncButtons() {
+        choose.disabled = Boolean(job) || lost;
+        baseVrmInput.disabled = choose.disabled;
+        mode.disabled = choose.disabled;
+        outputFormat.disabled = choose.disabled;
+        generate.disabled = retry.disabled = !file || Boolean(job) || lost;
+      }
+
+      function updateModeLabel() {
+        generate.textContent = mode.value === 'gpu' ? 'GPU で生成' : 'CPU で生成';
+      }
+
+      function clearDownload() {
+        if (downloadURL) URL.revokeObjectURL(downloadURL);
+        downloadURL = undefined;
+        download.removeAttribute('href');
+        download.hidden = true;
+      }
+
+      function warnBeforeUnload(event) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+
+      async function keepAwake(current) {
+        if (!navigator.wakeLock || document.hidden || current.lock || current.lockPending) return;
+        current.lockPending = true;
+        try {
+          const lock = await navigator.wakeLock.request('screen');
+          if (job !== current || document.hidden || lost) {
+            await lock.release();
+            return;
+          }
+          current.lock = lock;
+          lock.addEventListener('release', () => {
+            if (current.lock === lock) current.lock = null;
+          });
+        } catch (error) {
+          if (job === current) log(`Wake Lock · ${error.message}`);
+        } finally {
+          current.lockPending = false;
+        }
+      }
+
+      function quality(gs, visibilityBones) {
+        const { splatVertexIndices, splatRelativePoses, splatBoneIndices } = gs;
+        const count = splatVertexIndices.length;
+        let vertexZero = 0;
+        let hiddenOnLoad = 0;
+        for (let i = 0; i < count; i++) {
+          if (splatVertexIndices[i] === 0) vertexZero++;
+          if (isSplatHiddenOnLoad(splatRelativePoses, splatBoneIndices[i], i, visibilityBones)) hiddenOnLoad++;
+        }
+        const zeros = vertexZero / count;
+        const hidden = hiddenOnLoad / count;
+        log(`頂点 0 の比率 ${(zeros * 100).toFixed(2)}% · 読み込み時に透明化する点 ${(hidden * 100).toFixed(2)}%`);
+        if (zeros > 0.01 || hidden > 0.25) {
+          throw new Error('生成不良。点の割り当てが品質基準を超えた。 [ErrorID 7]');
+        }
+      }
+
+      async function create(useGPU) {
+        if (job || !file || lost) return;
+        const compactGvrm = outputFormat.value === 'compact';
+        const current = job = {};
+        syncButtons();
+        clearDownload();
+        retry.hidden = true;
+        logPanel.textContent = '';
+        byId('loaddisplay').textContent = '';
+        const mode = useGPU ? 'GPU' : 'CPU';
+        const poseModelType = new URLSearchParams(location.search).get('pose') === 'lite' ? 'lite' : 'full';
+        status.textContent = `${mode} で生成中。ページを開いたまま待ってね。`;
+        log(`${mode} · ${file.name}`);
+        log(`出力形式 · ${compactGvrm ? '軽量版' : '通常版'}`);
+        log(`姿勢推定モデル · BlazePose ${poseModelType}`);
+        if (appleMobile) log(`TF.js テクスチャ解放しきい値 · ${poseTextureThresholdMiB} MiB`);
+        saveRecord();
+        log(describeWebGL(renderer));
+        const stages = {
+          prepare: ['PLY の前処理と姿勢推定', 'CPU で前処理・TensorFlow.js で姿勢推定'],
+          bones: ['スプラットを骨に割り当て', useGPU ? 'WebGL 2 · assignSplatsToBonesGL' : 'JavaScript · assignSplatsToBones'],
+          vertices: ['スプラットをメッシュ頂点に割り当て', useGPU ? 'WebGL 2 · assignSplatsToPointsGL' : 'JavaScript · assignSplatsToPoints'],
+          package: ['GVRM ファイルを組み立て', 'JavaScript · JSZip'],
+          packageInputs: ['保存用の VRM・PLY を読み込み中', 'GVRM'],
+          packageJson: ['割り当てデータを JSON に変換中', 'GVRM'],
+          packageZip: [compactGvrm ? 'GVRM のデータを ZIP 圧縮中' : 'GVRM のデータを ZIP に格納中', 'GVRM'],
+          packageBlob: ['保存用ファイルを作成中', 'GVRM'],
+          packageURL: ['保存用ファイル作成済み・URL を作成中', 'GVRM'],
+          packageCleanup: ['保存用 URL 作成済み・描画リソースを解放中', 'GVRM'],
+          quality: ['骨・頂点の割り当てを品質検査', 'JavaScript · 頂点 0 と透明化の比率']
+        };
+        function showStage(stage) {
+          const [label, implementation] = stages[stage];
+          stageDisplay.textContent = `${label} · ${implementation}`;
+          stageDisplay.hidden = false;
+          log(stageDisplay.textContent);
+          saveRecord();
+          if (stage === 'bones') {
+            log(`姿勢推定の TensorFlow.js バックエンド · ${globalThis.tf?.getBackend?.() ?? '取得不可'}`);
+          }
+        }
+        window.addEventListener('beforeunload', warnBeforeUnload);
+        void keepAwake(current);
+        const started = performance.now();
+        function updateElapsed() {
+          const seconds = Math.floor((performance.now() - started) / 1000);
+          byId('elapsed').textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+        }
+        updateElapsed();
+        const timer = setInterval(updateElapsed, 500);
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x10131a);
+        camera.position.set(0, 0.8, 2.4);
+        camera.lookAt(0, 0, 0);
+        const originalSize = renderer.getSize(new THREE.Vector2());
+        const originalAspect = camera.aspect;
+        const fileName = file.name.replace(/\.ply$/i, compactGvrm ? '.gvrm' : '-standard.gvrm');
+        let inputURL;
+        let vrmURL;
+        let gvrm;
+        try {
+          // Pose detection projects captured pixels back into the scene. Keep the
+          // capture and camera at the same landscape aspect through phone rotation.
+          renderer.setSize(960, 720, false);
+          camera.aspect = 960 / 720;
+          camera.updateProjectionMatrix();
+          inputURL = URL.createObjectURL(file);
+          const baseVrm = baseVrmInput.files[0];
+          if (baseVrm && !/\.vrm$/i.test(baseVrm.name)) throw new Error('素体には .vrm ファイルを選んでね。');
+          log(`素体 VRM · ${baseVrm?.name ?? bundledBaseVrmName}`);
+          vrmURL = baseVrm ? URL.createObjectURL(baseVrm) : await openBundledBaseVrm();
+          const poseConfigURL = './config/vroid-pose.json';
+          log(`骨補正設定 · ${poseConfigURL}`);
+          const result = await preprocess(vrmURL, inputURL, scene, camera, renderer,
+            null, useGPU, false, false, fileName, false, null,
+            { exportOnly: true, fitArms: true, compactGvrm, poseModelType, poseConfigURL, poseInputHeight: appleMobile ? 360 : 720, onPoseDiagnostic(message) {
+              if (appleMobile && message.includes('estimatePoses') && tf.getBackend() === 'webgl') {
+                const { numBytesInGPUAllocated, numBytesInGPUFree } = tf.memory();
+                if (Number.isFinite(numBytesInGPUAllocated) && Number.isFinite(numBytesInGPUFree)) {
+                  const mib = bytes => (bytes / 1024 ** 2).toFixed(1);
+                  message += ` · TF.js 確保 ${mib(numBytesInGPUAllocated)} MiB（うち再利用待ち ${mib(numBytesInGPUFree)} MiB）`;
+                }
+              }
+              log(message);
+              saveRecord();
+            }, onStage: showStage, onGpuDiagnostic: log, onValidate(gs, character) {
+              showStage('quality');
+              const visibilityBones = getSplatVisibilityBones(character, 'mesh');
+              log(`透明化判定の骨番号 · 頭 ${visibilityBones.head} · 足 ${visibilityBones.feet.join(' / ')}`);
+              quality(gs, visibilityBones);
+            } });
+          gvrm = result.gvrm;
+          const outcome = await result.promise2;
+          if (lost) return;
+          if (outcome?.diagnosticOnly) {
+            diagnostics.open = true;
+            status.textContent = '短縮診断が完了したよ。処理ログで比較結果を確認してね。';
+            log(status.textContent);
+            saveRecord();
+            return;
+          }
+          downloadURL = gvrm.url;
+          download.href = gvrm.url;
+          download.download = fileName;
+          download.hidden = false;
+          status.textContent = '生成完了。GVRM を保存してね。';
+          log(status.textContent);
+          saveRecord();
+        } catch (error) {
+          if (!lost) {
+            const message = error?.message ?? String(error);
+            const id = Number(message.match(/\[ErrorID (\d+)\]/)?.[1] ?? 8);
+            reportError(id, message.replace(/\s*\[ErrorID \d+\]/g, ''));
+            saveRecord();
+            retry.hidden = !useGPU && id !== 7;
+          }
+        } finally {
+          if (inputURL) URL.revokeObjectURL(inputURL);
+          if (vrmURL) URL.revokeObjectURL(vrmURL);
+          if (gvrm?.url && gvrm.url !== downloadURL) URL.revokeObjectURL(gvrm.url);
+          byId('capturedImage').removeAttribute('src');
+          clearInterval(timer);
+          stageDisplay.hidden = true;
+          updateElapsed();
+          window.removeEventListener('beforeunload', warnBeforeUnload);
+          job = null;
+          if (current.lock) void current.lock.release().catch((error) => log(error.message));
+          syncButtons();
+          VRMUtils.deepDispose(scene);
+          scene.clear();
+          if (!lost) {
+            renderer.setSize(originalSize.x, originalSize.y, false);
+            camera.aspect = originalAspect;
+            camera.updateProjectionMatrix();
+            resize();
+            renderer.render(scene, camera);
+          }
+        }
+      }
+
+      renderer.domElement.addEventListener('webglcontextlost', (event) => {
+        event.preventDefault();
+        lost = true;
+        if (job?.lock) void job.lock.release().catch((error) => log(error.message));
+        syncButtons();
+        reportError(9, 'WebGL が停止した。');
+        if (job) saveRecord();
+        byId('reload').hidden = false;
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && job && !lost) void keepAwake(job);
+      });
+      input.onchange = () => {
+        const selected = input.files[0];
+        input.value = '';
+        if (!selected) return;
+        clearDownload();
+        retry.hidden = true;
+        byId('loaddisplay').textContent = '';
+        byId('elapsed').textContent = '0:00';
+        file = /\.ply$/i.test(selected.name) ? selected : undefined;
+        byId('filename').textContent = file?.name ?? 'PLY ファイル未選択';
+        syncButtons();
+        if (file) status.textContent = '生成を開始できるよ。';
+        else reportError(8, '拡張子が .ply のファイルを選んでね。');
+      };
+      choose.onclick = () => input.click();
+      baseVrmInput.onchange = syncButtons;
+      mode.onchange = updateModeLabel;
+      updateModeLabel();
+      generate.onclick = () => void create(mode.value === 'gpu');
+      retry.onclick = () => {
+        mode.value = 'cpu';
+        updateModeLabel();
+        void create(false);
+      };
+      status.textContent = '全身の PLY ファイルを選んでね。';
+      syncButtons();
+    }
+
+    byId('reload').onclick = () => location.reload();
+    start().catch((error) => {
+      reportError(9, error.message);
+      byId('reload').hidden = false;
+    });
+  </script>
+</body>
+</html>
