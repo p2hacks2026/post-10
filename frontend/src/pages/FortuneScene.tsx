@@ -34,13 +34,15 @@ function gradientTexture() {
  * カメラからチェキが出てくる .glb を真上から描く。
  * idle: チェキはカメラの中 / play: 排出→現像 / done: 完成した静止状態
  */
-export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDeveloped, onError, onPhotoLoad, onPhotoError }: {
+export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDeveloped, onReady, onError, onPhotoLoad, onPhotoError }: {
   mode: SceneMode
   photo: string | null
   failed: boolean
   capture: RefObject<(() => HTMLCanvasElement) | null>
   onDevelop: () => void
   onDeveloped: () => void
+  // glb を読み込み終えたとき（時間切れの判定に使う）
+  onReady: () => void
   onError: () => void
   onPhotoLoad: (url: string) => void
   onPhotoError: (url: string) => void
@@ -50,8 +52,8 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
   // 写真面に貼る画像（仮のグラデーションか静止画）。描画失敗中は外して灰色にするので別に持つ
   const photoMap = useRef<THREE.Texture>(null)
   const redraw = useRef<() => void>(() => {})
-  const callbacks = useRef({ onDevelop, onDeveloped, onError, onPhotoLoad, onPhotoError })
-  callbacks.current = { onDevelop, onDeveloped, onError, onPhotoLoad, onPhotoError }
+  const callbacks = useRef({ onDevelop, onDeveloped, onReady, onError, onPhotoLoad, onPhotoError })
+  callbacks.current = { onDevelop, onDeveloped, onReady, onError, onPhotoLoad, onPhotoError }
 
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -94,6 +96,7 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
 
     new GLTFLoader().load(MODEL_URL, gltf => {
       if (disposed) return
+      callbacks.current.onReady()
       // ライティングは各テクスチャに焼き込み済みなので、ライトなしでそのまま表示する
       gltf.scene.traverse(object => {
         if (object instanceof THREE.Mesh) {
