@@ -92,7 +92,9 @@ Three.jsは既存の[静止画検証](../spikes/gaussian-vrm-spike.html)と同�
 
 変換とプレビューは同一オリジンの専用フレームで実行します。選択したPLYと変換結果はブラウザ内のメモリで受け渡します。実接続では、登録ボタンを押した後に、最大50 MiBのGVRMを予約し、認証済みのSupabase Storageへ送信してから確定します。実接続の確認には [#15の予約・確定API](https://github.com/p2hacks2026/post-10/issues/15) が必要です。
 
-変換はGaussian-VRMの [pops-7フォークの固定リビジョン](https://github.com/pops-7/gaussian-vrm/tree/88cbf2a2a4ea992820958030898b67b1290560ea) を使い、点を骨と頂点に割り当てる処理はGPU（WebGL 2）が既定です。変換に失敗した場合は、同じPLYをCPUに切り替えて再試行できます。姿勢推定は両方式ともTensorFlow.jsのWebGLバックエンドで行い、iPhone・iPadではLiteモデルと小さい推定画像を選びます。
+変換はGaussian-VRMの [pops-7フォーク](https://github.com/pops-7/gaussian-vrm/tree/ddc9cca22c3922b030c0def90c57c1b2fb4da943) をベースにしています。点を骨と頂点に割り当てる処理はGPU（WebGL 2）が既定です。変換に失敗した場合は、同じPLYをCPUに切り替えて再試行できます。姿勢推定は両方式ともTensorFlow.jsのWebGLバックエンドで行い、iPhone・iPadではLiteモデルと小さい推定画像を選びます。
+
+分身の登録・差し替えでは軽量版GVRMを生成します。テクスチャを省いた素体を使い、固定長の頂点だけを持つ対応PLYでは描画時に完全に透明になる点とその割り当てを取り除きます。出力はZIPのDEFLATE方式で圧縮し、読み込み時は従来の無圧縮版にも対応します。
 
 変換中はキャンセルできます。進捗通知が5分間途絶えた場合は自動で中止します。どちらの場合も、同じPLYを選択したまま再試行できます。ログアウトやアカウント切り替え時には、選択中のPLYと変換結果を画面のメモリから破棄します。
 
