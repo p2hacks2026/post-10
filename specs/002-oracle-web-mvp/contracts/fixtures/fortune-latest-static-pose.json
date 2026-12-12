@@ -1,0 +1,48 @@
+{
+  "status": "published",
+  "fortune": {
+    "id": "8f0c1e9a-0000-4000-8000-000000000001",
+    "publishDate": "2026-12-11",
+    "targetDate": "2026-12-12",
+    "targetAt": "2026-12-12T18:25:00+09:00",
+    "body": "12月12日 18:25、駅の改札を抜けたところで立ち止まり、深呼吸をしている。",
+    "render": {
+      "avatar": {
+        "bucket": "avatars",
+        "objectKey": "11111111-1111-4111-8111-111111111111/fixture-avatar.gvrm"
+      },
+      "pose": {
+        "scenarioId": "scn_dev_apose_station",
+        "poseId": "pose_dev_apose",
+        "cameraId": "cheki_fullbody_angle",
+        "backgroundId": "bg_dev_gradient",
+        "camera": {
+          "width": 672,
+          "height": 928,
+          "fov": 34,
+          "near": 0.01,
+          "far": 100,
+          "position": [1.38, 0.88, 3.45],
+          "lookAt": [0.0, 0.8, 0.0],
+          "scaleWithAvatar": true,
+          "referenceModelScale": 0.894
+        },
+        "staticPose": {
+          "format": "otuge-static-pose-v1",
+          "coordinateSystem": "vrm1-normalized-humanoid",
+          "hipsPosition": { "yRatio": 1.0, "inPlace": true },
+          "bones": {
+            "hips": [0, 0, 0, 1],
+            "spine": [0.043619, 0, 0, 0.999048],
+            "neck": [-0.087156, 0, 0, 0.996195],
+            "leftUpperArm": [0, 0, -0.5, 0.866025],
+            "rightUpperArm": [0, 0, 0.5, 0.866025],
+            "leftLowerArm": [0, 0, -0.087156, 0.996195],
+            "rightLowerArm": [0, 0, 0.087156, 0.996195]
+          }
+        }
+      },
+      "image": null
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# Supabase CLI local state
+.branches
+.temp
+
+# Local secrets (never commit)
+.env
+.env.*
+!.env.example
+.env.keys
+functions/.env
+functions/.env.*

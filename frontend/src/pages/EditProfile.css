@@ -1,0 +1,89 @@
+/* Figma: edit (33:723). Light page; spacing measured from the sub-header rule. */
+.edit__body {
+  display: flex;
+  flex-direction: column;
+  /* A fieldset, so every control can be disabled while saving. */
+  min-width: 0;
+  margin: 0;
+  padding: 48px var(--gutter) 87px;
+  border: 0;
+}
+
+.edit__delivery h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: var(--tracking-body);
+}
+/* Figma: stop (102:816 outlined "配信を停止" / 102:818 filled "配信を再開") */
+.edit__delivery-button {
+  box-sizing: border-box;
+  width: 100%;
+  height: 60px;
+  margin-top: 12px;
+  border: 1px solid var(--color-ink);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 21px;
+  letter-spacing: var(--tracking-heading);
+  cursor: pointer;
+}
+.edit__delivery-button.is-stopped {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+.edit__delivery-button:disabled { cursor: default; opacity: 0.5; }
+.edit__delivery-button:focus-visible {
+  outline: 2px solid var(--color-link);
+  outline-offset: 3px;
+}
+
+.edit__note {
+  margin: 8px 0 0;
+  font-size: 8px;
+  line-height: 1.5;
+  letter-spacing: var(--tracking-body);
+}
+.edit__note:empty { display: none; }
+
+.edit__profile { margin-top: 48px; }
+/* Asks a returning user to confirm the profile and the updated consent (D-13). */
+.edit__notice { margin-top: 48px; }
+.edit__notice h2 { margin: 0; font-size: 13px; font-weight: 700; line-height: 1.5; letter-spacing: var(--tracking-body); }
+.edit__notice a { display: inline-block; margin-top: 8px; font-size: 12px; color: var(--color-link); }
+/* No "必須" tags in the edit frame: labels sit centered on the 36px controls. */
+.edit .setup__row label { padding-top: 8px; }
+.edit .setup__select { width: 113px; }
+.edit .setup__control input[type='date'] { color-scheme: dark; }
+/* Errors use the design-system accent (#CC0000) on the light page. */
+.edit .setup__error { color: #c00; }
+
+.edit__avatar { margin-top: 48px; }
+.edit__avatar h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: var(--tracking-body);
+}
+.edit__avatar .avatar-setup__input:disabled + .avatar-setup__pick { cursor: default; opacity: 0.5; }
+/* Figma 125:167: #ddd preview with a dark, half-transparent label. */
+.edit__avatar .avatar-setup__preview { background: #ddd; }
+.edit__avatar .avatar-setup__preview-label { color: rgba(34, 34, 34, 0.5); }
+.edit__avatar .avatar-setup__options select { background: var(--color-paper); }
+.edit__avatar .avatar-setup__error { color: #c00; }
+.edit__avatar :is(.forward-action, .avatar-setup__secondary) {
+  display: flex;
+  width: fit-content;
+  margin-inline-start: auto;
+}
+.edit__avatar .avatar-setup__secondary + .forward-action { margin-top: 12px; }
+
+.edit__note--saved { margin-top: 48px; text-align: right; }
+.edit__body > .setup__error { margin-top: 48px; }
+.edit__body .forward-action { margin-top: 48px; }
+.edit__note--saved:not(:empty) + .forward-action,
+.edit__body > .setup__error + .edit__note--saved + .forward-action { margin-top: 8px; }

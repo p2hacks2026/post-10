@@ -1,0 +1,66 @@
+/* Design tokens from the OTUGE Figma file (flat screens). */
+:root {
+  --color-ink: #222;
+  --color-paper: #ccc;
+  --color-surface-dark: #333;
+  --color-placeholder: #d9d9d9;
+  --color-link: #3b82f6;
+  --font-base: 'Zen Kaku Gothic New', system-ui, sans-serif;
+  --gutter: 24px;
+  --tracking-body: -0.02em;
+  --tracking-heading: -0.04em;
+
+  font-family: var(--font-base);
+  color: var(--color-ink);
+  background: var(--color-paper);
+  line-height: 1.5;
+}
+
+body { margin: 0; }
+img { display: block; }
+
+/* Figma 0.5px rules (Vector 3 / Vector 5). Drawn as a border, because Safari on iPhone
+   does not paint the 0.5px-tall SVG images used before (Issue #55). */
+.hairline {
+  display: block;
+  flex-shrink: 0;
+  width: 100%;
+  height: 0;
+  border-top: 0.5px solid var(--color-ink);
+}
+.hairline--on-dark { border-top-color: var(--color-paper); }
+
+/* Links in the avatar credits (setup and avatar screens) use the link blue (Issue #62). */
+.avatar-credits a { color: var(--color-link); }
+
+/* Loading text in the middle of the screen (Issue #55). */
+.screen-status {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  pointer-events: none;
+}
+button, summary { font: inherit; }
+
+.card-placeholder {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  max-width: 22rem;
+  background: #e8e8e8;
+}
+
+.mock-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  border-bottom: 1px dashed #888;
+  padding: 0.5rem 1rem;
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  background: #fafafa;
+  color: #232323;
+}
+.mock-nav [aria-current] { font-weight: bold; }

@@ -1,0 +1,201 @@
+# オツゲ BE（supabase/ 配下）の自動テスト。説明は docs/backend-ci.md を参照。
+#
+# - クラウドの Supabase には接続せず、ランナー内のローカル Supabase だけを使う。
+# - 実 OpenAI API は呼ばない（模擬LLM）。Secrets は一切参照しない。
+# - FE のみ・無関係な文書のみの変更では重いジョブを省略するが、
+#   最後の backend-ci-result ジョブは必ず完了するため、必須チェックにしても Pending のまま残らない。
+name: Backend CI
+
+on:
+  pull_request:
+    branches: [integration/mvp, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # ランタイムと CLI のバージョン。更新するときは docs/backend-ci.md も合わせて直す。
+  DENO_VERSION: "2.9.9"
+  SUPABASE_CLI_VERSION: "3.5.0"
+  PYTHON_VERSION: "3.12"
+  # 補助スクリプト（supabase/scripts/backend-ci.sh）に渡す設定
+  SUPABASE_CLI: supabase
+  DENO_CLI: deno
+  PYTHON: python
+  OTUGE_LLM_MODE: mock
+  SUPABASE_TELEMETRY_DISABLED: "1"
+  DENO_NO_UPDATE_CHECK: "1"
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # PR では「ベースブランチ + PR」のマージコミットを取得する。
+          # 1つ前（HEAD^1）がベースの先端なので、2コミットあれば PR の差分だけを比べられる。
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: BE に関係する変更か判定
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          # BE の検証に影響するパス（正規表現）。増えたらここに追記する。
+          BACKEND_PATHS: >-
+            ^(supabase/|scripts/poses/|spikes/pose-authoring/(src/|examples/delivery-sample/|package(-lock)?\.json$)|specs/002-oracle-web-mvp/contracts/fixtures/fortune-latest-static-pose\.json$|\.github/workflows/backend-ci\.yml$|deno\.jsonc?$|deno\.lock$|\.dvmrc$|\.tool-versions$)
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            backend=true
+            reason="手動実行（workflow_dispatch）のため全テストを実行"
+          elif ! git rev-parse -q --verify HEAD^2 >/dev/null; then
+            backend=true
+            reason="差分を特定できないため安全側で全テストを実行"
+          else
+            changed="$(git diff --name-only HEAD^1 HEAD)"
+            matched="$(grep -E "$BACKEND_PATHS" <<<"$changed" || true)"
+            if [[ -n "$matched" ]]; then
+              backend=true
+              reason="BE 関連ファイルの変更あり"
+            else
+              backend=false
+              reason="BE 関連の変更なし（重いテストを省略）"
+            fi
+            echo "::group::変更ファイル一覧"
+            echo "$changed"
+            echo "::endgroup::"
+            if [[ -n "$matched" ]]; then
+              echo "::group::BE 関連と判定したファイル"
+              echo "$matched"
+              echo "::endgroup::"
+            fi
+          fi
+          echo "backend=$backend" >>"$GITHUB_OUTPUT"
+          echo "$reason"
+          echo "### Backend CI 変更判定: \`$backend\`（$reason）" >>"$GITHUB_STEP_SUMMARY"
+
+  deno:
+    name: deno (typecheck + unit)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+
+      - name: 1. Deno 型チェック
+        run: bash supabase/scripts/backend-ci.sh typecheck
+
+      - name: 2. Deno 単体テスト
+        run: bash supabase/scripts/backend-ci.sh unit
+
+  supabase:
+    name: supabase (migrations + pgTAP + smoke)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: 3. ローカル Supabase 起動
+        timeout-minutes: 10
+        run: bash supabase/scripts/backend-ci.sh start
+
+      - name: 4. 空のDBへの全マイグレーション適用を確認
+        run: bash supabase/scripts/backend-ci.sh migrations
+
+      - name: 5. pgTAP DBテスト
+        timeout-minutes: 5
+        run: bash supabase/scripts/backend-ci.sh db
+
+      - name: ポーズ登録ツールの単体・DBテスト（#53 の pack との互換を含む）
+        env:
+          OTUGE_POSE_SQL_DB_CONTAINER: supabase_db_otuge
+        run: |
+          set -euo pipefail
+          # pack の組み立て（jszip）を使う互換テスト用。ブラウザは入れない（--ignore-scripts）
+          npm ci --prefix spikes/pose-authoring --ignore-scripts --no-audit --no-fund
+          node --test scripts/poses/pose-sql.test.mjs scripts/poses/pose-sql.db.test.mjs scripts/poses/pack-compat.test.mjs spikes/pose-authoring/src/manifest.test.mjs
+
+      - name: 6a. Edge Functions 起動（模擬LLM）
+        timeout-minutes: 3
+        run: bash supabase/scripts/backend-ci.sh serve
+
+      - name: 6b. 結合テスト（initial_flow_smoke.py など）
+        timeout-minutes: 5
+        run: bash supabase/scripts/backend-ci.sh smoke
+
+      - name: 失敗時の調査ログ
+        if: failure()
+        run: bash supabase/scripts/backend-ci.sh logs
+
+      - name: 7. 後処理（停止・データ破棄）
+        if: always()
+        run: bash supabase/scripts/backend-ci.sh stop
+
+  backend-ci-result:
+    # 必須チェックにする場合はこのジョブ名（backend-ci-result）を指定する。
+    # FE 側 CI とチェック名が重複しないよう、BE 固有の名前にしている。
+    name: backend-ci-result
+    needs: [changes, deno, supabase]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: 結果の集約
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          BACKEND: ${{ needs.changes.outputs.backend }}
+          DENO: ${{ needs.deno.result }}
+          SUPABASE: ${{ needs.supabase.result }}
+        run: |
+          echo "changes=${CHANGES:-<empty>} backend=${BACKEND:-<empty>} deno=${DENO:-<empty>} supabase=${SUPABASE:-<empty>}"
+          # 1. 変更判定ジョブが成功していなければ失敗
+          if [[ "$CHANGES" != "success" ]]; then
+            echo "::error::変更判定ジョブ（changes）が成功していません: ${CHANGES:-<empty>}"; exit 1
+          fi
+          case "$BACKEND" in
+            true)
+              # 2. BE 関連の変更あり: 全テストの成功を要求（skipped・cancelled も失敗扱い）
+              if [[ "$DENO" == "success" && "$SUPABASE" == "success" ]]; then
+                echo "BE テストはすべて成功しました"
+              else
+                echo "::error::BE テストが成功していません（deno=${DENO:-<empty>}, supabase=${SUPABASE:-<empty>}）"; exit 1
+              fi
+              ;;
+            false)
+              # 3. BE 関連の変更なし: このときだけテストの省略を許可
+              echo "BE 関連の変更がないためテストを省略しました（成功扱い）"
+              ;;
+            *)
+              # 4. 空文字・未定義・想定外の値は失敗
+              echo "::error::変更判定の出力 backend が想定外の値です: '${BACKEND}'"; exit 1
+              ;;
+          esac

@@ -1,0 +1,46 @@
+{
+  "manifestVersion": 1,
+  "poses": [
+    {
+      "poseId": "pose_dev_apose",
+      "staticPoseFile": "poses/pose_dev_apose.json",
+      "sourceLabel": "dev-handmade:pose_dev_apose",
+      "frameSeconds": 0,
+      "licenseStatus": "confirmed",
+      "licenseNote": "Development-only fictional pose hand-authored by the OTUGE team (no third-party source). Not for public release.",
+      "creditText": "OTUGE Dev Pose"
+    }
+  ],
+  "scenarios": [
+    {
+      "scenarioId": "scn_dev_apose_station",
+      "revision": 1,
+      "poseId": "pose_dev_apose",
+      "cameraId": "cheki_fullbody_angle",
+      "camera": { "width": 672, "height": 928, "fov": 34, "near": 0.01, "far": 100,
+                  "position": [1.38, 0.88, 3.45], "lookAt": [0, 0.8, 0],
+                  "scaleWithAvatar": true, "referenceModelScale": 0.894 },
+      "backgroundId": "bg_dev_gradient",
+      "description": "両腕を体の横に少し開いて下ろし、まっすぐ前を見て立っているポーズ",
+      "draftBody": "駅の改札を抜けたところで、ふと立ち止まって深呼吸すると、今日の予定がすっきり整理できそう。",
+      "windowStart": null,
+      "windowEnd": null,
+      "active": true
+    },
+    {
+      "scenarioId": "scn_dev_apose_evening",
+      "revision": 1,
+      "poseId": "pose_dev_apose",
+      "cameraId": "cheki_fullbody_angle",
+      "camera": { "width": 672, "height": 928, "fov": 34, "near": 0.01, "far": 100,
+                  "position": [1.38, 0.88, 3.45], "lookAt": [0, 0.8, 0],
+                  "scaleWithAvatar": true, "referenceModelScale": 0.894 },
+      "backgroundId": "bg_dev_gradient",
+      "description": "夕方の帰り道で、両腕を下ろして立ち止まり、前を見ているポーズ",
+      "draftBody": "夕方の帰り道でふと立ち止まると、見慣れた景色の中に小さな変化を見つけて少しうれしくなりそう。",
+      "windowStart": "17:00",
+      "windowEnd": "19:55",
+      "active": true
+    }
+  ]
+}

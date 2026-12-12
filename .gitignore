@@ -384,3 +384,30 @@ crashlytics-build.properties
 /[Aa]ssets/[Ss]treamingAssets/aa/*
 
 # End of https://www.toptal.com/developers/gitignore/api/python,unity,node
+
+# オツゲのローカル環境と個人素材
+.env.*
+!.env.example
+!.env.sample
+/.claude/settings.local.json
+/.claude/*.local.md
+/.codex/auth.json
+/.codex/config.local.toml
+/.ssh/
+/.aws/
+*.key
+*.pem
+*.p12
+*.pfx
+credentials.local.*
+/local-scans/
+/private-models/
+!/frontend/public/avatar-engine/lib/
+/spikes/**/local-data/
+*.local.ply
+*.local.gvrm
+*.local.vrm
+*:Zone.Identifier
+.wrangler/
+playwright-report/
+test-results/
