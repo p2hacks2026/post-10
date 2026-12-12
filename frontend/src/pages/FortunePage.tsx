@@ -62,9 +62,9 @@ function formatResumeDate(date: string) {
 
 // 開発用モックで写真面に貼る仮画像
 const MOCK_PHOTO = 'data:image/svg+xml,' + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="164" height="225"><linearGradient id="g" x2="0" y2="1">'
+  '<svg xmlns="http://www.w3.org/2000/svg" width="154" height="158"><linearGradient id="g" x2="0" y2="1">'
   + '<stop stop-color="#ffe99e"/><stop offset=".5" stop-color="#8178ff"/><stop offset="1" stop-color="#ff009b"/>'
-  + '</linearGradient><rect width="164" height="225" fill="url(#g)"/></svg>')
+  + '</linearGradient><rect width="154" height="158" fill="url(#g)"/></svg>')
 
 export function FortunePage({ me, latest, onRefresh, still: stillProp = { state: 'rendering' }, saveCard: saveCardProp }: {
   me: Me
