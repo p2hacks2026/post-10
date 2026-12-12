@@ -27,7 +27,6 @@ try {
   console.log(`  納品書: ${rel(path.join(r.dir, 'DELIVERY.md'))}`);
   if (r.mode.mode === 'provisional') console.log('  注意: 仮納品です。正式納品には、内容の異なる分身2人分での検証が必要です。');
   if (r.duplicates.length) console.log(`  注意: 同じ内容のGVRMがありました（${r.duplicates.map((d) => `${d.name}=${d.sameAs}`).join(', ')}）`);
-  if (r.bgMissing.length) console.log(`  注意: 背景画像が未同梱: ${r.bgMissing.join(', ')}`);
   if (r.summary.clipped) console.log('  注意: 見切れ・写っていない画像があります。DELIVERY.md を確認してください。');
   console.log('  zip をBE担当へ渡してください（Gitには入れない）。');
 } catch (err) {

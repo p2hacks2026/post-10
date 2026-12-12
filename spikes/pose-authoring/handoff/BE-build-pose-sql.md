@@ -11,7 +11,7 @@
 | `pose-manifest.json` | 仕様の「ポーズ定義JSON」そのもの（`manifestVersion: 1`、`poses[]`、`scenarios[]`）。`staticPoseFile` は `poses/<poseId>.json` に書き換え済み |
 | `poses/<poseId>.json` | 静止ポーズ。4キーだけ、四元数は正規化済み、小数6桁、VRM 1.0のボーン名だけ（`normalizeStaticPose` 済み） |
 | `poses/<poseId>.source.json` | 抽出元の記録（FBX名・クリップ・秒・フレーム・抽出確認の結果）。**DBには入れない**（`sourceLabel`・`frameSeconds` はすでに manifest にある） |
-| `backgrounds/*.png` | FEの背景の解決表へ。DBには入れない |
+| `backgrounds/*.png` | 2026-12-12 から不要（背景はFEの抽象背景）。入っていても使わない |
 | `previews/`・`check-results.json`・`DELIVERY.md`・`notes.md` | 確認用。DBには入れない。previews は分身の画像なので共有しない |
 | `check-results.json` の `deliveryMode`・`avatarsVerified` | `formal`（内容の異なる分身2人分以上で検証）か `provisional`（仮納品、検証不足）。登録スクリプトは `provisional` を拒否するか、明示オプションがあるときだけ受け付けるのがよい |
 
@@ -62,4 +62,4 @@
 3. ローカルDBに適用し、`GET /fortunes/latest` の `render.pose` か画面で確認（FEの符号反転の修正が入るまでは、画面の姿勢は崩れる → [FE引き継ぎ](FE-renderStill-VRM0.md)）
 4. 共有環境に `issy-088` が SQL Editor で適用
 5. 旧ポーズを抽選から外す（`dev_disable_legacy_poses.sql` と同じ操作）
-6. 背景画像をFEの背景の解決表へ組み込む（FE担当）
+6. （背景画像の組み込みは不要。背景はFEの抽象背景。[契約](../../../specs/002-oracle-web-mvp/contracts/pose-render.md#背景)）

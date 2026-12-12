@@ -53,7 +53,7 @@ Windows と WSL の注意:
 spikes/pose-authoring/local-data/
 ├── fbx/          ← FBX（モーション）。例: otuge-all-motions.fbx
 ├── gvrm/         ← 分身（1人分から作業可。正式納品には2人分）。例: issy-cc0.gvrm, olive.gvrm（ファイル名順で先頭が作業用）
-└── backgrounds/  ← 自分で作った背景画像。ファイル名 = 背景ID（例: bg_gym_morning.png）
+└── backgrounds/  ← 不要（2026-12-12 から背景はアプリの抽象背景。背景画像は作らない）
 ```
 
 | 素材 | 受け取るもの | 注意 |

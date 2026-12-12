@@ -11,7 +11,7 @@ import { PLYParser } from './ply.js';
 import JSZip from 'jszip'
 
 
-// Shared by the loader and the mobile export quality check.
+// Shared by the loader, the archive writer, and the mobile export quality check.
 export function getSplatVisibilityBones(character, splatOffsetSpace) {
   const { humanoid } = character.currentVrm;
   const { skinnedMesh } = character;
@@ -135,6 +135,37 @@ export function isSplatHiddenOnLoad(relativePoses, boneIndex, index, visibilityB
   if (visibilityBones.head >= 0 && boneIndex === visibilityBones.head) return distance > 0.3;
   if (visibilityBones.feet.includes(boneIndex)) return distance > 0.1;
   return distance > 0.2;
+}
+
+function compactHiddenSplats(plyBuffer, data, visibilityBones) {
+  const { splatVertexIndices: vertices, splatBoneIndices: bones, splatRelativePoses: poses } = data;
+  const indices = new Uint32Array(bones.length);
+  let count = 0;
+  for (let i = 0; i < bones.length; i++) {
+    if (!isSplatHiddenOnLoad(poses, bones[i], i, visibilityBones)) indices[count++] = i;
+  }
+  if (count === bones.length) return { plyBuffer, data };
+  if (count === 0) throw new Error('生成不良。表示できる点が残っていない。 [ErrorID 7]');
+
+  const parser = new PLYParser();
+  const filteredPLY = parser.selectVertexRows(plyBuffer, indices.subarray(0, count), bones.length);
+  if (filteredPLY === plyBuffer) return { plyBuffer, data };
+
+  const filteredData = {
+    ...data,
+    splatVertexIndices: new Array(count),
+    splatBoneIndices: new Array(count),
+    splatRelativePoses: new Array(count * 3),
+  };
+  for (let i = 0; i < count; i++) {
+    const index = indices[i];
+    filteredData.splatVertexIndices[i] = vertices[index];
+    filteredData.splatBoneIndices[i] = bones[index];
+    filteredData.splatRelativePoses[i * 3] = poses[index * 3];
+    filteredData.splatRelativePoses[i * 3 + 1] = poses[index * 3 + 1];
+    filteredData.splatRelativePoses[i * 3 + 2] = poses[index * 3 + 2];
+  }
+  return { plyBuffer: filteredPLY, data: filteredData };
 }
 
 export class GVRM extends THREE.Group {
@@ -401,7 +432,7 @@ export class GVRM extends THREE.Group {
     }
   }
 
-  static async save(gvrm, vrmPath, gsPath, boneOperations, modelScale, fileName, savePly=false, download=true, onStage, onMetadataReady) {
+  static async save(gvrm, vrmPath, gsPath, boneOperations, modelScale, fileName, savePly=false, download=true, onStage, onMetadataReady, { compactGvrm = true } = {}) {
     const extraData = {
       modelScale: modelScale,
       boneOperations: boneOperations,
@@ -415,20 +446,23 @@ export class GVRM extends THREE.Group {
       extraData.vrmPosition = gvrm.character.currentVrm.scene.position.toArray();
     }
     if (gvrm.splatOffsetSpace === 'mesh') extraData.splatOffsetSpace = 'mesh';
+    const visibilityBones = compactGvrm ? getSplatVisibilityBones(gvrm.character, extraData.splatOffsetSpace) : null;
 
     if (onMetadataReady) await onMetadataReady(extraData);
     onStage?.('packageInputs');
     const vrmBuffer = await fetch(vrmPath).then(response => response.arrayBuffer());
     const plyBuffer = await fetch(gsPath).then(response => response.arrayBuffer());
+    const archive = compactGvrm ? compactHiddenSplats(plyBuffer, extraData, visibilityBones) : { plyBuffer, data: extraData };
     const zip = new JSZip();
 
     zip.file('model.vrm', vrmBuffer);
-    zip.file('model.ply', plyBuffer);
+    zip.file('model.ply', archive.plyBuffer);
     onStage?.('packageJson');
-    zip.file('data.json', JSON.stringify(extraData, null, download ? 2 : undefined));
+    zip.file('data.json', JSON.stringify(archive.data));
 
     onStage?.('packageZip');
-    const content = download ? await zip.generateAsync({ type: 'blob' }) :
+    const compression = compactGvrm ? { compression: 'DEFLATE', compressionOptions: { level: 3 } } : { compression: 'STORE' };
+    const content = download ? await zip.generateAsync({ ...compression, type: 'blob' }) :
       await new Promise((resolve, reject) => {
         // Freeze small groups as the ZIP arrives. Final assembly uses immutable Blobs.
         const parts = [];
@@ -439,7 +473,7 @@ export class GVRM extends THREE.Group {
           chunks = [];
           bytes = 0;
         }
-        const stream = zip.generateInternalStream({ type: 'uint8array', streamFiles: true });
+        const stream = zip.generateInternalStream({ ...compression, type: 'uint8array', streamFiles: true });
         stream
           .on('data', part => {
             try {
@@ -530,8 +564,8 @@ export class GVRM extends THREE.Group {
     this.isReady = true;
   }
 
-  async save(vrmPath, gsPath, boneOperations, modelScale, fileName, savePly=false, download=true, onStage, onMetadataReady) {
-    await GVRM.save(this, vrmPath, gsPath, boneOperations, modelScale, fileName, savePly, download, onStage, onMetadataReady);
+  async save(vrmPath, gsPath, boneOperations, modelScale, fileName, savePly=false, download=true, onStage, onMetadataReady, options) {
+    await GVRM.save(this, vrmPath, gsPath, boneOperations, modelScale, fileName, savePly, download, onStage, onMetadataReady, options);
   }
 
   async remove(scene) {

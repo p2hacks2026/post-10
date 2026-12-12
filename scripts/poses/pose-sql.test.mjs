@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { planDelivery, generateSql, sqlString, DeliveryError, checkFormalResult, RERUN_PACK } from './pose-sql.mjs';
+import { planDelivery, generateSql, sqlString, DeliveryError, checkFormalResult, RERUN_PACK, FORCED_INACTIVE_REASON } from './pose-sql.mjs';
 import { makeDelivery, checksFor, otherPose, scenario, writeJson, tmpDir, HERE, REPO_ROOT } from './fixtures/delivery.mjs';
 
 const errorsOf = (fn) => {
@@ -44,6 +44,36 @@ test('仮納品は既定で拒否し、--allow-provisional ならすべて配信
   assert.equal(plan.deliveryMode, 'provisional');
   assert.ok(plan.rows.every((r) => !r.is_active && r.reasons.includes('仮納品')));
   assert.equal(plan.summary.active, 0);
+});
+
+test('--allow-provisional は正式納品の形式でも全件を配信対象外にする（出典確認済み・背景あり・分身2人分でも）', (t) => {
+  // 既定背景（bg_dev_gradient）と、納品物に画像がある背景の両方を含める
+  const d = makeDelivery(t, { edit: (m, dir) => {
+    m.scenarios[1].backgroundId = 'bg_test_room';
+    fs.mkdirSync(path.join(dir, 'backgrounds'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'backgrounds', 'bg_test_room.png'), 'png');
+  } });
+  assert.ok(d.manifest.poses.every((p) => p.licenseStatus === 'confirmed'), '前提: 出典確認済み');
+  const normal = planDelivery(d.manifestFile);
+  assert.equal(normal.summary.active, 2, '通常の正式登録では配信対象になる（既存の流れを維持）');
+  assert.equal(normal.summary.forcedInactive, false);
+
+  const plan = planDelivery(d.manifestFile, { allowProvisional: true });
+  assert.equal(plan.deliveryMode, 'formal');
+  assert.equal(plan.summary.forcedInactive, true);
+  assert.equal(plan.summary.active, 0);
+  assert.ok(plan.rows.every((r) => !r.is_active && r.reasons.length === 1 && r.reasons[0] === FORCED_INACTIVE_REASON));
+  assert.deepEqual(plan.summary.inactiveReasons, { [FORCED_INACTIVE_REASON]: 2 });
+  assert.deepEqual(plan.summary.backgrounds.bg_test_room, { kind: 'scenario', unusedFile: 'bg_test_room.png' });
+  assert.ok(plan.warnings.some((w) => /正式納品の形式ですが、--allow-provisional のため確認用/.test(w)));
+  assert.equal(plan.digest, normal.digest, '入力の指紋は同じ（違うのは登録のしかただけ）');
+
+  const sql = generateSql(plan, { options: { allowProvisional: true } });
+  assert.match(sql, /^-- 納品の種別: 正式納品の形式（--allow-provisional のため確認用。すべて配信対象外）（formal）  生成時のオプション: --allow-provisional$/m);
+  assert.match(sql, /^-- 確認用の登録: 新しく登録する行はすべて is_active = false。登録済みの行の is_active は変えない/m);
+  assert.match(sql, /登録時に配信対象 0件、配信対象外 2件/);
+  assert.doesNotMatch(sql.slice(sql.indexOf('INSERT INTO otuge_pose_import'), sql.indexOf('-- 1. ')), /, true, /, 'SQLの入力行はすべて is_active = false');
+  assert.doesNotMatch(generateSql(normal), /確認用の登録/);
 });
 
 test('検証記録がなければ正式納品として扱わない', (t) => {
@@ -189,20 +219,43 @@ test('出典未確認（pending）の素材のシナリオは必ず配信対象�
   assert.match(generateSql(plan), /'scn_dev_apose_station', 1, .*, false, NULL, NULL\)/);
 });
 
-test('背景画像の不足: 画像が無い背景のシナリオは配信対象外。FEに組み込み済みの指定・納品物の画像があれば配信対象', (t) => {
-  const edit = (m) => { m.scenarios[0].backgroundId = 'bg_test_park'; };
-  const missing = makeDelivery(t, { edit });
-  const p1 = planDelivery(missing.manifestFile);
-  assert.deepEqual(p1.rows.map((r) => r.is_active), [false, true]);
-  assert.ok(p1.rows[0].reasons.includes('背景画像なし（bg_test_park）'));
-  assert.equal(p1.summary.backgrounds.bg_test_park.kind, 'missing');
-  assert.equal(p1.summary.backgrounds.bg_dev_gradient.kind, 'builtin', '既定の背景は画像が無くてよい');
-  assert.ok(p1.warnings.some((w) => w.includes('bg_test_park')));
-  assert.equal(planDelivery(missing.manifestFile, { knownBackgrounds: ['bg_test_park'] }).rows[0].is_active, true);
-  const delivered = makeDelivery(t, { edit: (m, dir) => { edit(m); fs.mkdirSync(path.join(dir, 'backgrounds')); fs.writeFileSync(path.join(dir, 'backgrounds', 'bg_test_park.png'), 'png'); } });
-  const p2 = planDelivery(delivered.manifestFile);
+test('背景: 個別の背景画像が無いことだけでは配信対象外にしない（FEの抽象背景。共通ID・以前の既定値・シナリオ固有のIDのどれでも）', (t) => {
+  for (const id of ['bg_cheki_abstract', 'bg_dev_gradient', 'bg_test_park']) {
+    const d = makeDelivery(t, { edit: (m) => { m.scenarios[0].backgroundId = id; } });
+    const p = planDelivery(d.manifestFile);
+    assert.deepEqual(p.rows.map((r) => r.is_active), [true, true], id);
+    assert.ok(!p.rows.some((r) => r.reasons.some((x) => x.includes('背景'))), id);
+    assert.ok(!p.warnings.some((w) => w.includes('背景')), id);
+  }
+  const d = makeDelivery(t, { edit: (m) => { m.scenarios[0].backgroundId = 'bg_test_park'; } });
+  const p = planDelivery(d.manifestFile);
+  assert.deepEqual(p.summary.backgrounds, { bg_dev_gradient: { kind: 'builtin' }, bg_test_park: { kind: 'scenario' } });
+  // 以前の --known-backgrounds は受け付けるが結果は変わらない（警告だけ）
+  const k = planDelivery(d.manifestFile, { knownBackgrounds: ['bg_test_park'] });
+  assert.deepEqual(k.rows.map((r) => r.is_active), [true, true]);
+  assert.ok(k.warnings.some((w) => w.includes('--known-backgrounds は不要')));
+  assert.match(errorsOf(() => planDelivery(d.manifestFile, { knownBackgrounds: ['BG-bad'] })).join(), /--known-backgrounds の背景IDが不正/);
+  // 納品物に背景画像が入っていても使われない（警告）。配信対象の判定は変わらない
+  const withFile = makeDelivery(t, { edit: (m, dir) => { m.scenarios[0].backgroundId = 'bg_test_park'; fs.mkdirSync(path.join(dir, 'backgrounds')); fs.writeFileSync(path.join(dir, 'backgrounds', 'bg_test_park.png'), 'png'); } });
+  const p2 = planDelivery(withFile.manifestFile);
   assert.equal(p2.rows[0].is_active, true);
-  assert.deepEqual(p2.summary.backgrounds.bg_test_park, { kind: 'delivered', file: 'bg_test_park.png' });
+  assert.deepEqual(p2.summary.backgrounds.bg_test_park, { kind: 'scenario', unusedFile: 'bg_test_park.png' });
+  assert.ok(p2.warnings.some((w) => /bg_test_park.png）は使われません/.test(w)));
+});
+
+test('背景が抽象背景になっても、ほかの配信条件（出典・見切れ・正式納品・確認用の登録）は維持する', (t) => {
+  const edit = (m) => { for (const s of m.scenarios) s.backgroundId = 'bg_cheki_abstract'; };
+  assert.equal(planDelivery(makeDelivery(t, { edit }).manifestFile).summary.active, 2);
+  assert.equal(planDelivery(makeDelivery(t, { edit: (m) => { edit(m); m.poses[0].licenseStatus = 'pending'; } }).manifestFile).summary.active, 0, '出典未確認');
+  assert.deepEqual(planDelivery(makeDelivery(t, { edit, checksOpts: { clipped: ['scn_dev_apose_evening'] } }).manifestFile).rows.map((r) => r.is_active), [true, false], '見切れ');
+  assert.match(errorsOf(() => planDelivery(makeDelivery(t, { edit, checksOpts: { mode: 'provisional', avatars: 1 } }).manifestFile)).join(), /仮納品/);
+  assert.match(errorsOf(() => planDelivery(makeDelivery(t, { edit, checks: false }).manifestFile)).join(), /検証記録/);
+  assert.equal(planDelivery(makeDelivery(t, { edit }).manifestFile, { allowProvisional: true }).summary.active, 0, '確認用の登録');
+  // 検証記録と manifest の背景IDの不一致は、背景方式に関係なく納品物の作り直しを求める（pack の後の書き換えの検出）
+  const changed = makeDelivery(t, { edit });
+  const m = JSON.parse(fs.readFileSync(changed.manifestFile, 'utf8')); m.scenarios[0].backgroundId = 'bg_test_park';
+  fs.writeFileSync(changed.manifestFile, JSON.stringify(m));
+  assert.match(errorsOf(() => planDelivery(changed.manifestFile)).join(), /検証記録の背景/);
 });
 
 test('描画検証で見切れた分身があるシナリオは配信対象外', (t) => {
@@ -259,7 +312,7 @@ test('CLI: 実行結果に件数・配信対象外の理由・背景・保存先
   const out = path.join(tmpDir(t), 'register-poses.sql');
   const r = cli('--manifest', d.manifestFile, '--out', out);
   assert.equal(r.status, 0, r.stderr);
-  for (const s of ['ポーズ（素材）: 1件', 'シナリオ: 2件', '配信対象の予定: 0件', '配信対象外: 2件', '出典未確認（licenseStatus が confirmed ではない）: 2件', '出典未確認の素材: 1件', '背景素材の不足: なし', `SQLを保存しました: ${out}`]) assert.ok(r.stdout.includes(s), s);
+  for (const s of ['ポーズ（素材）: 1件', 'シナリオ: 2件', '配信対象の予定: 0件', '配信対象外: 2件', '出典未確認（licenseStatus が confirmed ではない）: 2件', '出典未確認の素材: 1件', '背景: FEの抽象背景（オツゲIDで背景と切り出し位置が決まる）。backgroundId は互換のため記録: bg_dev_gradient（以前の既定値）', `SQLを保存しました: ${out}`]) assert.ok(r.stdout.includes(s), s);
   assert.equal(cli('--manifest', d.manifestFile, '--out', out).status, 2);
   assert.equal(cli('--manifest', d.manifestFile, '--out', out, '--force').status, 0);
 });
@@ -305,7 +358,7 @@ test('CLI: 検証記録なしは配信対象にできない（--validate-only �
   assert.match(p.stdout, /納品の種別: 検証記録なし（すべて配信対象外）/);
   assert.match(p.stdout, /配信対象の予定: 0件/);
   const sql = fs.readFileSync(out, 'utf8');
-  assert.match(sql, /納品の種別: unverified/);
+  assert.match(sql, /納品の種別: 検証記録なし（すべて配信対象外）（unverified）/);
   assert.doesNotMatch(sql.slice(sql.indexOf('INSERT INTO otuge_pose_import'), sql.indexOf('-- 1. ')), /, true, /, 'SQLの入力行はすべて is_active = false');
 });
 
@@ -318,6 +371,29 @@ test('CLI: 仮納品は --validate-only でも配信対象として表示しな�
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /納品の種別: 仮納品（すべて配信対象外）/);
   assert.match(ok.stdout, /配信対象の予定: 0件/);
+});
+
+test('CLI: 正式納品の形式に --allow-provisional を付けると、表示・SQLとも確認用（全件配信対象外）になる', (t) => {
+  const d = makeDelivery(t);
+  const normal = cli('--manifest', d.manifestFile, '--validate-only');
+  assert.equal(normal.status, 0, normal.stderr);
+  assert.match(normal.stdout, /^納品の種別: 正式納品$/m);
+  assert.match(normal.stdout, /配信対象の予定: 2件/);
+
+  const v = cli('--manifest', d.manifestFile, '--validate-only', '--allow-provisional');
+  assert.equal(v.status, 0, v.stderr);
+  assert.match(v.stdout, /^納品の種別: 正式納品の形式（--allow-provisional のため確認用。すべて配信対象外）$/m);
+  assert.match(v.stdout, /配信対象の予定: 0件/);
+  assert.match(v.stdout, /確認用の登録（--allow-provisional）: 2件/);
+  assert.doesNotMatch(v.stdout, /^ {2}- scn_\w+ rev\d+ \/ pose_/m, '配信対象の一覧を出さない');
+
+  const out = path.join(tmpDir(t), 'register-poses.sql');
+  const p = cli('--manifest', d.manifestFile, '--allow-provisional', '--out', out);
+  assert.equal(p.status, 0, p.stderr);
+  assert.equal(p.stdout.split('\nSQLを保存しました')[0].trimEnd(), v.stdout.trimEnd(), '--validate-only と --out で同じ結果を表示する');
+  const sql = fs.readFileSync(out, 'utf8');
+  assert.match(sql, /納品の種別: 正式納品の形式（--allow-provisional のため確認用。すべて配信対象外）（formal）/);
+  assert.match(sql, /scn_dev_apose_station rev1（素材 pose_dev_apose・背景 bg_dev_gradient）: 配信対象外（確認用の登録（--allow-provisional））/);
 });
 
 test('原案の日時、マークアップ、未置換テンプレートを拒否し、短い原案は許容する', (t) => {
