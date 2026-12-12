@@ -65,6 +65,13 @@
 - ログ: 確定時に `[otuge-api] gvrm_validated:methods=… bytes=… uncompressed=… ms=…` を記録する（`ms` は経過時間でCPU時間ではない）。拒否時の `gvrm_validation_rejected:` は既知のコードと `model.vrm`・`model.ply`・`data.json`・`other` だけを出し、利用者が付けたファイル名・パス・ID・Storageの応答本文は出さない。
 - 資源使用（ローカルのEdge Runtime v1.81、CPU上限を変えたワーカーで計測）: 50 MiB近い最悪ケース（展開後194 MiB）でワーカーのCPU時間は450〜500 ms、ヒープ増分は約1 MiB。PR #58 の20万点（47 MB）は200〜300 ms。展開はファイルを1つずつ行い、失敗時はStorageからの読み取りを途中で打ち切る。クラウドのCPU時間（上限2秒）は未計測。
 
+### 前日と同じポーズの回避（PR作成時点ではDraft）
+
+- `0011_pose_previous_day_exclusion.sql` で、日次の生成開始（`claim_daily_fortune_slot`）の抽選を、前日（日本時間）に公開されたその利用者のオツゲの素材を外した二段階抽選にした（`otuge_pick_pose_version(slot, 除外する素材)`）。候補が残らなければ除外しない。初回・再試行・公開済みのオツゲは変わらない。0008 の1引数の関数はそのまま。
+- 前日のオツゲは `user_delivery_states.latest_fortune_slot_id` の枠が `published` かつ `publish_date = 当日 - 1` のときだけ数える（`otuge_previous_day_material`）。
+- **反映**: 共有環境では `0009` の後に適用する（`0010` は Draft PR #82 が予約済みの番号。番号順の適用が必要なら #82 の扱いを先に決める）。Edge Functions の再反映は不要。
+- 検証: pgTAP（`pose_previous_day_exclusion.test.sql`）。
+
 ### アップロード予約の上限（公開前の過剰利用防止、PR作成時点ではDraft）
 
 - `0009_avatar_upload_limit.sql` で、未確定のアップロード予約を利用者ごとに2件までにした。予約は `reserve_avatar_upload`（利用者の行ロック内で、同じキーの再送の返却 → 30分を過ぎた未確定予約の解放と削除待ち登録 → 件数確認 → 予約）で行う。確定で拒否したファイルは `release_avatar_upload` で外す。規則は [API契約](contracts/api.md#アップロード予約の上限)。
@@ -72,6 +79,13 @@
 - **反映の順序**: `0009` を適用してから `otuge-api` を反映する（逆にすると予約がすべて `503` になる）。`0009` を先に適用するだけなら、旧 `otuge-api` は新しい関数を使わないので動作は変わらない。`otuge-dispatch` の再反映は不要。
 - 取り残し対策: 毎分の `collect_fortune_garbage` が、参照のない1時間以上前の `avatars` のファイルを削除待ちに入れる（`otuge_queue_orphan_avatar_objects`）。認証ユーザーを手動削除した後に残るファイルもこれで消える。
 - 検証: pgTAP（`avatar_upload_limit.test.sql`、模擬時計で期限切れを確認）と結合テスト（`avatar_upload_limit_smoke.py`: 同時予約・STORE/DEFLATE、`avatar_upload_race_smoke.py`: 送信中の期限切れ・確定との競合）。Storageの挙動はローカルの storage-api v1.106.5 で確認した（クラウドのStorageの版は未確認）。
+
+### 新規アップロード予約の回数制限（PR作成時点ではDraft）
+
+- `0012_avatar_upload_attempts.sql` で、新しく成立したアップロード予約を利用者ごとに直近1時間20件までにした。記録表 `avatar_upload_attempts`（利用者と時刻だけ）に1件ずつ残し、`reserve_avatar_upload` の中で未確定2件の判定の後に数える。超えると `429 { code: "avatar_attempt_limit" }`。ログは件数だけの `[otuge-api] avatar_attempt_limit_reached:attempts=…`。規則は [API契約](contracts/api.md#アップロード予約の上限)。
+- `0012` は `0009` だけを前提にする（`0010`・`0011` には依存しない）。`reserve_avatar_upload` は引数を2つ追加して置き換えた（既定値付きのため、`0009` 用の `otuge-api` からの呼び出しもそのまま動き、既定の20件・1時間が適用される）。`collect_fortune_garbage` も置き換え、24時間を過ぎた記録を消す。
+- **反映の順序**: `0009` → `0012` → `otuge-api`（この順で続けて行う。`0010`・`0011` との順序は別途調整）。`otuge-dispatch` の再反映は不要。#71 の `otuge-api` が動いている間に `0012` を適用すると、回数上限を超えた開始は `429` ではなく `503` になる（旧コードは `attempt_limit` を知らないため）。現在のクラウドの `otuge-api`（46cd0e4）は予約関数を使わないので影響しない。
+- 検証: pgTAP（`avatar_attempt_limit.test.sql`）と結合テスト（`avatar_attempt_limit_smoke.py`）。
 
 ### Web Push 通知の基盤（#9 Phase 1、PR作成時点ではDraft）
 
