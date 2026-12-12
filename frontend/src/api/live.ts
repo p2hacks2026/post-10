@@ -21,7 +21,7 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
         throw new ApiError(response.status, {
           code: errorResponse?.code || (response.status === 401 ? 'unauthenticated' : 'request_failed'),
           fieldErrors: errorResponse?.fieldErrors
-        })
+        }, response.status === 429 ? response.headers.get('Retry-After') : undefined)
       }
       if (payload === null) throw new ApiError(response.status, { code: 'invalid_response' })
       return payload as T

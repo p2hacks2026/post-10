@@ -8,7 +8,38 @@ export type Device = {
   subscriptionId: string | null
 }
 
-export type PushState = 'hidden' | 'install' | 'unsupported' | 'error' | Device
+export type PushState = 'hidden' | 'install' | 'unsupported' | 'error' | 'login' | 'invalid' | Device
+
+// 受付枠は60秒。ヘッダー欠落時や不正値では1枠分待つ。
+export function retrySeconds(header?: string | null) {
+  const value = header?.trim() ?? ''
+  const seconds = Number(value)
+  return /^\d+$/.test(value) && seconds > 0 && Number.isSafeInteger(seconds * 1000) ? seconds : 60
+}
+
+// Reactの再描画前の連打も同期的に止める。待機期限はON操作だけに適用する。
+export class PushGate {
+  private busy = false
+  private until = 0
+
+  remaining() {
+    return Math.max(0, Math.ceil((this.until - Date.now()) / 1000))
+  }
+
+  start(enabling: boolean) {
+    if (this.busy || (enabling && this.remaining())) return false
+    this.busy = true
+    return true
+  }
+
+  limit(header?: string | null) {
+    this.until = Date.now() + retrySeconds(header) * 1000
+  }
+
+  finish() {
+    this.busy = false
+  }
+}
 
 function decodeKey(value: string) {
   const raw = atob(value.replace(/-/g, '+').replace(/_/g, '/'))
@@ -43,8 +74,11 @@ async function subscriptionStatus(api: PushApi, endpoint: string) {
   throw new Error('Invalid push status')
 }
 
-export async function inspectDevice(api: PushApi): Promise<PushState> {
-  const config = await api.config().catch(() => null)
+export async function inspectDevice(api: PushApi, signal?: AbortSignal): Promise<PushState> {
+  const config = await api.config().catch(error => {
+    if (error instanceof ApiError && error.status === 401) throw error
+    return null
+  })
   const available = config?.available === true
   if (isAppleMobile() && !isStandalone()) return available ? 'install' : 'hidden'
   if (!window.isSecureContext || !('Notification' in window) || !('PushManager' in window) ||
@@ -58,7 +92,8 @@ export async function inspectDevice(api: PushApi): Promise<PushState> {
   let subscriptionId = null
   if (subscription) {
     const status = await subscriptionStatus(api, subscription.endpoint)
-    if (!status.enabled || (key && !sameKey(subscription, key))) {
+    signal?.throwIfAborted()
+    if (!status.enabled || Notification.permission === 'denied' || (key && !sameKey(subscription, key))) {
       // 未登録と他人の購読は区別できない。以前の利用者宛ての通知を残さない。
       await removeSubscription(api, manager, subscription, status.subscriptionId)
     } else {
@@ -76,8 +111,16 @@ async function unsubscribe(manager: PushManager, subscription: PushSubscription)
 }
 
 async function removeSubscription(api: PushApi, manager: PushManager, subscription: PushSubscription, id: string | null) {
-  if (id) await api.remove(id)
+  if (id && (await api.remove(id)).enabled !== false) throw new Error('Invalid push removal')
   await unsubscribe(manager, subscription)
+}
+
+async function register(api: PushApi, subscription: PushSubscription) {
+  const result = await api.register(subscription.toJSON())
+  if (result.enabled !== true || typeof result.subscriptionId !== 'string' || !result.subscriptionId.trim()) {
+    throw new Error('Invalid push registration')
+  }
+  return result
 }
 
 export async function enablePush(api: PushApi, device: Device) {
@@ -97,21 +140,21 @@ export async function enablePush(api: PushApi, device: Device) {
   }
   subscription ??= await subscribe()
   try {
-    return await api.register(subscription.toJSON())
+    return await register(api, subscription)
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 409 &&
       error.payload.code === 'push_subscription_conflict')) throw error
     // 他アカウントの購読を上書きせず、端末側で新しく作り直す。再試行は1回だけ。
     await unsubscribe(manager, subscription)
     const fresh = await subscribe()
-    return api.register(fresh.toJSON())
+    return register(api, fresh)
   }
 }
 
 export async function disablePush(api: PushApi, device: Device) {
   const subscription = await device.manager.getSubscription()
-  if (device.subscriptionId) await api.remove(device.subscriptionId)
-  if (subscription) await unsubscribe(device.manager, subscription)
+  if (subscription) await removeSubscription(api, device.manager, subscription, device.subscriptionId)
+  else if (device.subscriptionId) await api.remove(device.subscriptionId)
 }
 
 // config が無効・取得中でも、セッションがあるうちにこの端末の解除を試みる。

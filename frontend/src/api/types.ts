@@ -115,7 +115,7 @@ export interface ErrorResponse {
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly payload: ErrorResponse) {
+  constructor(readonly status: number, readonly payload: ErrorResponse, readonly retryAfter?: string | null) {
     super(payload.code)
     this.name = 'ApiError'
   }

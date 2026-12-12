@@ -7,13 +7,50 @@ import { createServer } from 'vite'
 
 const vite = await createServer({
   configFile: false,
+  ssr: { noExternal: ['@supabase/supabase-js'] },
+  plugins: [{
+    name: 'mock-supabase-auth',
+    enforce: 'pre',
+    resolveId(id) {
+      if (id === '@supabase/supabase-js') return '\0mock-auth'
+      if (id === '../avatar/convertPly') return '\0mock-avatar'
+    },
+    load(id) {
+      if (id === '\0mock-avatar') return 'export const avatarMediaType = "application/octet-stream"'
+      if (id === '\0mock-auth') return `
+        const session = { user: { id: 'mock' }, access_token: 'test' }
+        export const createClient = () => ({ auth: {
+          onAuthStateChange: fn => fn('INITIAL_SESSION', session),
+          getSession: async () => ({ data: { session } })
+        } })
+      `
+    }
+  }],
   optimizeDeps: { noDiscovery: true },
   server: { middlewareMode: true, hmr: false, watch: null }
 })
-const { inspectDevice, enablePush, disablePush, disconnectBeforeLogout } =
+const { inspectDevice, enablePush, disablePush, disconnectBeforeLogout, PushGate, retrySeconds } =
   await vite.ssrLoadModule('/src/push/subscriptions.ts')
+const { registerPushWorker } = await vite.ssrLoadModule('/src/push/worker.ts')
 const { ApiError } = await vite.ssrLoadModule('/src/api/types.ts')
+const { createLiveClient } = await vite.ssrLoadModule('/src/api/live.ts')
 await vite.close()
+
+test('otuge-apiの認証付き登録でRetry-Afterを取得し、他APIの401を維持する', async t => {
+  let api
+  createLiveClient('https://example.invalid', 'anon').observeRuntime(runtime => { api = runtime.api })
+  const json = { endpoint: 'https://push.invalid', expirationTime: null, keys: { auth: 'a', p256dh: 'b' } }
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.headers.get('Authorization'), 'Bearer test')
+    if (url.endsWith('/me')) return new Response(null, { status: 401 })
+    assert.equal(url, 'https://example.invalid/functions/v1/otuge-api/push/subscriptions')
+    assert.equal(options.method, 'POST')
+    assert.deepEqual(JSON.parse(options.body), json)
+    return Response.json({ code: 'push_registration_rate_limited' }, { status: 429, headers: { 'Retry-After': '13' } })
+  })
+  await assert.rejects(api.push.register(json), { status: 429, retryAfter: '13' })
+  await assert.rejects(api.getMe(), { status: 401, message: 'unauthenticated' })
+})
 
 function fixture(t, { conflicts = 0, registered = false, rotated = false } = {}) {
   const calls = []
@@ -145,21 +182,24 @@ test('空・破損・通常のpushで必ず通知し、外部URLを無視して 
     registration: { async showNotification(title, options) { notifications.push([title, options.body]) } },
     clients: { async matchAll() { return windows }, async openWindow(url) { actions.push(url) } }
   }
-  runInNewContext(sw, { self, URL })
+  runInNewContext(sw, { self, URL, MessageChannel, setTimeout, clearTimeout })
   for (const data of [null, { json() { throw new Error() } },
     { json: () => ({ title: 'テスト', body: '通知', url: 'https://other.invalid' }) }]) {
     events.push({ data, waitUntil(p) { assert.ok(p) } })
   }
   assert.equal(notifications.length, 3)
   assert.deepEqual(notifications[2], ['オツゲ', '通知の受信テストです。'])
+  events.push({ data: { json: () => ({ title: '新着', body: '公開しました', url: '/fortune' }) }, waitUntil() {} })
+  assert.deepEqual(notifications[3], ['新着', '公開しました'])
   let pending
   const event = { notification: { close() { actions.push('close') } }, waitUntil(p) { pending = p } }
   events.notificationclick(event)
   await pending
-  windows = [{ url: target, async navigate(url) { actions.push(url); return this }, async focus() { actions.push('focus') } }]
+  windows = [{ url: target, postMessage(message, [port]) { actions.push(message); port.postMessage(true) },
+    async focus() { actions.push('focus') } }]
   events.notificationclick(event)
   await pending
-  assert.deepEqual(actions, ['close', target, 'close', target, 'focus'])
+  assert.deepEqual(actions, ['close', target, 'close', 'open-fortune', 'focus'])
 })
 
 for (const unavailable of ['off', 'offline']) {
@@ -242,9 +282,9 @@ test('不完全な応答を未登録扱いして購読を消さない', async t 
 test('通知タップでトップを再利用し、OAuth・設定画面は維持する', async () => {
   const origin = 'https://example.invalid'
   const events = {}, actions = []
-  const windows = ['/auth/callback?code=test', '/settings', '/'].map(path => ({
+  const windows = ['/auth/callback?code=test', '/settings', '/fortune?code=test', '/fortune', '/'].map(path => ({
     url: origin + path,
-    async navigate(url) { actions.push([path, url]); return this },
+    postMessage(message, [port]) { actions.push([path, message]); port.postMessage(path === '/') },
     async focus() { actions.push('focus') }
   }))
   const self = {
@@ -252,9 +292,96 @@ test('通知タップでトップを再利用し、OAuth・設定画面は維持
     addEventListener(name, fn) { events[name] = fn },
     clients: { async matchAll() { return windows } }
   }
-  runInNewContext(sw, { self, URL })
+  runInNewContext(sw, { self, URL, MessageChannel, setTimeout, clearTimeout })
   let pending
   events.notificationclick({ notification: { close() {} }, waitUntil(p) { pending = p } })
   await pending
-  assert.deepEqual(actions, [['/', origin + '/fortune'], 'focus'])
+  assert.deepEqual(actions, [['/fortune', 'open-fortune'], ['/', 'open-fortune'], 'focus'])
+})
+
+test('429で指定秒数だけONを止め、連打と自動再送を防ぐ。OFFは可能', async t => {
+  const { api, calls } = fixture(t)
+  const device = await inspectDevice(api)
+  const gate = new PushGate()
+  let now = 1000
+  t.mock.method(Date, 'now', () => now)
+  const register = api.register
+  api.register = async () => {
+    calls.push('429')
+    throw new ApiError(429, { code: 'push_registration_rate_limited' }, '7')
+  }
+  assert.ok(gate.start(true))
+  const pending = enablePush(api, device)
+  assert.equal(gate.start(true), false)
+  await assert.rejects(pending, error => {
+    gate.limit(error.retryAfter)
+    return error.status === 429
+  })
+  gate.finish()
+  assert.equal(gate.remaining(), 7)
+  assert.ok(gate.start(false))
+  gate.finish()
+  now += 6999
+  assert.equal(gate.start(true), false)
+  now++
+  assert.equal(gate.remaining(), 0)
+  assert.deepEqual(calls, ['permission', 'subscribe', '429'])
+  api.register = register
+  assert.ok(gate.start(true))
+  assert.equal((await enablePush(api, device)).enabled, true)
+})
+
+test('Retry-After 欠落・不正値では60秒待つ', () => {
+  for (const value of [undefined, null, '', '0', '-2', '3s', '1.5', '1e2', '9'.repeat(30)]) {
+    assert.equal(retrySeconds(value), 60)
+  }
+  assert.equal(retrySeconds(' 12 '), 12)
+})
+
+for (const status of [401, 422, 503]) {
+  test(status + ' で購読の自動再送をしない', async t => {
+    const { api, calls } = fixture(t)
+    api.register = async () => { calls.push('register'); throw new ApiError(status, { code: 'failed' }) }
+    await assert.rejects(enablePush(api, await inspectDevice(api)), { status })
+    assert.deepEqual(calls, ['permission', 'subscribe', 'register'])
+  })
+}
+
+test('通知API未配備と認証切れを区別する', async t => {
+  const { api } = fixture(t)
+  api.config = async () => { throw new ApiError(404, { code: 'not_found' }) }
+  assert.equal(await inspectDevice(api), 'error')
+  api.config = async () => { throw new ApiError(401, { code: 'unauthenticated' }) }
+  await assert.rejects(inspectDevice(api), { status: 401 })
+})
+
+test('登録結果のenabledとIDが揃わなければONにしない', async t => {
+  const { api } = fixture(t)
+  const device = await inspectDevice(api)
+  for (const result of [{ enabled: false, subscriptionId: 'id' }, { enabled: true }]) {
+    api.register = async () => result
+    await assert.rejects(enablePush(api, device), /Invalid push registration/)
+  }
+})
+
+test('HTTPSでルートにSWを登録・更新し、SPA遷移後の編集中画面を保護する', async t => {
+  fixture(t)
+  const calls = []
+  let receive
+  navigator.serviceWorker.addEventListener = (_, handler) => { receive = handler }
+  navigator.serviceWorker.register = async (...args) => calls.push(args)
+  window.isSecureContext = false
+  await registerPushWorker()
+  assert.deepEqual(calls, [])
+  window.isSecureContext = true
+  await registerPushWorker()
+  assert.deepEqual(calls, [['/sw.js', { scope: '/', updateViaCache: 'none' }]])
+  const origin = 'https://example.invalid'
+  globalThis.location = { origin, replace: url => calls.push(url) }
+  t.after(() => { delete globalThis.location })
+  for (const pathname of ['/settings', '/login', '/auth/callback', '/fortune']) {
+    location.pathname = pathname
+    receive({ origin, data: 'open-fortune', ports: [{ postMessage: value => calls.push(value) }] })
+  }
+  assert.deepEqual(calls.slice(1), [false, false, false, true, '/fortune'])
 })

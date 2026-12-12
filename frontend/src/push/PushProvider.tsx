@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useLocation } from 'react-router'
 import { useRuntime } from '../api/runtime'
 import { ApiError } from '../api/types'
-import { disablePush, enablePush, inspectDevice } from './subscriptions'
+import { disablePush, enablePush, inspectDevice, PushGate } from './subscriptions'
 import type { PushState } from './subscriptions'
 
 function useDevicePush() {
@@ -12,24 +13,44 @@ function useDevicePush() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [revision, setRevision] = useState(0)
-  const locked = useRef(false)
+  const [gate] = useState(() => new PushGate())
+  const [seconds, setSeconds] = useState(0)
+  const { pathname } = useLocation()
+  const previous = useRef(pathname)
+
+  useEffect(() => {
+    if (pathname === '/settings' && previous.current !== pathname && !busy) {
+      setMessage('')
+      setRevision(value => value + 1)
+    }
+    previous.current = pathname
+  }, [pathname, busy])
+
+  const waiting = seconds > 0
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setInterval(() => setSeconds(gate.remaining()), 1000)
+    return () => clearInterval(timer)
+  }, [waiting, gate])
 
   useEffect(() => {
     if (!push) return
-    let active = true
+    const controller = new AbortController()
+    const { signal } = controller
     setState('hidden')
     // StrictModeで即座に破棄されたエフェクトから購読を二重に解除しない。
-    void Promise.resolve().then(() => active ? inspectDevice(push) : 'hidden' as const).then(result => {
-      if (active) setState(result)
-    }).catch(() => {
-      if (active) setState('error')
+    void Promise.resolve().then(() => signal.aborted ? 'hidden' as const : inspectDevice(push, signal)).then(result => {
+      if (!signal.aborted) setState(result)
+    }).catch(error => {
+      if (signal.aborted) return
+      const status = error instanceof ApiError ? error.status : null
+      setState(status === 401 ? 'login' : status === 422 ? 'invalid' : 'error')
     })
-    return () => { active = false }
+    return () => controller.abort()
   }, [push, revision])
 
   async function toggle() {
-    if (!push || locked.current || typeof state !== 'object') return
-    locked.current = true
+    if (!push || typeof state !== 'object' || !gate.start(!state.subscriptionId)) return
     setBusy(true)
     setMessage('')
     try {
@@ -47,20 +68,31 @@ function useDevicePush() {
         setMessage('この端末の通知をオンにしました。')
       }
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409 && error.payload.code === 'push_unavailable') {
+      if (error instanceof ApiError && error.status === 429 && !state.subscriptionId) {
+        gate.limit(error.retryAfter)
+        setSeconds(gate.remaining())
+      } else if (error instanceof ApiError && error.status === 401) {
+        setState('login')
+      } else if (error instanceof ApiError && error.status === 422) {
+        setState('invalid')
+      } else if (error instanceof ApiError && error.status === 409 && error.payload.code === 'push_unavailable') {
         setState('hidden')
       } else {
-        setMessage('通知設定を変更できませんでした。もう一度お試しください。')
+        setMessage('一時的に通知の変更を確認できませんでした。現在の設定をご確認ください。')
         // 解除の途中で失敗した場合も、サーバーの登録状況を確認し直す。
         setRevision(value => value + 1)
       }
     } finally {
-      locked.current = false
+      gate.finish()
       setBusy(false)
     }
   }
 
-  return { state, busy, message, toggle, retry: () => setRevision(value => value + 1) }
+  const limited = waiting && typeof state === 'object' && !state.subscriptionId
+  return {
+    state, busy, limited, toggle, retry: () => setRevision(value => value + 1),
+    message: limited ? `登録回数の上限に達しました。あと${seconds}秒後にもう一度お試しください。` : message
+  }
 }
 
 const PushContext = createContext<ReturnType<typeof useDevicePush> | null>(null)

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import { App } from './App'
 import { RuntimeContext } from './api/runtime'
+import { registerPushWorker } from './push/worker'
 import type { Runtime } from './api/runtime'
 import './styles/base.css'
 
@@ -44,8 +45,4 @@ async function start() {
 
 void start()
 
-if (window.isSecureContext && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {
-    console.warn('Service Workerを登録できませんでした。')
-  })
-}
+void registerPushWorker()
