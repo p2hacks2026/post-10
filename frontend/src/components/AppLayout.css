@@ -82,6 +82,12 @@
   color: var(--menu-fg);
 }
 .app-menu[hidden] { display: none; }
+.app-menu__error {
+  margin: 0;
+  padding: 0 var(--gutter) 16px;
+  font-size: 14px;
+  text-align: right;
+}
 .app-menu__item {
   position: relative;
   box-sizing: border-box;
