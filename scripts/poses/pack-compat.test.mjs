@@ -51,7 +51,7 @@ test('pack の正式納品（分身2人分）を手修正なしで受理し、�
   assert.equal(plan.deliveryMode, 'formal');
   assert.deepEqual(plan.rows.map((r) => [r.pose_id, r.is_active]), [['scn_dev_apose_station', true], ['scn_dev_apose_evening', true]]);
   assert.equal(new Set(plan.rows.map((r) => JSON.stringify(r.display_settings.staticPose))).size, 1, '同じ骨格を2つのシナリオが参照する');
-  assert.match(generateSql(plan), /納品の種別: formal/);
+  assert.match(generateSql(plan), /納品の種別: 正式納品（formal）/);
   assert.deepEqual(fs.readdirSync(path.dirname(manifestFile)).sort(), before, '納品フォルダを書き換えない');
 });
 
@@ -61,6 +61,14 @@ test('pack の仮納品（分身1人分）は既定で拒否し、--allow-provis
   const plan = planDelivery(manifestFile, { allowProvisional: true });
   assert.equal(plan.deliveryMode, 'provisional');
   assert.equal(plan.summary.active, 0);
+});
+
+test('pack の正式納品でも --allow-provisional なら確認用として全件配信対象外', async (t) => {
+  const manifestFile = await pack(t);
+  const plan = planDelivery(manifestFile, { allowProvisional: true });
+  assert.equal(plan.deliveryMode, 'formal');
+  assert.equal(plan.summary.active, 0);
+  assert.ok(plan.rows.every((r) => !r.is_active && r.reasons.includes('確認用の登録（--allow-provisional）')));
 });
 
 test('pack で見切れと判定されたシナリオは配信対象外', async (t) => {

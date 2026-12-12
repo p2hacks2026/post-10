@@ -31,7 +31,7 @@
 
 | 区分 | 内容 |
 | --- | --- |
-| 採用 | `shun-god` のGVRM変換実装（CC0素体）で本人のPLYを端末内で変換。ポーズは `otuge-static-pose-v1` の静止ポーズJSONで扱い、Supabase DB（`pose_versions.display_settings`）に格納して `GET /fortunes/latest` の応答に含める。カメラ設定と背景IDも渡す。FBXは開発時のポーズ抽出素材とし、スマホへ生のFBXは配信しない。背景はポーズごとに事前指定し、アバターを透過で描画してFEで背景と合成する。チェキ全体は幅88:高さ108、写真面は幅77:高さ79。上・左右の白枠は各5.5、下は23.5。FEはAPI指定のカメラと描画寸法を維持する。透過画像全体を縦横比を保って770×790pxの写真面中央に収め、余白には背景を表示する。合成済み画像をチェキ表示とPNG保存に使う。ポーズはデザイナーの希望で最低8種類 |
+| 採用 | `shun-god` のGVRM変換実装（CC0素体）で本人のPLYを端末内で変換。ポーズは `otuge-static-pose-v1` の静止ポーズJSON（`vrm1-normalized-humanoid` 基準。VRM 0.x の分身では四元数の x・z を符号反転して適用する。[適用規則](pose-render.md#静止ポーズの適用座標系とvrmのバージョン)）で扱い、Supabase DB（`pose_versions.display_settings`）に格納して `GET /fortunes/latest` の応答に含める。カメラ設定と背景IDも渡す。FBXは開発時のポーズ抽出素材とし、スマホへ生のFBXは配信しない。背景はポーズごとに事前指定し、アバターを透過で描画してFEで背景と合成する。チェキ全体は幅88:高さ108、写真面は幅77:高さ79。上・左右の白枠は各5.5、下は23.5。FEはAPI指定のカメラと描画寸法を維持する。透過画像全体を縦横比を保って770×790pxの写真面中央に収め、余白には背景を表示する。合成済み画像をチェキ表示とPNG保存に使う。ポーズはデザイナーの希望で最低8種類 |
 | 未完了 | FEの描画実装（#28）、正式なポーズの選定と登録（ポーズ数は固定しない）、異なる人物・スマホ実機での確認、派生ポーズデータの利用条件の確認、共有環境への `0005` の適用 |
 | API | `render.pose` は `{ scenarioId, poseId, cameraId, backgroundId, camera, staticPose }`（`scenarioId` はシチュエーション、`poseId` は骨格データの素材ID）（`0005_static_pose_render.sql`）。形と検証規則は[ポーズの描画データ契約](pose-render.md)。旧ポーズの結果は描画データが `null` で、本文だけを表示する |
 

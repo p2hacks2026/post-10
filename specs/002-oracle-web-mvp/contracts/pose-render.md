@@ -88,6 +88,58 @@ JSONの `null`、型の違い（数値の代わりの文字列など）、必須
 - 旧ポーズの結果は `backgroundId`・`camera`・`staticPose` が `null`。本文などは通常どおり返す。3つは「すべて値あり」か「すべて null」のどちらか。
 - FE用の完全な応答例（架空の値）: [新方式](fixtures/fortune-latest-static-pose.json)・[旧ポーズ](fixtures/fortune-latest-legacy-pose.json)。新方式の例は開発用seed `pose_dev_apose` と同じ値（HTTP結合テストで一致を確認）。
 
+## 静止ポーズの適用（座標系とVRMのバージョン）
+
+2026-12-12 追記。以前の版では VRM 0.0 の分身への座標変換を定めておらず、FE（`renderStill.ts`）は四元数をそのまま適用していた（契約どおりの実装）。本番の分身は CC0素体（`sakurada-fumiriya.vrm`、**VRM 0.0**）から作るため、すべての利用者でポーズが崩れていた（例: A字の開発用ポーズが両腕を上げたY字になる）。この節を正式な適用規則とする。**静止ポーズJSON・DB・APIの応答形式・登録済みデータは変えない。** FEの適用処理だけで変換する。
+
+### 規則
+
+| 項目 | 規則 |
+| --- | --- |
+| 静止ポーズJSONの座標系 | `vrm1-normalized-humanoid` のまま（VRM 1.0 の正規化ボーン基準。モデルは +Z を向き、モデルの左手側が +X、上が +Y）。DBに入る値・APIで返す値はこの座標系だけ |
+| VRM のバージョンの判定 | three-vrm の `vrm.meta?.metaVersion`。`'0'` が VRM 0.x、`'1'` が VRM 1.0 |
+| VRM 0.x（`metaVersion === '0'`） | 各ボーンの四元数 `[qx, qy, qz, qw]` を **`[-qx, qy, -qz, qw]`** にしてから正規化ボーン（`humanoid.getNormalizedBoneNode(name)`）に入れる（Y軸まわり180°の座標変換） |
+| VRM 1.0（`metaVersion === '1'`） | そのまま入れる |
+| バージョン不明（`vrm.meta` が無い・`metaVersion` が上記以外） | **変換しない（VRM 1.0 と同じ）**。下の「rotateVRM0 との関係」のとおり、`rotateVRM0` もこの場合はシーンを回さないため、同じ条件にそろえる。現在の変換経路（CC0素体）では起きない想定なので、開発時はコンソールに警告を出してよい（利用者向けのエラーにはしない） |
+| 腰の高さ | `hips.position.y = hipPos0.y * yRatio`（バージョンによらず同じ） |
+| 腰の水平位置（`inPlace: true`） | `hips.position.x = hipPos0.x`、`hips.position.z = hipPos0.z`（`hipPos0` はモデル自身の座標なので変換不要） |
+| 腰の水平位置（`inPlace: false` で `xzRatio` あり） | `x = hipPos0.x + s * xzRatio[0] * hipPos0.y`、`z = hipPos0.z + s * xzRatio[1] * hipPos0.y`。`s` は VRM 0.x で −1、それ以外で +1 |
+| 腰の水平位置（`hipsPosition: null`、または `inPlace` が false で `xzRatio` なし） | x・z は変えない |
+| 変換するタイミング | 分身を読み込んだ後（`GVRM.load` が `rotateVRM0` まで終えた後）、正規化ボーンに値を入れるときに1回だけ。続けて `humanoid.update()` で実ボーンへ反映し、分身（スプラット）の変換を更新してから描画する |
+
+### `rotateVRM0` との関係（二重補正を防ぐ）
+
+- `VRMUtils.rotateVRM0(vrm)`（`frontend/src/avatar/vendor/gaussian-vrm/gvrm-format/vrm.js` 126行目）は、`metaVersion === '0'` のときに **モデルのシーン全体をY軸まわりに180°回すだけ** で、ボーンのローカル回転は変えない。VRM 0.x のモデルは −Z を向いているので、これで見た目の向き（+Z）が VRM 1.0 とそろう。
+- 正規化ボーンに入れるローカル回転は、回したシーンの内側（VRM 0.x の軸）で解釈される。そのため、シーンを回しても **ボーンの回転の変換（上の符号反転）は別に必要**。両方そろって初めて VRM 1.0 基準のポーズが正しく見える。二重の補正ではない。
+- 同じ符号反転は、ベンダーのアニメーション読み込み（同ファイル 370行目の回転、376行目の腰位置）と three-vrm 公式サンプルの Mixamo 読み込みでも行っている。
+
+二重補正の注意:
+
+1. **保存データを書き換えない。** 符号反転は描画直前のメモリ上だけで行う。DB・API・fixture・FEのキャッシュに入れる静止ポーズは常に `vrm1-normalized-humanoid` のまま。
+2. **キャッシュ。** `poseId` をキーに「適用済みの値」をキャッシュする場合は、変換後の値が VRM のバージョンに依存するので、キーにバージョンを含めるか、変換前の値をキャッシュして適用のたびに変換する。
+3. **シーンやカメラをさらに回さない。** 向きの補正は `rotateVRM0` が済ませている。カメラの `position`・`lookAt` は API の値（と `scaleWithAvatar` の倍率）をそのまま使う。
+4. **アニメーション経路と混ぜない。** ベンダーの `loadMixamoAnimation` などすでに符号反転するアニメーション経路の値に、この反転を重ねない。静止ポーズJSONは必ずこの節の規則だけで適用する。
+5. **制作側の値は VRM 1.0 基準で作る。** pose-authoring はFBXから直接 VRM 1.0 の正規化ボーン基準で抽出している。VRM 0.x の分身から姿勢を読み取って静止ポーズJSONを作る場合は、保存前に逆の変換（同じく x・z の符号反転）をしてから保存する。
+
+### 確認用の具体例（開発用 `pose_dev_apose`）
+
+| ボーン | 静止ポーズJSON（VRM 1.0 基準＝VRM 1.0 の分身にそのまま入れる値） | VRM 0.x の分身に入れる値 |
+| --- | --- | --- |
+| `leftUpperArm` | `[0, 0, -0.5, 0.866025]`（Z軸まわり −60°） | `[0, 0, 0.5, 0.866025]` |
+| `rightUpperArm` | `[0, 0, 0.5, 0.866025]`（Z軸まわり +60°） | `[0, 0, -0.5, 0.866025]` |
+| `leftLowerArm` | `[0, 0, -0.087156, 0.996195]`（−10°） | `[0, 0, 0.087156, 0.996195]` |
+| `rightLowerArm` | `[0, 0, 0.087156, 0.996195]`（+10°） | `[0, 0, -0.087156, 0.996195]` |
+| `hips` ほか | `[0, 0, 0, 1]` | `[0, 0, 0, 1]`（単位四元数は変わらない） |
+
+期待される姿勢（どちらのバージョンでも同じ見た目）:
+
+- 両腕を体の横で下ろした **A字**。上腕は水平から約60°下、前腕はさらに約10°下を向く。正面を向いて直立し、腰の高さは `hipPos0.y`（`yRatio: 1.0`）。
+- 分身の正面（+Z）から見て、モデルの左手は画面の右側（+X）、右手は画面の左側（−X）。
+- **両手首は両肩より下**（標準的な体格で肩より約0.5m下、太ももの横あたり）。頭より上には来ない。
+- 変換しない場合（VRM 0.x にJSONの値をそのまま入れた現在の不具合）は、上腕が水平から約60°**上**を向き、両手首が頭頂より上に来る **Y字** になる（2026-12-12、標準体格の順運動学で手先の高さ 約1.9m・頭頂 約1.7m。分身2人の描画でも同じ傾向で、正しい姿勢との一致度は 0.55〜0.62）。
+
+FEでの確認方法と回帰テスト案は [FE引き継ぎ](../../../spikes/pose-authoring/handoff/FE-renderStill-VRM0.md)。
+
 ## FEでの扱い（#28）
 
 分身の透過描画には指定の幅・高さ・垂直画角をそのまま使い、ポーズに応じた自動ズームは行わない。写真面の比率への調整は[背景との合成時](client-render.md#3d描画の方針)に行う。
@@ -97,8 +149,8 @@ JSONの `null`、型の違い（数値の代わりの文字列など）、必須
 | `staticPose` が null（旧ポーズ）、または `format`・`coordinateSystem` が想定外 | 写真面は既定背景のプレースホルダー。本文は通常どおり。画像の再試行と保存は出さない |
 | 未知の `backgroundId` | FE内の既定背景で描画を続ける（失敗扱いにしない） |
 | 描画失敗（GVRM取得・WebGL・タイムアウトなど） | 既存の画像失敗表示と再試行。APIは再取得しない |
-| `bones` に知らないボーン名 | 無視する。各四元数は正規化してから適用する |
-| 同じ `poseId` の結果 | 骨格データが同じなので、ポーズ適用の結果をキャッシュしてよい（キャッシュキーは `poseId`）。背景・カメラは `scenarioId` ごとに違うことがある |
+| `bones` に知らないボーン名 | 無視する。各四元数は、[VRMのバージョンに合わせた変換](#静止ポーズの適用座標系とvrmのバージョン)をしてから正規化して適用する |
+| 同じ `poseId` の結果 | 骨格データが同じなので、ポーズ適用の結果をキャッシュしてよい（キャッシュキーは `poseId`。VRMのバージョンで変換後の値が変わるので、変換後の値をキャッシュする場合はバージョンもキーに含める）。背景・カメラは `scenarioId` ごとに違うことがある |
 | `scaleWithAvatar: true` | `k = avatar.modelScale / referenceModelScale` を `position`・`lookAt` に掛ける |
 
 背景IDの解決表（例: `bg_dev_gradient` はグラデーション）はFEが持つ。背景素材は自作または許諾済みのものに限る。BEは背景のURLを返さない。
@@ -171,7 +223,7 @@ docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1
 | 抽出 | 静止ポーズJSONから `format`・`coordinateSystem`・`hipsPosition`（`yRatio`・`inPlace`・`xzRatio`）・`bones` だけを取り出す。`sourceClipName` などの抽出メタ情報は捨てる |
 | 正規化 | 四元数を正規化し、数値を小数6桁に丸める。不正なボーン名・四元数は正規化前に拒否する |
 | 検証 | DBのCHECK制約と同じ規則を先に検査する（`display_settings` の全項目、`backgroundId` の形式、原案は日時・マークアップ・未置換プレースホルダーを含まない1行の平文で1〜120字、時間帯は両方なしか両方5分刻み、`scenarioId` と `revision` の重複、16KiB以下）。入力ファイルは各1 MiB以下。`scenarios[].poseId` が `poses` にあること。規則は pose-authoring の `validateManifest`（`spikes/pose-authoring/src/manifest.mjs`）を共有する |
-| 納品の種別 | 検証記録 `check-results.json` の `deliveryMode` が `formal`（内容の異なる分身2人分以上で描画検証）の場合だけ通常どおり登録する。仮納品・検証記録なしはエラー。`--allow-provisional` を付けた場合は全行を `is_active = false` で出力する。見切れのあるシナリオは `is_active = false`。登録担当者の判断で検証記録を省いて配信対象にする方法はない |
+| 納品の種別 | 検証記録 `check-results.json` の `deliveryMode` が `formal`（内容の異なる分身2人分以上で描画検証）の場合だけ通常どおり登録する。仮納品・検証記録なしはエラー。`--allow-provisional`（確認用の登録）を付けた場合は、`deliveryMode` が `formal` でも、出典確認済み・背景あり・分身2人分の検証記録ありでも、新しく登録する全行を `is_active = false` で出力する（POが仮納品として受け取った納品物を意図せず有効にしないため）。登録済みの行の `is_active` は変えない。見切れのあるシナリオは `is_active = false`。登録担当者の判断で検証記録を省いて配信対象にする方法はない |
 | 背景 | `bg_dev_gradient`（FEの既定）以外の `backgroundId` は、納品物の `backgrounds/` に画像があるか、`--known-backgrounds` で指定されている必要がある。どちらもなければ、そのシナリオを `is_active = false` で出力し、警告する |
 | 出力する行 | シチュエーション1件につき `pose_versions` 1行。`pose_id` 列に scenarioId、`display_settings.poseId` に素材のID、`asset_url`・`frame_seconds`・`license_note`・`credit_text` は素材から写す |
 | 骨格データの一貫性 | 同じ `poseId` の行は同じ `staticPose` になることを、DBの既存行とも突き合わせて確認する（違えばエラー。骨格を直すときは新しい `poseId` にする） |

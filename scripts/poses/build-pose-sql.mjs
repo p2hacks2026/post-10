@@ -5,7 +5,7 @@
 //   node scripts/poses/build-pose-sql.mjs --manifest <納品フォルダ>/pose-manifest.json --out <出力先>/register-poses.sql
 // オプション:
 //   --validate-only                SQLを出力せず入力を検査する
-//   --allow-provisional            仮納品・検証記録なしの納品物も受け付ける（すべて配信対象外で登録）
+//   --allow-provisional            確認用の登録。仮納品・検証記録なしも受け付け、正式納品の形式でも新しく登録する全行を配信対象外にする
 //   --known-backgrounds a,b        FEに組み込み済みの背景ID（納品物に画像が無くても不足としない）
 //   --force                        出力先のファイルがすでにあっても上書きする
 // 手順書: scripts/poses/README.md
@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { planDelivery, generateSql, DeliveryError } from './pose-sql.mjs';
+import { planDelivery, generateSql, deliveryModeLabel, DeliveryError } from './pose-sql.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const USAGE = '使い方: node scripts/poses/build-pose-sql.mjs --manifest <納品フォルダ>/pose-manifest.json (--validate-only | --out <出力先>.sql) [--allow-provisional] [--known-backgrounds bg_a,bg_b] [--force]';
@@ -77,7 +77,7 @@ function main() {
   const s = plan.summary;
   const bg = Object.entries(s.backgrounds);
   const lines = [
-    `納品の種別: ${{ formal: '正式納品', provisional: '仮納品（すべて配信対象外）', unverified: '検証記録なし（すべて配信対象外）' }[s.deliveryMode]}`,
+    `納品の種別: ${deliveryModeLabel(s)}`,
     `ポーズ（素材）: ${s.poses}件`,
     `シナリオ: ${s.scenarios}件（版 ${s.rows}件）`,
     `配信対象の予定: ${s.active}件`,
