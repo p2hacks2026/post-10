@@ -12,6 +12,11 @@ import { ApiError, createStatelessClient, parseJsonObject } from "./http.ts";
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_AVATAR_MEDIA_TYPE = "application/octet-stream";
+// Unfinished ("uploading") reservations one user may hold at a time. Registered avatars never count.
+export const AVATAR_PENDING_UPLOAD_LIMIT = 2;
+// An unfinished reservation older than this no longer counts: the next reservation releases it and
+// queues its object for deletion (the 24-hour collection in 0007 still covers users who never return).
+export const AVATAR_PENDING_UPLOAD_TTL_SECONDS = 30 * 60;
 
 export interface AvatarUploadStartResponse {
   uploadId: string;
@@ -95,80 +100,61 @@ export async function handlePostAvatarUpload(
     config.supabaseServiceRoleKey,
   );
 
-  const existingRes = await adminClient
-    .from("avatar_versions")
-    .select("id, object_key")
-    .eq("user_id", ownerUserId)
-    .eq("request_key", requestKey)
-    .maybeSingle();
+  // One atomic step under the user's row lock: a repeated requestKey returns its reservation, expired
+  // unfinished reservations are released (their objects queued for deletion), and a new reservation
+  // is refused while AVATAR_PENDING_UPLOAD_LIMIT unfinished ones remain (0009_avatar_upload_limit.sql).
+  const { data, error } = await adminClient.rpc("reserve_avatar_upload", {
+    p_user_id: ownerUserId,
+    p_request_key: requestKey,
+    p_byte_size: byteSize,
+    p_media_type: mediaType,
+    p_max_pending: AVATAR_PENDING_UPLOAD_LIMIT,
+    p_pending_ttl: `${AVATAR_PENDING_UPLOAD_TTL_SECONDS} seconds`,
+  });
 
-  if (existingRes.error) {
-    console.error(
-      `[otuge-api] query_failed:avatar_versions:${
-        existingRes.error.code ?? "unknown"
-      }`,
-    );
+  if (error) {
+    console.error(`[otuge-api] reserve_avatar_failed:${error.code ?? "unknown"}`);
     throw new ApiError(503, "service_unavailable");
   }
 
-  if (existingRes.data) {
-    return {
-      uploadId: existingRes.data.id,
-      bucket: "avatars",
-      objectKey: existingRes.data.object_key,
-    };
-  }
+  return toUploadStartResponse(data);
+}
 
-  const uploadId = crypto.randomUUID();
-  const objectKey = `${ownerUserId}/${uploadId}.gvrm`;
-
-  const insertRes = await adminClient
-    .from("avatar_versions")
-    .insert({
-      id: uploadId,
-      user_id: ownerUserId,
-      bucket_id: config.storage.avatarsBucket,
-      object_key: objectKey,
-      byte_size: byteSize,
-      media_type: mediaType,
-      request_key: requestKey,
-      status: "uploading",
-    })
-    .select("id, object_key")
-    .single();
-
-  if (insertRes.error) {
-    // Handle concurrent identical requestKey insert race cleanly.
-    if (insertRes.error.code === "23505") {
-      const retryRes = await adminClient
-        .from("avatar_versions")
-        .select("id, object_key")
-        .eq("user_id", ownerUserId)
-        .eq("request_key", requestKey)
-        .maybeSingle();
-
-      if (retryRes.data) {
-        return {
-          uploadId: retryRes.data.id,
-          bucket: "avatars",
-          objectKey: retryRes.data.object_key,
-        };
-      }
-    }
-
-    console.error(
-      `[otuge-api] insert_failed:avatar_versions:${
-        insertRes.error.code ?? "unknown"
-      }`,
+// Maps the reserve_avatar_upload result to the API response or error (pure, unit-tested).
+export function toUploadStartResponse(data: unknown): AvatarUploadStartResponse {
+  const row = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+  if (row.status === "limit_reached") {
+    // Counts only, no ids: lets operators see how often the limit is hit.
+    console.warn(
+      `[otuge-api] avatar_upload_limit_reached:pending=${Number(row.pending) || 0}`,
     );
+    throw new ApiError(429, "avatar_upload_limit");
+  }
+  if (
+    (row.status !== "reserved" && row.status !== "existing") ||
+    typeof row.upload_id !== "string" ||
+    typeof row.object_key !== "string"
+  ) {
+    console.error("[otuge-api] reserve_avatar_failed:unexpected_status");
     throw new ApiError(503, "service_unavailable");
   }
+  return { uploadId: row.upload_id, bucket: "avatars", objectKey: row.object_key };
+}
 
-  return {
-    uploadId: insertRes.data.id,
-    bucket: "avatars",
-    objectKey: insertRes.data.object_key,
-  };
+// Frees the place of a reservation whose file was refused, so the user can retry at once. Best effort:
+// if it fails, the reservation is released on expiry by the next reservation or by the 24-hour collection.
+async function releaseRefusedUpload(
+  adminClient: ReturnType<typeof createStatelessClient>,
+  ownerUserId: string,
+  uploadId: string,
+): Promise<void> {
+  const { error } = await adminClient.rpc("release_avatar_upload", {
+    p_user_id: ownerUserId,
+    p_upload_id: uploadId,
+  });
+  if (error) {
+    console.error(`[otuge-api] release_avatar_failed:${error.code ?? "unknown"}`);
+  }
 }
 
 export async function handlePostAvatarUploadFinish(
@@ -233,6 +219,7 @@ export async function handlePostAvatarUploadFinish(
       if (validation.kind === "missing") {
         throw new ApiError(409, "avatar_object_missing");
       }
+      await releaseRefusedUpload(adminClient, ownerUserId, avatarRes.data.id);
       if (validation.kind === "size_mismatch") {
         throw new ApiError(422, "invalid_input", { byteSize: "size_mismatch" });
       }
@@ -274,6 +261,7 @@ export async function handlePostAvatarUploadFinish(
     case "avatar_object_missing":
       throw new ApiError(409, "avatar_object_missing");
     case "invalid_size":
+      await releaseRefusedUpload(adminClient, ownerUserId, uploadIdParam);
       throw new ApiError(422, "invalid_input", { byteSize: "size_mismatch" });
     default:
       console.error("[otuge-api] finish_avatar_failed:unexpected_status");

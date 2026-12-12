@@ -65,6 +65,14 @@
 - ログ: 確定時に `[otuge-api] gvrm_validated:methods=… bytes=… uncompressed=… ms=…` を記録する（`ms` は経過時間でCPU時間ではない）。拒否時の `gvrm_validation_rejected:` は既知のコードと `model.vrm`・`model.ply`・`data.json`・`other` だけを出し、利用者が付けたファイル名・パス・ID・Storageの応答本文は出さない。
 - 資源使用（ローカルのEdge Runtime v1.81、CPU上限を変えたワーカーで計測）: 50 MiB近い最悪ケース（展開後194 MiB）でワーカーのCPU時間は450〜500 ms、ヒープ増分は約1 MiB。PR #58 の20万点（47 MB）は200〜300 ms。展開はファイルを1つずつ行い、失敗時はStorageからの読み取りを途中で打ち切る。クラウドのCPU時間（上限2秒）は未計測。
 
+### アップロード予約の上限（公開前の過剰利用防止、PR作成時点ではDraft）
+
+- `0009_avatar_upload_limit.sql` で、未確定のアップロード予約を利用者ごとに2件までにした。予約は `reserve_avatar_upload`（利用者の行ロック内で、同じキーの再送の返却 → 30分を過ぎた未確定予約の解放と削除待ち登録 → 件数確認 → 予約）で行う。確定で拒否したファイルは `release_avatar_upload` で外す。規則は [API契約](contracts/api.md#アップロード予約の上限)。
+- 上限を超えた開始は `429 { code: "avatar_upload_limit" }`。ログは件数だけの `[otuge-api] avatar_upload_limit_reached:pending=…`（ID・パスは出さない）。
+- **反映の順序**: `0009` を適用してから `otuge-api` を反映する（逆にすると予約がすべて `503` になる）。`0009` を先に適用するだけなら、旧 `otuge-api` は新しい関数を使わないので動作は変わらない。`otuge-dispatch` の再反映は不要。
+- 取り残し対策: 毎分の `collect_fortune_garbage` が、参照のない1時間以上前の `avatars` のファイルを削除待ちに入れる（`otuge_queue_orphan_avatar_objects`）。認証ユーザーを手動削除した後に残るファイルもこれで消える。
+- 検証: pgTAP（`avatar_upload_limit.test.sql`、模擬時計で期限切れを確認）と結合テスト（`avatar_upload_limit_smoke.py`: 同時予約・STORE/DEFLATE、`avatar_upload_race_smoke.py`: 送信中の期限切れ・確定との競合）。Storageの挙動はローカルの storage-api v1.106.5 で確認した（クラウドのStorageの版は未確認）。
+
 ### Web Push 通知の基盤（#9 Phase 1、PR作成時点ではDraft）
 
 - `0010_push_subscriptions.sql`（購読テーブル・登録関数）、`otuge-api` の `GET /push/config`・`POST /push/subscriptions`・`POST /push/subscriptions/status`・`DELETE /push/subscriptions/{id}`、開発者用テスト送信の新関数 `otuge-push-test` を追加した。送信は `@block65/webcrypto-web-push@2.0.0`（RFC 8291・VAPID）。既存の日次処理は変更していない。
