@@ -1,5 +1,5 @@
 import type { LlmMode } from "../_shared/config.ts";
-import { logLlmEvent } from "./llm-log.ts";
+import { loggableModel, logLlmEvent } from "./llm-log.ts";
 
 export type SlotKind = "initial" | "daily";
 export type LlmErrorCode =
@@ -283,7 +283,7 @@ export async function generateFortuneWithTelemetry(
       event: "llm_fallback",
       slotKind: input.slotKind,
       errorCode,
-      model: options.model,
+      model: loggableModel(options.model),
     }));
     return done({
       body: input.draftBody,

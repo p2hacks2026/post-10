@@ -11,7 +11,7 @@ import {
 import { FORTUNE_INSTRUCTIONS, type FortuneInput } from "./fortune-provider.ts";
 import { generateFortuneForUser } from "./generate-for-user.ts";
 import { dispatchInitial } from "./initial-run.ts";
-import { formatLlmLog, LLM_LOG_TAG } from "./llm-log.ts";
+import { formatLlmLog, LLM_LOG_TAG, LOGGABLE_MODELS } from "./llm-log.ts";
 import { runDailyBatch } from "./schedule.ts";
 
 const tester = "0f0e0d0c-0b0a-4908-8706-050403020100";
@@ -508,4 +508,51 @@ Deno.test("formatLlmLog drops unknown fields and values outside the allow-list",
     formatLlmLog({ event: "other" as never, slotKind: "initial", route: "mock" }),
     undefined,
   );
+});
+
+Deno.test("model names are logged only from the allow-list; anything else is unrecognized", () => {
+  assert.deepEqual([...LOGGABLE_MODELS], ["gpt-6-luna"]);
+  const logged = (model: string) =>
+    JSON.parse(formatLlmLog({ event: "llm_live_attempt", slotKind: "initial", route: "live", model })!)
+      .model;
+  assert.equal(logged("gpt-6-luna"), "gpt-6-luna");
+  for (
+    const model of [
+      tester, // UUID
+      "sk-abc123", // short secret-looking value
+      "sk-proj-AbCdEf0123456789",
+      "a1b2c3d4e5f6",
+      "gpt-6-luna-2026-12-01", // unregistered variant
+      "GPT-6-LUNA",
+      " gpt-6-luna",
+      "gpt-4.1-mini", // withdrawn
+      "anything at all",
+      "",
+    ]
+  ) {
+    assert.equal(logged(model), "unrecognized", JSON.stringify(model));
+  }
+});
+
+Deno.test("an unregistered model is still requested from OpenAI as configured, only the log hides it", async () => {
+  const configured = "custom-model-0f0e0d0c";
+  let requested: unknown;
+  const run = await capture(() =>
+    generateFortuneForUser(input, {
+      llm: { mode: "live", model: configured, liveUsers: parseLiveUsers(tester) },
+      userId: tester,
+      apiKey: API_KEY,
+      fetcher: (url, init) => {
+        requested = JSON.parse(String(init?.body)).model;
+        return fetchers.invalid(url, init);
+      },
+    })
+  );
+  assert.equal(requested, configured);
+  assert.deepEqual(run.alerts.map((alert) => JSON.parse(alert).model), ["unrecognized"]);
+  const lines = llmLines(run.logs);
+  assert.equal(lines.length, 2);
+  for (const line of lines) assert.equal(line.model, "unrecognized");
+  // Neither [OTUGE_LLM] nor [OTUGE_ALERT] lines carry the unregistered name.
+  for (const line of [...run.logs, ...run.alerts]) assert.ok(!line.includes(configured), line);
 });

@@ -63,8 +63,19 @@ const ERROR_CODES = new Set<string>([
   "upstream",
   "invalid_output",
 ]);
-// Model names are short identifiers; anything else (e.g. a value pasted by mistake) is not logged.
-const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+/**
+ * Model names that may appear in the log, as an explicit allow-list. Any other value of
+ * OTUGE_OPENAI_MODEL is logged as "unrecognized", so a UUID, a secret-looking string or any text
+ * pasted into that setting by mistake never reaches the log. This limits the log only: the model
+ * actually requested from OpenAI is still the configured value. Add a model here when it is adopted
+ * (gpt-4.1-mini was withdrawn, research.md D-04).
+ */
+export const LOGGABLE_MODELS: ReadonlySet<string> = new Set(["gpt-6-luna"]);
+
+/** The model name as it may be logged: an allow-listed name, otherwise "unrecognized". */
+export function loggableModel(model: string): string {
+  return LOGGABLE_MODELS.has(model) ? model : "unrecognized";
+}
 
 const count = (value: unknown, max: number): number | undefined =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= max
@@ -90,7 +101,7 @@ export function formatLlmLog(fields: LlmLogFields): string | undefined {
   const result = member(fields.result, RESULTS);
   if (result) line.result = result;
   if (typeof fields.model === "string") {
-    line.model = MODEL_RE.test(fields.model) ? fields.model : "unrecognized";
+    line.model = loggableModel(fields.model);
   }
   if (typeof fields.sent === "boolean") line.sent = fields.sent;
   const durationMs = count(fields.durationMs, 600_000);

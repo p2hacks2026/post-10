@@ -31,9 +31,9 @@
 | `event` | `llm_live_attempt`（実OpenAIへ送る**直前**に1行）／`llm_generation`（生成1回につき結果を1行） |
 | `slotKind` | `initial`（初回）／`daily`（日次） |
 | `route` | `mock`（模擬）／`live`（実OpenAIの対象）／`misconfigured`（許可一覧の設定エラー） |
-| `result` | `mock_generated`（模擬で作成）／`live_accepted`（実OpenAIの応答を検証して採用）／`fallback_draft`（原案に切り替え）／`consent_invalid`（同意などの条件を満たさず中止） |
+| `result` | `mock_generated`（模擬で作成）／`live_accepted`（実OpenAIの応答を検証して本文に採用。保存・公開の成功ではない）／`fallback_draft`（原案に切り替え）／`consent_invalid`（送信直前の確認で中止。原因は同意とは限らない） |
 | `sent` | 実OpenAIへのHTTPリクエストを始めたか（`true` でも失敗していることはある） |
-| `model` | 使ったモデル名（`route` が `mock` のときは出さない） |
+| `model` | 使ったモデル名（`route` が `mock` のときは出さない）。ログに出すのは登録済みのモデル名（現在は `gpt-6-luna` だけ。`llm-log.ts` の `LOGGABLE_MODELS`）で、それ以外は `unrecognized` と記録する（UUIDや秘密値を誤って設定しても、ログには出ない）。OpenAIへ指定するモデルは設定値のまま |
 | `durationMs` | 実OpenAIへの送信開始から応答（または失敗）までのミリ秒。送信したときだけ |
 | `errorCode` | 原案に切り替えた理由: `configuration` / `upstream_auth` / `rate_limit` / `timeout` / `upstream` / `invalid_output` |
 | `httpStatus` | OpenAIが2xx以外を返したときのHTTPステータス |
@@ -56,9 +56,14 @@
 | 実OpenAIへの送信が失敗した | `result:"fallback_draft"`・`sent:true`・`errorCode` が `timeout` / `upstream` / `upstream_auth` / `rate_limit`（`httpStatus` があればHTTPエラー） |
 | 応答は届いたが検証で不採用 | `result:"fallback_draft"`・`sent:true`・`errorCode:"invalid_output"`（トークン数は記録される） |
 | 設定エラー（送っていない） | `result:"fallback_draft"`・`sent:false`・`errorCode:"configuration"`。`route:"misconfigured"` は許可一覧の誤り、`route:"live"` はAPIキー未設定 |
-| 同意などが無効で中止 | `result:"consent_invalid"`・`sent:false`（`route` は「条件を満たしていれば使われた経路」の参考） |
+| 送信直前の確認で中止（同意の無効・配信停止・期限切れなど） | `result:"consent_invalid"`・`sent:false`（`route` は「条件を満たしていれば使われた経路」の参考） |
 
-- `live_accepted` は「本文として保存に回した」ことまでを表します。保存・公開はその後にDBが判定します（停止や同意の変更があれば公開しない）。公開されたかは「4. 確認」のSQLで見ます。
+### ログで分かること・分からないこと
+
+- **`llm_live_attempt` は「送信を試みた」記録で、OpenAIに届いた回数の完全な証明ではありません。** 送信の直前に出すため、通信の失敗や処理の中断で届かなかった場合も1件と数えます（少なく数えることはありません）。届いた回数は「4. 確認」のOpenAIの利用記録と照らし合わせます。
+- **`live_accepted` は「応答を検証して本文として採用した」ところまでです。** DBへの保存と公開が成功したことは表しません。保存・公開はその後にDBが判定し、停止や同意の変更があれば公開しません。公開されたかは「4. 確認」のSQL（`status = 'published'`）で必ず確かめます。
+- **原案フォールバック（`fallback_draft`）でも公開は成功します。** 画面に本文が出ても、それが実OpenAIの本文とは限りません。成功の条件は「ログが `live_accepted`」かつ「DBが `published`・`body_source = 'llm'`・`llm_error_code IS NULL`」の両方です。
+- **生成が止まる原因は、同意の無効だけではありません。** 送信直前の確認（`*_fortune_can_generate`）は、同意のほかに配信の停止・実行トークン・配信世代・実行期限も見ます。どれで止まっても、ログは同じ `consent_invalid` です。ログだけで原因を同意と決めつけず、DBの状態（配信状態・枠の状態）と合わせて判断します。
 - 従来の `[OTUGE_ALERT]`（`console.error`）はそのまま残ります。役割は「運営が対応すべき異常」（原案への切り替え、許可一覧の誤り）。`[OTUGE_LLM]`（`console.log`）は「どの経路を通ったか」の記録です。失敗時は両方が出ます。
 - 毎分のCronで生成対象がいないときは、`[OTUGE_LLM]` は1行も出ません。行が出るのは生成した回数ぶんだけです（初回は登録時、日次は1人1日1回）。
 
@@ -70,7 +75,7 @@
 
 1. この変更を含む `otuge-dispatch` をクラウドへデプロイする（`otuge-api` は変更なし）。デプロイ元のコミットが、クラウドに適用済みのマイグレーションと合っていることを確かめる（[日次オツゲとCron](dispatch-cron.md#3-クラウドへの手動反映issy-088)の手順1）。
 2. デプロイ後、既存利用者の日次生成の時刻を過ぎてから、Supabase Dashboard → Edge Functions → `otuge-dispatch` → Logs で `[OTUGE_LLM]` を検索し、`"route":"mock"` の行が出ていることを確認する（ログが動いていることと、まだmockであることの確認）。
-3. OpenAI の管理画面で、この試験用のプロジェクト（またはAPIキー）を用意する。可能なら利用上限（予算）を低く設定し、キーの権限を必要最小限にする。どのプロジェクト・キーで送ったかが利用記録で分かるようにしておく。
+3. OpenAI の管理画面で、**この試験専用のプロジェクトと、そのプロジェクト専用のAPIキー**を用意する（ほかの用途のキーは使わない）。可能なら利用上限（予算）を低く設定し、キーの権限を必要最小限にする。専用にしておくと、利用記録の件数がそのままこの試験の送信回数になる。
 4. Secretsの名前だけを確認する（値は表示されない）。リポジトリ直下で:
 
    ```bash
@@ -160,7 +165,7 @@ Secretsの変更が、動いているEdge Functionにいつ反映されるかは
    `published`・`llm`・`NULL` なら成功。スマホのオツゲ画面に `M月D日 HH:MM、本文` が出ていることも見る。
 3. **OpenAIの利用記録**（OpenAIの管理画面のUsage。試験用のプロジェクト・キー・モデル `gpt-6-luna` で絞る）
    - 試験の時間帯のリクエストが1件であること。トークン数がログの `inputTokens` / `outputTokens` と合うこと（集計の反映には時間がかかることがある）。
-   - 依頼は `store: false` で送っているため、OpenAI側に本文の会話記録は保存されない設定になっている。利用記録（回数・トークン数）は残る。
+   - 依頼は `store: false`（応答をOpenAI側のログや会話の履歴として保存しない指定）で送っている。ただし、これでOpenAI側のあらゆる保持がなくなるわけではない（不正利用の監視などのための保持は、OpenAIのデータ利用方針による）。利用記録（回数・トークン数）も残る。
 
 ### 失敗したとき
 
@@ -173,7 +178,8 @@ Secretsの変更が、動いているEdge Functionにいつ反映されるかは
 | `errorCode:"rate_limit"`（429） | 上限や残高。OpenAI側で確認 |
 | `errorCode:"timeout"` | 8秒以内に応答がなかった |
 | `errorCode:"invalid_output"` | 応答は届いたが、本文の形式チェックで不採用。原案を公開済み |
-| `consent_invalid` | 同意・プロフィール・分身・配信のいずれかが条件を満たしていない |
+| `consent_invalid` | 送信直前の確認で止まった。同意のほか、配信停止・実行期限切れ・配信世代の変化でも同じ表示になるので、DBの状態を見て原因を判断する |
+| 画面に本文が出たのに `fallback_draft` | 原案での公開。公開は成功しているが、実OpenAIの本文ではない |
 
 原案（`fallback_draft`）で公開された初回はやり直せません。もう一度試す場合は、別の新しいテストアカウントで3-2からやり直します（リクエストはもう1回増える）。
 
