@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>GVRM Mocap デスクトップ版</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/746bcee911bb5abcaddcf6b3d6e3ceea">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New&display=swap">
+<style>
+body{margin:0;overflow:hidden}
+b,strong,summary,th,button,label,output{font-weight:400}
+.app *{font-weight:400}
+.tc,.pt,.fld,#stats,.ruler span,.tr output,.tim b{font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+.app{height:100vh;display:grid;grid-template-rows:30px minmax(0,1fr) 214px 22px;grid-template-columns:264px minmax(0,1fr) 34px 300px;grid-template-areas:"m m m m" "l v r i" "t t t t" "s s s s";background:var(--gap);color:var(--ink);font-family:var(--f-ui);font-size:11.5px;gap:2px}
+.menu{grid-area:m;display:flex;align-items:center;gap:12px;padding:0 10px;background:var(--panel)}
+.logo{font-family:var(--f-hand);font-size:14px;color:var(--c5)}
+.proj{color:var(--muted);font-size:11px}
+.sp{flex:1}
+.mini{display:flex;gap:6px}
+.pz{display:flex;gap:1px;padding:3px;border:0;border-radius:4px;background:var(--panel2);cursor:pointer;outline-offset:1px}
+.pz i{width:7px;height:12px;border-radius:2px}
+.left{grid-area:l}.view{grid-area:v}.rail{grid-area:r}.insp{grid-area:i}.tl{grid-area:t}.sbar{grid-area:s}
+.left,.insp{background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.ph{height:26px;display:flex;align-items:center;padding:0 10px;font-family:var(--f-hand);font-size:13px;border-bottom:1px solid var(--line);flex:none}
+.scroll{overflow-y:auto;min-height:0;flex:1}
+.sec{border-bottom:1px solid var(--line)}
+.sec summary{list-style:none;cursor:pointer;padding:6px 10px;font-weight:400;font-size:11.5px;display:flex;align-items:center;gap:6px}
+.sec summary::-webkit-details-marker{display:none}
+.sec summary::before{content:"▸";font-size:9px;color:var(--muted);transition:transform .15s}
+.sec[open] summary::before{transform:rotate(90deg)}
+.sb{padding:2px 10px 8px}
+.pr{display:grid;grid-template-columns:78px 1fr;align-items:center;gap:6px;min-height:24px}
+.pl{color:var(--muted);font-size:11px;text-align:right}
+.pc{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.u{color:var(--muted);font-size:10.5px}
+.hint{margin:4px 0 0;font-size:10.5px;color:var(--muted);line-height:1.5}
+.fld,.sel{height:20px;font-family:var(--f-num);font-size:11px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:4px;padding:0 5px;text-align:center}
+.sel{font-family:var(--f-ui);text-align:left;padding-right:16px;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 9px) 8px,calc(100% - 5px) 8px;background-size:4px 4px;background-repeat:no-repeat;cursor:pointer;max-width:150px}
+.sel option{background:var(--panel);color:var(--ink)}
+.pf{display:inline-flex;align-items:center;background:var(--field);border:1px solid var(--line);border-radius:4px;height:20px;overflow:hidden}
+.pf i{font-style:normal;font-family:var(--f-num);font-size:10px;color:var(--muted);padding:0 3px 0 6px}
+.pf .fld{border:0;background:transparent;padding:0 4px 0 0;text-align:right}
+.fld:focus,.sel:focus,.pf:focus-within{outline:1px solid var(--c1)}
+.b{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:22px;padding:0 9px;font-family:var(--f-ui);font-weight:400;font-size:11px;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:4px;cursor:pointer;white-space:nowrap}
+.b:hover{background:color-mix(in srgb,var(--panel2) 80%,var(--ink))}
+.b.p{background:var(--c1);border-color:var(--c1);color:#fff}
+.b.sm{height:20px;font-size:10.5px}
+.b.wide{width:100%;height:26px;margin-top:6px;background:var(--c5);border-color:var(--c5);color:var(--on);font-size:12px}
+.files{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.tg{display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-size:11px}
+.tg input{position:absolute;opacity:0;width:0;height:0}
+.tk{position:relative;width:24px;height:13px;border-radius:7px;background:var(--field);border:1px solid var(--line);transition:background .15s}
+.tk::after{content:"";position:absolute;left:1px;top:1px;width:9px;height:9px;border-radius:50%;background:var(--muted);transition:transform .15s}
+.tg input:checked+.tk{background:var(--c1);border-color:var(--c1)}
+.tg input:checked+.tk::after{transform:translateX(11px);background:#fff}
+.tg input:focus-visible+.tk{outline:1px solid var(--c5)}
+.ck{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;color:var(--muted);cursor:pointer}
+.ck input{accent-color:var(--c1);margin:0}
+.sg{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden;background:var(--field)}
+.sg label{padding:0 7px;height:20px;display:flex;align-items:center;font-size:10.5px;font-weight:400;cursor:pointer;border-right:1px solid var(--line)}
+.sg label:last-child{border-right:0}
+.sg input{position:absolute;opacity:0;width:0;height:0}
+.sg label:has(input:checked){background:var(--c1);color:#fff}
+.sg label:has(input:focus-visible){outline:1px solid var(--c5)}
+.sg.sm label{height:18px;padding:0 6px}
+.prog{display:flex;align-items:center;gap:6px;margin-top:6px}
+.prog .bar{flex:1;height:4px;border-radius:2px;background:var(--field);overflow:hidden}
+.prog .bar i{display:block;height:100%;width:var(--p);background:linear-gradient(90deg,var(--c1),var(--c5))}
+.pt{font-family:var(--f-num);font-size:10px;color:var(--muted)}
+.x{border:0;background:none;color:var(--muted);cursor:pointer;font-size:13px;line-height:1;padding:0 2px}
+.rocker{margin-left:2px}
+/* viewport */
+.view{background:var(--vbg);display:flex;flex-direction:column;min-width:0;min-height:0}
+.vh{height:26px;display:flex;align-items:center;gap:10px;padding:0 8px;background:var(--panel);flex:none}
+.tab{font-size:12px;font-family:var(--f-ui);padding:0 6px}
+.tab.on{color:var(--ink);box-shadow:inset 0 -2px 0 var(--c5);height:100%;display:flex;align-items:center}
+.live{font-family:var(--f-num);font-weight:400;font-size:10px;color:var(--on);background:var(--c4);padding:1px 7px;border-radius:3px}
+.vname{color:var(--muted);font-size:11px}
+.ib{width:22px;height:20px;border:1px solid var(--line);border-radius:4px;background:var(--panel2);color:var(--ink);cursor:pointer}
+.stage{position:relative;flex:1;overflow:hidden}
+.floor{position:absolute;left:-20%;right:-20%;bottom:-10%;height:46%;background:repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px 48px),repeating-linear-gradient(0deg,var(--grid) 0 1px,transparent 1px 48px);transform:perspective(500px) rotateX(62deg);transform-origin:50% 100%;-webkit-mask:linear-gradient(transparent,#000 40%);mask:linear-gradient(transparent,#000 40%)}
+.snapf{position:absolute;left:50%;top:50%;width:250px;height:430px;transform:translate(-50%,-52%);border:1px dashed color-mix(in srgb,var(--ink) 45%,transparent)}
+.pip{position:absolute;right:10px;top:10px;width:240px;border:1px solid var(--line);border-radius:4px;overflow:hidden;background:var(--panel)}
+.piph{display:flex;justify-content:space-between;padding:2px 6px;font-size:10px;color:var(--muted)}
+.rec{color:var(--c5);font-family:var(--f-num);font-weight:400}
+.pipv{position:relative;aspect-ratio:16/9;background:color-mix(in srgb,var(--c1) 25%,#0a0a0d)}
+.chint{position:absolute;left:0;right:0;bottom:3px;margin:0;text-align:center;font-size:10px;color:#fff;opacity:.8}
+.axes{position:absolute;left:10px;bottom:8px;opacity:.9}
+/* rail + inspector */
+.rail{background:var(--panel);display:flex;flex-direction:column;align-items:center;gap:2px;padding-top:4px}
+.rt{width:28px;height:28px;border:0;border-radius:4px;cursor:pointer;font-family:var(--f-hand);font-size:13px}
+/* timeline */
+.tl{background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.th{height:30px;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line);flex:none}
+.tb{width:24px;height:22px;border:1px solid var(--line);border-radius:4px;background:var(--panel2);color:var(--ink);cursor:pointer;font-size:10px}
+.tb.rec{color:#fff;background:var(--c5);border-color:var(--c5);font-size:11px}
+.tc{font-family:var(--f-num);font-weight:400;font-size:15px;color:var(--c4);margin-left:8px}
+.tc small{font-size:10.5px;color:var(--muted);font-weight:400}
+.tr{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--muted)}
+.tr input{width:110px;accent-color:var(--c4)}
+.tr output{font-family:var(--f-num);font-size:10.5px;color:var(--ink);width:30px}
+.tbody{flex:1;display:flex;min-height:0}
+.names{width:150px;flex:none;border-right:1px solid var(--line)}
+.ln{height:24px;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line);font-size:11px}
+.ln.hd{height:20px;color:var(--muted);font-size:10px}
+.ln i{width:8px;height:8px;border-radius:2px}
+.tracks{position:relative;flex:1}
+.ruler{position:relative;height:20px;border-bottom:1px solid var(--line);background:repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px calc(100%/65))}
+.ruler span{position:absolute;top:3px;font-family:var(--f-num);font-size:9.5px;color:var(--muted);transform:translateX(3px)}
+.wa{position:absolute;bottom:0;height:5px;background:var(--c4);border-radius:2px}
+.lt{position:relative;height:24px;border-bottom:1px solid var(--line)}
+.lb{position:absolute;top:5px;bottom:5px;border-radius:3px}
+.lt em{position:absolute;top:8px;width:7px;height:7px;margin-left:-3.5px;transform:rotate(45deg);background:var(--c4);border:1px solid var(--panel)}
+.ph2{position:absolute;top:0;bottom:0;width:1px;background:var(--c5);pointer-events:none}
+.ph2::before{content:"";position:absolute;top:0;left:-5px;border:5px solid transparent;border-top:7px solid var(--c5)}
+/* inspector extras */
+.tim{display:flex;gap:10px;align-items:baseline;margin-top:6px;padding:6px 8px;background:var(--field);border-radius:4px}
+.tim span{font-size:10.5px;color:var(--muted)}.tim b{font-family:var(--f-num);font-size:16px;color:var(--ink);margin-right:2px}
+.tim em{margin-left:auto;font-style:normal;font-size:10px;color:var(--muted)}
+.exp{display:grid;gap:5px;margin-top:6px}
+.b.big{height:40px;flex-direction:column;align-items:flex-start;padding:4px 10px;font-family:var(--f-num);font-size:13px;font-weight:400;line-height:1.15}
+.b.big small{font-family:var(--f-ui);font-size:10px;font-weight:400;opacity:.8}
+.sw{width:30px;height:20px;border:1px solid var(--line);border-radius:4px;padding:0;background:none}
+.fg{position:relative;height:44px;margin-top:6px;background:var(--field);border-radius:4px;overflow:hidden}
+.fg i{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--c1) 50%,transparent)}
+.fg b{position:absolute;left:0;right:0;top:50%;height:1px;background:var(--c5)}
+.sbar{background:var(--panel);display:flex;align-items:center;gap:14px;padding:0 10px;font-size:10.5px;color:var(--muted)}
+#status{color:var(--ink)}
+#stats{font-family:var(--f-num)}
+.cr{opacity:.6}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</helmet>
+<div class="app" style="{{cssVars}}">
+<header class="menu"><span class="logo">GVRM Mocap</span><span class="proj">untitled.gvrmproj</span>
+<span class="sp"></span>
+<span class="mini" role="radiogroup" aria-label="カラーテーマ"><sc-for list="{{presets}}" as="p" hint-placeholder-count="5"><button onClick="{{p.pick}}" aria-pressed="{{p.pressed}}" title="{{p.name}}" class="pz" style="outline: {{p.border}}"><sc-for list="{{p.dots}}" as="c" hint-placeholder-count="5"><i style="background: {{c}}"></i></sc-for></button></sc-for></span>
+<span class="sg sm" role="radiogroup" aria-label="明るさ"><sc-for list="{{modes}}" as="m" hint-placeholder-count="2"><label onClick="{{m.pick}}" title="{{m.title}}"><input type="radio" name="mode" checked="{{m.checked}}" readOnly="{{ true }}">{{m.label}}</label></sc-for></span>
+</header><aside class="left"><div class="ph">ソース</div><div class="scroll"><details class="sec" open><summary>カメラ</summary><div class="sb"><div class="pr"><span class="pl">デバイス</span><span class="pc"><select id="cameraSelect" class="sel"><option>既定のカメラ</option></select><label class="rocker" style="--s: .2" title="カメラの電源(開始 / 停止)"><input id="cameraPower" type="checkbox"><span class="box"><span class="btn"><span class="light"></span><span class="dots"></span><span class="chars"></span><span class="shine"></span><span class="shadow"></span></span></span></label></span></div><div class="pr"><span class="pl">モデル</span><span class="pc"><span class="sg" id="modelSize" role="radiogroup"><label><input type="radio" name="model">Lite</label><label><input type="radio" name="model" checked>Full</label><label><input type="radio" name="model">Heavy</label></span></span></div><div class="pr"><span class="pl">画角</span><span class="pc"><input id="fov" class="fld" type="number" value="60" style="width: 44px"><span class="u">°</span><label class="tg" title="自分の右手を上げるとアバターも(こちらから見て)右側の手を上げる"><input id="mirror" type="checkbox"><span class="tk"></span>鏡写し</label></span></div></div></details><details class="sec" open><summary>キャリブレーション</summary><div class="sb"><div class="pr"><span class="pl">距離</span><span class="pc"><input id="calibDistance" class="fld" type="number" value="2.0" style="width: 44px"><span class="u">m</span><button id="calibrate" class="b p">実行</button></span></div><p id="calibInfo" class="hint">未実施 · 前後の移動は記録されません</p></div></details><details class="sec" open><summary>動画</summary><div class="sb"><div class="pr"><span class="pl">ファイル</span><span class="pc"><label class="b p" id="videoFileButton">動画を開いて解析…<input id="videoFile" type="file" hidden></label></span></div><div class="pr"><span class="pl">解析 fps</span><span class="pc"><select id="analyzeFps" class="sel"><option>自動</option><option>12</option><option>15</option><option>20</option><option>24</option><option>25</option><option>30</option><option>48</option><option>50</option><option>60</option><option>指定</option></select><input id="analyzeFpsCustom" class="fld" type="number" value="30" style="width: 40px"></span></div><div class="pr"><span class="pl">移動</span><span class="pc"><label class="tg" title="この時刻の人物の立ち位置を基準(原点)にして、前後左右の移動を記録する"><input id="videoCalib" type="checkbox" checked><span class="tk"></span>記録</label></span></div><div class="pr"><span class="pl">基準</span><span class="pc"><span class="pf"><i>秒</i><input id="videoCalibTime" class="fld" type="number" value="0" style="width: 40px"></span><span class="pf"><i>m</i><input id="videoDistance" class="fld" type="number" value="3.0" style="width: 40px"></span></span></div><div id="analyzeRow"><div class="prog"><div id="analyzeProgress" class="bar" style="--p: 62%"><i></i></div><span id="analyzeText" class="pt">298/480</span><button id="analyzeCancel" class="x" title="中止">×</button></div></div></div></details><details class="sec" open><summary>プロジェクト</summary><div class="sb"><div class="files"><button id="saveProject" class="b ">保存</button><label class="b ">開く…<input id="projectFile" type="file" hidden></label></div><div class="files"><label class="b ">VRMA を再生…<input id="vrmaFile" type="file" hidden></label><label class="b ">FBX を再生…<input id="fbxFile" type="file" hidden></label></div></div></details></div></aside><main class="view">
+<div class="vh"><span class="tab on">プレビュー</span><span id="modeBadge" class="live">● LIVE</span><span class="vname" id="avatarName">棒人間</span>
+<span style="margin-left: auto" class="sg sm" role="radiogroup" aria-label="描き方"><sc-for list="{{effects}}" as="e" hint-placeholder-count="4"><label onClick="{{e.pick}}"><input type="radio" name="fx" checked="{{e.checked}}" readOnly="{{ true }}">{{e.label}}</label></sc-for></span>
+<button id="resetCamera" class="ib" title="カメラを初期位置へ">⟲</button></div>
+<div class="stage" id="avatarCanvas">
+<svg style="position: absolute; inset: 0; width: 100%; height: 100%" preserveAspectRatio="none" aria-hidden="true">
+<defs><filter id="nebula" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+<feTurbulence type="fractalNoise" baseFrequency="0.003 0.005" numOctaves="4" seed="9"></feTurbulence>
+<feColorMatrix type="saturate" values="0"></feColorMatrix>
+<feComponentTransfer><feFuncR type="table" tableValues="{{nebR}}"></feFuncR><feFuncG type="table" tableValues="{{nebG}}"></feFuncG><feFuncB type="table" tableValues="{{nebB}}"></feFuncB></feComponentTransfer>
+</filter></defs>
+<rect width="100%" height="100%" filter="url(#nebula)"></rect>
+</svg>
+<div class="floor" aria-hidden="true"></div>
+<div id="snapFrame" class="snapf" title="書き出される範囲"></div>
+<svg style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -52%)" width="230" height="400" viewBox="0 0 280 480" role="img" aria-label="プレビューのアバター">
+<defs>
+<pattern id="dith" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" style="fill: var(--c1)"></rect><rect width="2" height="2" style="fill: var(--c3)"></rect><rect x="2" y="2" width="2" height="2" style="fill: var(--c3)"></rect></pattern>
+<pattern id="htDots" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" style="fill: var(--c3)"></rect><circle cx="3" cy="3" r="2.2" style="fill: var(--c5)"></circle></pattern>
+<linearGradient id="boneGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: var(--c3)"></stop><stop offset=".5" style="stop-color: var(--c1)"></stop><stop offset="1" style="stop-color: var(--c5)"></stop></linearGradient>
+<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5" result="b"></feGaussianBlur><feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge></filter>
+</defs>
+<g stroke="{{boneStroke}}" filter="{{boneFilter}}" stroke-width="16" stroke-linecap="round" fill="none">
+<path d="M140 124 L140 254"></path><path d="M140 144 L86 200 L64 116"></path><path d="M140 144 L196 194 L226 254"></path>
+<path d="M140 254 L112 354 L106 456"></path><path d="M140 254 L170 350 L188 452"></path>
+</g>
+<circle cx="140" cy="80" r="40" fill="{{headFill}}" style="stroke: var(--ink)" stroke-width="4"></circle>
+</svg>
+<span id="countdown" hidden>3</span>
+<div class="pip">
+<div class="piph"><span>カメラ</span><span id="recBadge" class="rec">● REC <span id="recTime">3.2s</span></span></div>
+<div id="video" class="pipv">
+<svg id="overlay" style="position: absolute; inset: 0; width: 100%; height: 100%" viewBox="0 0 320 180" aria-hidden="true"><g style="stroke: var(--c4)" stroke-width="2.5" fill="none" stroke-linecap="round"><path d="M160 50 L160 102 M160 60 L138 84 L130 56 M160 60 L184 82 L196 104 M160 102 L150 140 L148 172 M160 102 L172 140 L178 172"></path></g><circle cx="160" cy="38" r="11" fill="none" style="stroke: var(--c4)" stroke-width="2.5"></circle></svg>
+<p id="cameraHint" class="chint">カメラ停止中</p>
+</div></div>
+<div class="axes" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 44 44"><line x1="22" y1="22" x2="40" y2="22" style="stroke: var(--c5)" stroke-width="2"></line><line x1="22" y1="22" x2="22" y2="4" style="stroke: var(--c4)" stroke-width="2"></line><line x1="22" y1="22" x2="10" y2="32" style="stroke: var(--c1)" stroke-width="2"></line><circle cx="40" cy="22" r="4" style="fill: var(--c5)"></circle><circle cx="22" cy="4" r="4" style="fill: var(--c4)"></circle><circle cx="10" cy="32" r="4" style="fill: var(--c1)"></circle></svg></div>
+</div></main><div class="rail" role="tablist" aria-label="プロパティ"><sc-for list="{{tabs}}" as="t" hint-placeholder-count="6"><button role="tab" onClick="{{t.pick}}" aria-selected="{{t.sel}}" title="{{t.name}}" class="rt" style="{{t.style}}">{{t.icon}}</button></sc-for></div>
+<aside class="insp"><div class="ph">{{tabName}}</div><div class="scroll"><div style="display: {{show.avatar}}"><details class="sec" open><summary>アバター</summary><div class="sb"><div class="files"><button id="loadSample" class="b ">サンプル</button><label class="b ">開く…<input id="avatarFile" type="file" hidden></label><button id="useStick" class="b ">棒人間</button></div></div></details><details class="sec" open><summary>校正</summary><div class="sb"><div class="pr"><span class="pl">有効</span><span class="pc"><label class="tg" title="OFF にすると校正なしの今までの動きと同じ"><input id="avatarCalib" type="checkbox"><span class="tk"></span></label></span></div><div class="pr"><span class="pl">回転</span><span class="pc"><span class="pf"><i>Y</i><input id="calibYaw" class="fld" type="number" value="0" style="width: 44px"></span><span class="pf"><i>P</i><input id="calibPitch" class="fld" type="number" value="0" style="width: 44px"></span><span class="pf"><i>R</i><input id="calibRoll" class="fld" type="number" value="0" style="width: 44px"></span></span></div><div class="pr"><span class="pl">移動</span><span class="pc"><span class="pf"><i>×</i><input id="calibMove" class="fld" type="number" value="1" style="width: 44px"></span></span></div><p class="hint">再生とプレビューだけに効きます</p></div></details></div><div style="display: {{show.fix}}"><details class="sec" open><summary>補正</summary><div class="sb"><div class="pr"><span class="pl">頭の後ろの手</span><span class="pc"><label class="tg" title="頭の後ろで組んだ手が顔の前にあると推定されるのを直す"><input id="fixHands" type="checkbox" checked><span class="tk"></span></label></span></div><div class="pr"><span class="pl">後ろ向き *</span><span class="pc"><label class="tg" title="顔が見つからず手の左右が逆の区間を後ろ向きとして直す"><input id="backFacing" type="checkbox"><span class="tk"></span></label></span></div><p id="backNote" class="hint">手・顔オンで解析したデータが必要</p></div></details><details class="sec" open><summary>平滑化</summary><div class="sb"><div class="pr"><span class="pl">有効</span><span class="pc"><label class="tg"><input id="smoothing" type="checkbox" checked><span class="tk"></span></label></span></div><div class="pr"><span class="pl">強さ</span><span class="pc"><span class="sg" id="smoothPreset" role="radiogroup"><label><input type="radio" name="smooth">弱</label><label><input type="radio" name="smooth" checked>中</label><label><input type="radio" name="smooth">強</label><label><input type="radio" name="smooth">カスタム</label></span></span></div><div class="pr" id="smoothCustom"><span class="pl">カスタム</span><span class="pc"><span class="pf"><i>min</i><input id="smoothMinCutoff" class="fld" type="number" value="1.2" style="width: 44px"></span><span class="pf"><i>β</i><input id="smoothBeta" class="fld" type="number" value="1.5" style="width: 44px"></span></span></div><div class="pr"><span class="pl">遅れなし *</span><span class="pc"><label class="tg"><input id="smoothZeroLag" type="checkbox"><span class="tk"></span></label><label class="ck"><input id="smoothRangeOnly" type="checkbox">範囲のみ</label></span></div></div></details><details class="sec" open><summary>フットロック</summary><div class="sb"><div class="pr"><span class="pl">有効 *</span><span class="pc"><label class="tg" title="接地している足を固定して、脚の曲げ方と腰の高さを直す"><input id="footLock" type="checkbox"><span class="tk"></span></label><label class="ck"><input id="footLockRangeOnly" type="checkbox">範囲のみ</label></span></div><p class="hint">* 録画・解析済みのデータだけ</p></div></details></div><div style="display: {{show.hand}}"><details class="sec" open><summary>手・顔</summary><div class="sb"><div class="pr"><span class="pl">手(指)</span><span class="pc"><label class="tg"><input id="handsOn" type="checkbox" checked><span class="tk"></span></label></span></div><div class="pr"><span class="pl">顔</span><span class="pc"><label class="tg" title="表情と視線"><input id="faceOn" type="checkbox"><span class="tk"></span></label></span></div><div id="hfTiming" class="tim"><span><b>12</b>体</span><span><b>8</b>手</span><span><b>—</b>顔</span><em>ms</em></div><p id="hfNote" class="hint">ライブで両方オンは交互に推定</p></div></details></div><div style="display: {{show.export}}"><details class="sec" open><summary>書き出し</summary><div class="sb"><div class="pr"><span class="pl">fps</span><span class="pc"><span class="sg" id="fps" role="radiogroup"><label><input type="radio" name="efps">30</label><label><input type="radio" name="efps" checked>60</label></span></span></div><div class="pr"><span class="pl">移動</span><span class="pc"><span class="sg" id="rootMode" role="radiogroup"><label><input type="radio" name="root" checked>含める</label><label><input type="radio" name="root">In Place</label></span></span></div><div class="exp"><button id="exportFBX" class="b big">FBX<small>体 · 指</small></button><button id="exportVRMA" class="b big p">VRMA<small>体 · 指 · 表情 · 視線</small></button><button id="exportBVH" class="b big">BVH<small>体 · 指</small></button></div></div></details></div><div style="display: {{show.snap}}"><div id="snapBox"><details class="sec" open><summary>出力</summary><div class="sb"><div class="pr"><span class="pl">形式</span><span class="pc"><span class="sg" id="animKind" role="radiogroup"><label><input type="radio" name="kind" checked>PNG</label><label><input type="radio" name="kind">MP4</label><label><input type="radio" name="kind">WebM</label><label><input type="radio" name="kind">GIF</label><label><input type="radio" name="kind">連番</label></span></span></div><div class="pr"><span class="pl"><span id="animFpsLabel">fps</span></span><span class="pc"><select id="animFps" class="sel"><option>30</option></select></span></div><div class="pr"><span class="pl"><span id="animQualityLabel">画質</span></span><span class="pc"><select id="animQuality" class="sel"><option>標準</option></select></span></div><div class="pr"><span class="pl"><span id="animLoopLabel">ループ</span></span><span class="pc"><label class="tg"><input id="animLoop" type="checkbox" checked><span class="tk"></span></label></span></div><div class="pr" id="clipRangeRow"><span class="pl">範囲</span><span class="pc"><span class="pf"><i>in</i><input id="clipStart" class="fld" type="number" value="0" style="width: 44px"></span><span class="pf"><i>out</i><input id="clipEnd" class="fld" type="number" value="4.5" style="width: 44px"></span></span></div></div></details><details class="sec" open><summary>サイズ</summary><div class="sb"><div class="pr"><span class="pl">プリセット</span><span class="pc"><select id="snapPreset" class="sel"><option>1080×1080</option></select></span></div><div class="pr" id="snapCustom"><span class="pl">カスタム</span><span class="pc"><span class="pf"><i>W</i><input id="snapW" class="fld" type="number" value="1920" style="width: 52px"></span><span class="pf"><i>H</i><input id="snapH" class="fld" type="number" value="1080" style="width: 52px"></span></span></div></div></details><details class="sec" open><summary>背景</summary><div class="sb"><div class="pr"><span class="pl">透過</span><span class="pc"><label class="tg"><input id="snapTransparent" type="checkbox" checked><span class="tk"></span></label></span></div><div class="pr"><span class="pl"><span id="snapBgLabel">色</span></span><span class="pc"><input id="snapBg" type="color" value="#1b1d22" class="sw"></span></div><div class="pr" id="snapTrimRow"><span class="pl">余白を詰める</span><span class="pc"><label class="ck"><input id="snapTrim" type="checkbox"></label><span class="pf"><i>px</i><input id="snapMargin" class="fld" type="number" value="16" style="width: 40px"></span></span></div></div></details><div class="sb"><button id="snapExport" class="b p wide">書き出す</button><div id="animRow"><div class="prog"><div id="animProgress" class="bar" style="--p: 40%"><i></i></div><span id="animText" class="pt">24/60</span><button id="animCancel" class="x" title="中止">×</button></div></div><p id="snapNote" class="hint">アバターだけを書き出し</p></div></div></div><div style="display: {{show.lab}}"><div id="facingBox"><details class="sec" open><summary>後ろ向きの調査</summary><div class="sb"><div class="pr"><span class="pl">区間</span><span class="pc"><input id="facingRanges" class="fld" type="text" value="" placeholder="3.0-7.5, 12-15" style="width: 150px"></span></div><div class="files"><button id="facingRun" class="b p">計算</button><button id="facingCsv" class="b ">CSV</button></div><div id="facingGraph" class="fg"><i style="left: 30%; width: 14%"></i><b></b></div><p id="facingStats" class="hint">10.77-12.27, 23.87-24.47</p></div></details></div></div></div></aside><section class="tl">
+<div class="th">
+<button id="record" class="tb rec" title="録画(Space)">●</button>
+<button id="playRange" class="tb" title="範囲を再生">▶</button>
+<button id="pausePlayback" class="tb" title="一時停止(K) · ← → コマ送り">❚❚</button>
+<button id="backToLive" class="b sm">LIVE に戻る</button>
+<output id="playbackTime" class="tc">03.20<small> / 12.80 s</small></output>
+<span class="sp"></span>
+<label class="tr">イン <input id="trimStart" type="range" min="0" max="12.8" step="0.01" value="2.3"><output id="trimStartOut">2.30</output></label>
+<label class="tr">アウト <input id="trimEnd" type="range" min="0" max="12.8" step="0.01" value="9.0"><output id="trimEndOut">9.00</output></label>
+</div>
+<div class="tbody"><div class="names"><div class="ln hd">レイヤー</div><div class="ln"><i style="background: var(--c1)"></i>体</div><div class="ln"><i style="background: var(--c3)"></i>手 L</div><div class="ln"><i style="background: var(--c3)"></i>手 R</div><div class="ln"><i style="background: var(--c2)"></i>顔</div><div class="ln"><i style="background: var(--c5)"></i>後ろ向き</div><div class="ln"><i style="background: var(--c4)"></i>ルート</div></div>
+<div class="tracks"><div id="timeline" class="ruler"><span style="left: 0.00%">0</span><span style="left: 7.69%">1</span><span style="left: 15.38%">2</span><span style="left: 23.08%">3</span><span style="left: 30.77%">4</span><span style="left: 38.46%">5</span><span style="left: 46.15%">6</span><span style="left: 53.85%">7</span><span style="left: 61.54%">8</span><span style="left: 69.23%">9</span><span style="left: 76.92%">10</span><span style="left: 84.62%">11</span><span style="left: 92.31%">12</span><div class="wa" style="left: 18%; width: 52%" title="範囲(イン〜アウト)"></div></div><div class="lt"><span class="lb" style="left: 0%; width: 100%; background: color-mix(in srgb, var(--c1) 70%, transparent)"></span><em style="left: 12%"></em><em style="left: 26%"></em><em style="left: 40%"></em><em style="left: 58%"></em><em style="left: 73%"></em></div><div class="lt"><span class="lb" style="left: 4%; width: 44%; background: color-mix(in srgb, var(--c3) 70%, transparent)"></span><span class="lb" style="left: 55%; width: 41%; background: color-mix(in srgb, var(--c3) 70%, transparent)"></span></div><div class="lt"><span class="lb" style="left: 6%; width: 84%; background: color-mix(in srgb, var(--c3) 70%, transparent)"></span></div><div class="lt"><span class="lb" style="left: 0%; width: 62%; background: color-mix(in srgb, var(--c2) 70%, transparent)"></span></div><div class="lt"><span class="lb" style="left: 41%; width: 7%; background: color-mix(in srgb, var(--c5) 70%, transparent)"></span><span class="lb" style="left: 86%; width: 5%; background: color-mix(in srgb, var(--c5) 70%, transparent)"></span></div><div class="lt"><span class="lb" style="left: 0%; width: 100%; background: color-mix(in srgb, var(--c4) 70%, transparent)"></span><em style="left: 12%"></em><em style="left: 26%"></em><em style="left: 40%"></em><em style="left: 58%"></em><em style="left: 73%"></em></div><div class="ph2" style="left: 24.6%"></div></div></div>
+</section><footer class="sbar"><span id="status">sample.gvrm を読み込みました</span><span class="sp"></span><span id="stats">30.0 fps · 体 12 · 手 8 · 顔 — ms</span><span class="cr">UI: awesome-design-md / Uiverse (MIT)</span></footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"preset":{"editor":"enum","options":["pink","neon","dither","textile","mint"],"default":"pink"},"dark":{"editor":"boolean","default":true},"tab":{"editor":"enum","options":["avatar","fix","hand","export","snap","lab"],"default":"avatar"},"$preview":{"width":1920,"height":1080}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const P = {
+      pink: { name: 'ピンクサンド', c: ['#1381A2', '#8999A8', '#D7AEB2', '#FF9B99', '#FF6E83'] },
+      neon: { name: 'ネオンレイヴ', c: ['#3D5AFE', '#6E6E78', '#B03DFE', '#FFE600', '#FF1E56'] },
+      dither: { name: 'ディザ', c: ['#5B3FD9', '#7C7AA0', '#9FE9FF', '#33B7B0', '#C6F7EC'] },
+      textile: { name: 'テキスタイル', c: ['#8C2A1C', '#8C6A5A', '#F2E3C6', '#E8B04B', '#C8492B'] },
+      mint: { name: 'ミントソーダ', c: ['#0F9D8A', '#7FA7A3', '#BFE3D0', '#FFD36E', '#FF7A59'] }
+    };
+    const st = this.state || {};
+    const key = st.preset || this.props.preset || 'pink';
+    const dark = typeof st.dark === 'boolean' ? st.dark : (this.props.dark ?? true);
+    const effect = st.effect || 'normal';
+    const tab = st.tab || this.props.tab || 'avatar';
+    const c = (P[key] || P.pink).c;
+    const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+    const mix = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t);
+    const K0 = [0, 0, 0], W = [1, 1, 1];
+    const C = c.map(rgb);
+    const neb = dark
+      ? [mix(C[0], K0, 0.94), mix(C[0], K0, 0.82), mix(C[0], K0, 0.6), mix(C[4], K0, 0.6), mix(C[2], K0, 0.3)]
+      : [mix(C[2], W, 0.92), mix(C[2], W, 0.8), mix(C[0], W, 0.75), mix(C[3], W, 0.7), mix(C[4], W, 0.6)];
+    const chan = (arr, i) => arr.map((v) => v[i].toFixed(3)).join(' ');
+    const tokens = dark
+      ? { gap: '#08080A', panel: 'color-mix(in oklab, var(--c1) 7%, #1B1B20)', panel2: 'color-mix(in oklab, var(--c1) 8%, #26262D)', field: 'color-mix(in oklab, var(--c1) 6%, #121216)', vbg: '#0B0B0E', ink: '#E9E5E7', muted: 'color-mix(in oklab, var(--c2) 55%, #FFFFFF 10%)', line: 'color-mix(in srgb, #FFFFFF 9%, transparent)', grid: 'color-mix(in srgb, var(--c3) 22%, transparent)' }
+      : { gap: 'color-mix(in oklab, var(--c2) 30%, #D8D6D8)', panel: 'color-mix(in oklab, var(--c3) 6%, #F4F2F3)', panel2: '#FFFFFF', field: 'color-mix(in oklab, var(--c2) 10%, #FFFFFF)', vbg: '#FAF8F8', ink: '#25202A', muted: 'color-mix(in oklab, var(--c2) 70%, #000000)', line: 'color-mix(in srgb, #000000 11%, transparent)', grid: 'color-mix(in srgb, var(--c1) 22%, transparent)' };
+    const vars = Object.assign({ c1: c[0], c2: c[1], c3: c[2], c4: c[3], c5: c[4], on: '#1E1418',
+      'f-hand': "'Zen Kaku Gothic New', sans-serif", 'f-ui': "'Zen Kaku Gothic New', sans-serif", 'f-num': "'Zen Kaku Gothic New', sans-serif" }, tokens);
+    const cssVars = Object.keys(vars).map((k) => '--' + k + ': ' + vars[k]).join('; ');
+    const presets = Object.keys(P).map((k) => ({ name: P[k].name, dots: P[k].c, pick: () => this.setState({ preset: k }), pressed: k === key ? 'true' : 'false', border: k === key ? '1.5px solid var(--ink)' : '0' }));
+    const modes = [{ id: true, label: '◐', title: 'ダーク' }, { id: false, label: '◑', title: 'ライト' }].map((m) => ({ label: m.label, title: m.title, checked: m.id === dark, pick: () => this.setState({ dark: m.id }) }));
+    const fx = [{ id: 'normal', label: 'グラデ' }, { id: 'dither', label: 'ディザ' }, { id: 'halftone', label: 'ドット' }, { id: 'neon', label: 'ネオン' }];
+    const effects = fx.map((e) => ({ label: e.label, checked: e.id === effect, pick: () => this.setState({ effect: e.id }) }));
+    const TABS = [['avatar', '人', 'アバター'], ['fix', '補', '補正'], ['hand', '手', '手・顔'], ['export', '出', '書き出し'], ['snap', '画', '画像・動画'], ['lab', '調', '後ろ向きの調査']];
+    const tabs = TABS.map(([id, icon, name]) => ({ icon, name, sel: id === tab ? 'true' : 'false', pick: () => this.setState({ tab: id }),
+      style: id === tab ? 'background: var(--c1); color: #fff' : 'background: transparent; color: var(--muted)' }));
+    const show = {}; TABS.forEach(([id]) => { show[id] = id === tab ? 'block' : 'none'; });
+    const tabName = TABS.find((t) => t[0] === tab)[2];
+    const stroke = { normal: 'url(#boneGrad)', dither: 'url(#dith)', halftone: 'url(#htDots)', neon: c[4] };
+    const head = { normal: c[2], dither: 'url(#dith)', halftone: 'url(#htDots)', neon: c[3] };
+    return { cssVars, presets, modes, effects, tabs, show, tabName,
+      nebR: chan(neb, 0), nebG: chan(neb, 1), nebB: chan(neb, 2),
+      boneStroke: stroke[effect], headFill: head[effect], boneFilter: effect === 'neon' ? 'url(#glow)' : '' };
+  }
+}
+</script>
+</body>
+</html>

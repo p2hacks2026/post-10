@@ -137,7 +137,7 @@ export interface OtugeApi {
   getConsent(): Promise<ConsentNotice>
   acceptConsent(input: ConsentAcceptance): Promise<ConsentAcceptance>
   startAvatarUpload(input: AvatarUploadInput): Promise<AvatarUpload>
-  finishAvatarUpload(uploadId: string): Promise<{ avatarId: string }>
+  finishAvatarUpload(uploadId: string, signal?: AbortSignal): Promise<{ avatarId: string }>
   uploadAvatar(ref: StorageRef, gvrm: Blob): Promise<void>
   download(ref: StorageRef, signal?: AbortSignal): Promise<Blob>
   getLatestFortune(): Promise<LatestFortune>
