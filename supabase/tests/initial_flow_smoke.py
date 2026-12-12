@@ -159,10 +159,27 @@ def main():
     send(base, "POST", f"/storage/v1/object/{upload['bucket']}/{upload['objectKey']}",
          200, anon, token, data=avatar)
 
-    # Concurrent finish requests must converge on the same version and initial slot.
+    # Concurrent finish requests must converge on the same version and initial slot. Only one of them
+    # validates the file (0013); the others answer 409 avatar_validation_in_progress or, once it is
+    # registered, the same version. A later re-send returns the same version.
+    def try_finish(_):
+        request = Request(base + "/functions/v1/otuge-api" + finish_path, b"",
+                          {"apikey": anon, "Authorization": f"Bearer {token}"}, method="POST")
+        try:
+            response = urlopen(request, timeout=20)
+        except HTTPError as error:
+            response = error
+        with response:
+            return response.code, json.loads(response.read())
+
     with ThreadPoolExecutor(max_workers=3) as pool:
-        finishes = list(pool.map(lambda _: api("POST", finish_path), range(3)))
-    assert finishes == [{"avatarId": upload["uploadId"]}] * 3
+        finishes = list(pool.map(try_finish, range(3)))
+    assert all(
+        result in ((200, {"avatarId": upload["uploadId"]}), (409, {"code": "avatar_validation_in_progress"}))
+        for result in finishes
+    ), finishes
+    assert any(code == 200 for code, _ in finishes), finishes
+    assert api("POST", finish_path) == {"avatarId": upload["uploadId"]}
 
     # Attempting to finish a corrupted file after a valid avatar is active must keep the existing active avatar.
     corrupt_replace = avatar[:-16]

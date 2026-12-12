@@ -3,6 +3,8 @@ import {
   AVATAR_PENDING_UPLOAD_LIMIT,
   AVATAR_UPLOAD_ATTEMPT_LIMIT,
   AVATAR_UPLOAD_ATTEMPT_WINDOW_SECONDS,
+  AVATAR_VALIDATION_LEASE_SECONDS,
+  parseValidationClaim,
   AVATAR_PENDING_UPLOAD_TTL_SECONDS,
   toUploadStartResponse,
 } from "./avatar.ts";
@@ -90,4 +92,39 @@ Deno.test("a reservation that reports its attempt count keeps the response shape
     toUploadStartResponse({ status: "reserved", upload_id: ID, object_key: KEY, released: 0, attempts: 20 }),
     { uploadId: ID, bucket: "avatars", objectKey: KEY },
   );
+});
+
+Deno.test("validation lease: 150 seconds (Edge Functions request idle timeout)", () => {
+  assert.equal(AVATAR_VALIDATION_LEASE_SECONDS, 150);
+});
+
+Deno.test("claim: claimed returns what validation needs", () => {
+  const token = "22222222-3333-4444-8555-666666666666";
+  assert.deepEqual(
+    parseValidationClaim({ status: "claimed", token, bucket_id: "avatars", object_key: KEY, byte_size: 1024 }),
+    { kind: "claimed", token, bucketId: "avatars", objectKey: KEY, byteSize: 1024 },
+  );
+  assert.deepEqual(parseValidationClaim({ status: "ready" }), { kind: "ready" });
+});
+
+Deno.test("claim: in_progress is 409 avatar_validation_in_progress, not_found is 404", () => {
+  assert.throws(
+    () => parseValidationClaim({ status: "in_progress", retry_after_seconds: 120 }),
+    (err) => err instanceof ApiError && err.status === 409 && err.code === "avatar_validation_in_progress",
+  );
+  assert.throws(
+    () => parseValidationClaim({ status: "not_found" }),
+    (err) => err instanceof ApiError && err.status === 404 && err.code === "not_found",
+  );
+});
+
+Deno.test("claim: unexpected results become 503", () => {
+  for (const data of [null, {}, { status: "claimed" }, { status: "claimed", token: 1 }, { status: "x" }]) {
+    quiet(() =>
+      assert.throws(
+        () => parseValidationClaim(data),
+        (err) => err instanceof ApiError && err.status === 503 && err.code === "service_unavailable",
+      )
+    );
+  }
 });

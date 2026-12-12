@@ -147,14 +147,19 @@ def main():
     # is released and finishing it is 404. Never a ready avatar whose file is queued.
     avatar = build_synthetic_minimal_gvrm()
     outcomes = {"finished": 0, "released": 0}
-    # The reservation is sent after a growing delay, so both orders happen: the finish validates the
-    # file before taking the lock, so with no delay the release usually wins; with 3 s the finish does.
-    for n, delay in enumerate((0, 0, 0.2, 0.5, 1.0, 3.0)):
+    # The finish takes the validation lease first (0013), and a reservation being validated is not
+    # released on expiry, so the release wins only if it takes the lock before the claim. delay None
+    # sends the other reservation first (the release surely wins); the others race it with the finish
+    # (either outcome, same invariants); with 3 s the finish surely wins.
+    for n, delay in enumerate((None, 0, 0, 0.2, 0.5, 3.0)):
         _, token = make_user()
         upload = reserve(token, f"race-{n}", len(avatar))
         send(base, "POST", f"/storage/v1/object/{upload['bucket']}/{upload['objectKey']}", 200, anon, token,
              data=avatar)
         expire(upload)
+        if delay is None:
+            reserve(token, f"race-{n}-other", 1024)
+            delay = 0
         with ThreadPoolExecutor(max_workers=2) as pool:
             finish = pool.submit(raw, "POST", f"/functions/v1/otuge-api/avatars/uploads/{upload['uploadId']}/finish",
                                  token)

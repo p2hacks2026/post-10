@@ -94,6 +94,15 @@
 - 検証: Deno単体テスト、pgTAP、ローカルEdge Runtimeでの結合テスト（`push_smoke.py`、模擬送信）。実際のPushサービスへの送信・実機受信・クラウド反映は未実施。
 - 反映手順・VAPID鍵の作り方・実機検証・緊急停止・Phase 2の方針・FEへの引き継ぎは [Web Push](../../docs/web-push.md)。反映は `0010` → `otuge-api`・`otuge-push-test` → Secrets（VAPID 3項目・テスト用トークン → 対象者の2リスト → 最後に `OTUGE_PUSH_MODE`）の順。`otuge-dispatch` は内部認証を共通部品に移しただけで判定は同じ。
 
+### 同じ予約の確定の同時送信
+
+- `0013_avatar_validation_lease.sql` で、確定時のGVRM検証を予約ごとに1件だけにした。検証の前に `claim_avatar_validation` で「検証中」の権利（`avatar_validation_leases`、トークン付き・最長150秒）をDBで取り、ほかの確定は `409 { code: "avatar_validation_in_progress" }` を返す。登録・解除・権利の返却はトークンを確かめる関数（`finish_avatar_upload_leased`・`release_avatar_upload_leased`・`drop_avatar_validation_lease`）で行う。Storageを読む間はDBのトランザクションを持たない。
+- 期限の根拠: Edge Functionsは150秒応答がないと `504` を返す（request idle timeout）。ローカルの計測では、展開後150 MiBのDEFLATEの検証が約0.65秒。検証のStorage読み取りは1回あたり15秒（範囲）・60秒（DEFLATE本体）で打ち切る。
+- `reserve_avatar_upload`（0012）を置き換え、検証中の予約は30分を過ぎても外さないようにした（それ以外は0012と同じ）。
+- **反映の順序**: `0009` → `0012` → `0013` → `otuge-api`。`0013` だけを先に適用しても、旧 `otuge-api` は新しい関数を使わないので動作は変わらない。新しい `otuge-api` を `0013` より先に反映すると、確定がすべて `503` になる。
+- 既知の制約: 24時間の回収（`collect_fortune_garbage`）は権利を見ずに24時間を過ぎた未確定の予約を消す。24時間放置した予約をちょうど回収の時刻に確定した場合だけ、確定が `404` になる（登録されずにファイルだけ消えることはない）。
+- 検証: pgTAP（`avatar_validation_lease.test.sql`）と結合テスト（`avatar_validation_lease_smoke.py`: 8件同時の確定で検証1回、Storage停止時の `503` と権利の返却、ワーカー停止後の期限経過での復旧、利用者の独立）。
+
 ### 実装と仕様の食い違い（要対応）
 
 - 性別・生年月日の必須化（D-13）は2026-12-12に決定し、`feat/profile-llm-consent`（`0006_profile_llm_consent.sql`）で仕様・BE・FEをそろえた（マージ前はDraft PR）。
