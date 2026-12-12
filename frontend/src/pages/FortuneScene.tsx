@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { frame as paper, photo as photoSize, photoCenterY, pixelsPerMm, drawStoredPhoto } from '../avatar/cheki'
 
 const MODEL_URL = '/models/polaroidAnimation.glb'
 // 床面で見せる範囲（glb の単位）。チェキ幅0.2 を Figma の 402px 中 174px に合わせた横幅
@@ -9,15 +10,28 @@ export const VIEW_WIDTH = 0.462
 // 画面上端に来る床の z 座標。FortunePage.css の .fortune-stage の比と合わせて本文の位置を決める
 export const VIEW_TOP = -0.23
 const DEVELOP_SECONDS = 2
-// チェキ（Plane.002: 0.2 × 0.3185）上の写真面。テクスチャ Group 25 の暗い領域に合わせた寸法
-const PHOTO = { width: 0.168, height: 0.232, z: -0.021, y: 0.005 }
+// 排出口に合うGLBの幅を保ち、台紙の奥行きだけを補正する。
+const UNIT = 0.2 / paper.width
+
+function photoTexture(texture: THREE.Texture) {
+  const image = texture.image as HTMLImageElement
+  if (image.naturalWidth * photoSize.height === image.naturalHeight * photoSize.width) return texture
+  const canvas = document.createElement('canvas')
+  canvas.width = photoSize.width * pixelsPerMm
+  canvas.height = photoSize.height * pixelsPerMm
+  const ctx = canvas.getContext('2d')!
+  ctx.scale(pixelsPerMm, pixelsPerMm)
+  drawStoredPhoto(ctx, image)
+  texture.dispose()
+  return new THREE.CanvasTexture(canvas)
+}
 
 export type SceneMode = 'idle' | 'play' | 'done'
 
 function gradientTexture() {
   const canvas = document.createElement('canvas')
-  canvas.width = 164
-  canvas.height = 225
+  canvas.width = photoSize.width * 2
+  canvas.height = photoSize.height * 2
   const ctx = canvas.getContext('2d')!
   const g = ctx.createLinearGradient(0, 0, canvas.width, canvas.height)
   g.addColorStop(0, '#ffe99e')
@@ -106,15 +120,26 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
         }
       })
       const cheki = gltf.scene.getObjectByName('Plane001') ?? gltf.scene.getObjectByName('Plane.001')
-      const photoMesh = new THREE.Mesh(new THREE.PlaneGeometry(PHOTO.width, PHOTO.height), material)
-      photoMesh.rotation.x = -Math.PI / 2
-      photoMesh.position.set(0, PHOTO.y, PHOTO.z)
-      cheki?.add(photoMesh)
       scene.add(gltf.scene)
-      if (!cheki) {
+      if (!(cheki instanceof THREE.Mesh)) {
         callbacks.current.onError()
         return
       }
+      // キーフレームと紙の反りを残し、旧写真面が焼き込まれたテクスチャを外す。
+      cheki.geometry.computeBoundingBox()
+      const depth = cheki.geometry.boundingBox.getSize(new THREE.Vector3()).z
+      cheki.geometry.scale(1, 1, paper.height * UNIT / depth)
+      cheki.material.map?.dispose()
+      cheki.material.map = null
+      cheki.material.color.set('#faf9f6')
+      const surface = new THREE.PlaneGeometry(photoSize.width * UNIT, photoSize.height * UNIT)
+      const dark = new THREE.Mesh(surface, new THREE.MeshBasicMaterial({ color: '#444' }))
+      dark.rotation.x = -Math.PI / 2
+      dark.position.set(0, 0.005, photoCenterY * UNIT)
+      const photoMesh = new THREE.Mesh(surface, material)
+      photoMesh.position.z = 0.0001
+      dark.add(photoMesh)
+      cheki.add(dark)
       capture.current = () => captureCheki(renderer, camera, scene, gltf.scene, cheki)
 
       const clip = gltf.animations[0]
@@ -183,6 +208,7 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
     new THREE.TextureLoader().load(photo, texture => {
       const material = photoMaterial.current
       if (cancelled || !material) return texture.dispose()
+      texture = photoTexture(texture)
       texture.colorSpace = THREE.SRGBColorSpace
       photoMap.current?.dispose()
       photoMap.current = texture

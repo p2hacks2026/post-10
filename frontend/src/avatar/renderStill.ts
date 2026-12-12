@@ -3,6 +3,7 @@ import type { VRMHumanBoneName } from '@pixiv/three-vrm'
 import { PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three'
 import type { FortuneCamera, StaticPose } from '../api/types'
 import { GVRM } from './vendor/gaussian-vrm/gvrm-format/gvrm.js'
+import { drawPhoto, photo, pixelsPerMm } from './cheki'
 
 const humanoidBones = new Set<string>(VRMHumanBoneList)
 
@@ -121,16 +122,18 @@ export async function composeStill(transparent: Blob, backgroundId: string) {
   const image = await createImageBitmap(transparent)
   try {
     const canvas = document.createElement('canvas')
-    canvas.width = image.width
-    canvas.height = image.height
+    // API指定の撮影範囲を保ち、余った部分には背景だけを描く。
+    canvas.width = photo.width * pixelsPerMm
+    canvas.height = photo.height * pixelsPerMm
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Canvas 2D is unavailable')
     const colors = backgrounds.get(backgroundId) ?? defaultBackground
-    const gradient = context.createLinearGradient(0, 0, image.width, image.height)
+    const gradient = context.createLinearGradient(0, 0, canvas.width, canvas.height)
     colors.forEach((color, index) => gradient.addColorStop(index / (colors.length - 1), color))
     context.fillStyle = gradient
     context.fillRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(image, 0, 0)
+    context.scale(pixelsPerMm, pixelsPerMm)
+    drawPhoto(context, image)
     return await encodePng(canvas)
   } finally {
     image.close()
