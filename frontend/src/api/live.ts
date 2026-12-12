@@ -2,7 +2,6 @@ import { createClient } from '@supabase/supabase-js'
 import { avatarMediaType } from '../avatar/convertPly'
 import type { Runtime } from './runtime'
 import { ApiError } from './types'
-import { disconnectBeforeLogout } from '../push/subscriptions'
 import type { ErrorResponse, OtugeApi } from './types'
 
 export function createLiveClient(url: string, anonKey: string, configuredBase?: string) {
@@ -10,11 +9,11 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
   const base = (configuredBase || url.replace(/\/+$/, '') + '/functions/v1/otuge-api').replace(/\/+$/, '')
 
   function createApi(getAuthorization: () => Promise<string>): OtugeApi {
-    async function request<T>(path: string, method = 'GET', body?: object, signal?: AbortSignal): Promise<T> {
+    async function request<T>(path: string, method = 'GET', body?: object): Promise<T> {
       const headers = new Headers({ Authorization: await getAuthorization(), apikey: anonKey })
       if (body) headers.set('Content-Type', 'application/json')
 
-      const response = await fetch(base + path, { method, headers, body: body && JSON.stringify(body), signal })
+      const response = await fetch(base + path, { method, headers, body: body && JSON.stringify(body) })
       const payload: unknown = await response.json().catch(() => null)
       if (!response.ok) {
         const errorResponse = payload as Partial<ErrorResponse> | null
@@ -28,12 +27,6 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
     }
 
     return {
-      push: {
-        config: () => request('/push/config', 'GET', undefined, AbortSignal.timeout(10000)),
-        status: endpoint => request('/push/subscriptions/status', 'POST', { endpoint }, AbortSignal.timeout(5000)),
-        register: subscription => request('/push/subscriptions', 'POST', subscription, AbortSignal.timeout(10000)),
-        remove: id => request('/push/subscriptions/' + encodeURIComponent(id), 'DELETE', undefined, AbortSignal.timeout(5000))
-      },
       getMe: () => request('/me'),
       saveProfile: profile => request('/profile', 'PUT', profile),
       getConsent: () => request('/llm-consent'),
@@ -79,8 +72,7 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
   }
 
   // Ends the Supabase session and starts again from the top page (Issue #62).
-  async function signOut(api: OtugeApi) {
-    if (api.push) await disconnectBeforeLogout(api.push)
+  async function signOut() {
     const { error } = await supabase.auth.signOut({ scope: 'local' })
     if (error) {
       // The SDK can clear this device's session before the revocation request fails.
@@ -107,7 +99,7 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
           }
           return `Bearer ${data.session.access_token}`
         })
-        onChange({ api, signIn, signOut: () => signOut(api), isAuthenticated: userId !== null })
+        onChange({ api, signIn, signOut, isAuthenticated: userId !== null })
       })
     }
   }

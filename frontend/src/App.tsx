@@ -4,12 +4,11 @@ import { AppLayout } from './components/AppLayout'
 import { AppLink } from './components/AppLink'
 import { AccessPage } from './pages/AccessPage'
 import { Hero } from './pages/Hero'
-import { PushProvider } from './push/PushProvider'
 
 export function App() {
   return (
     <Routes>
-      <Route element={<PushProvider><AppLayout /></PushProvider>}>
+      <Route element={<AppLayout />}>
         <Route index element={<Hero />} />
         <Route path="login" element={<AccessPage key="login" mode="login" />} />
         <Route path="signup" element={<AccessPage key="signup" mode="signup" />} />

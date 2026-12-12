@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { useRuntime } from '../api/runtime'
-import { isStandalone } from '../standalone'
 import { ApiError, isProfileComplete } from '../api/types'
 import type { ConsentNotice, LatestFortune, Me, OtugeApi } from '../api/types'
 import { AppLink } from '../components/AppLink'
@@ -28,10 +27,6 @@ function nextSetup(me: Me, isMock: boolean) {
 }
 
 export function AccountRoute({ screen }: { screen: Screen }) {
-  const { isAuthenticated } = useRuntime()
-  if (screen === 'fortune' && !isAuthenticated && isStandalone()) {
-    return <Navigate to="/" replace />
-  }
   // Remount on route changes so each screen starts with fresh account data.
   return <AccountScreen key={screen} screen={screen} />
 }
@@ -69,9 +64,6 @@ function AccountScreen({ screen }: { screen: Screen }) {
   if (!api) return <p role="alert">接続設定を確認してください。</p>
   if (data.state === 'loading') return <p className="screen-status" role="status">読み込み中…</p>
   if (data.state === 'error') {
-    if (data.unauthenticated && screen === 'fortune' && isStandalone()) {
-      return <Navigate to="/" replace />
-    }
     return data.unauthenticated
       ? <><p role="alert">ログインが必要です。</p><AppLink to="/login">ログインへ</AppLink></>
       : <><p role="alert">登録情報を読み込めませんでした。</p><button onClick={reload}>再読み込み</button></>
