@@ -12,14 +12,6 @@ import { checkDeliveryName, childOf, nextFreeName, safeRemove } from './fs-safe.
 
 const writeJson = (dest, value) => { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, JSON.stringify(value, null, 2) + '\n'); };
 
-function findBackground(dataDir, id) {
-  for (const ext of ['.png', '.jpg', '.jpeg', '.webp']) {
-    const f = path.join(dataDir, 'backgrounds', id + ext);
-    if (fs.existsSync(f)) return f;
-  }
-  return null;
-}
-
 export function summarize(results) {
   const lines = ['| シチュエーション | 分身 | 見切れ | 本番方式との一致度 | 一覧画像 |', '| --- | --- | --- | --- | --- |'];
   for (const r of results) for (const a of r.avatars) lines.push(`| ${r.id} | ${a.gvrm} | ${a.empty ? '写っていない' : a.clipped ? 'あり' : 'なし'} | ${a.appParity.alphaIoU} | ${r.sheet} |`);
@@ -69,15 +61,9 @@ export async function buildDelivery(o) {
     }
     writeJson(path.join(staging, 'pose-manifest.json'), manifest);
 
-    // 2) 背景画像
+    // 2) 背景: FEの抽象背景（オツゲIDで決まる。2026-12-12 PO決定）。個別の背景画像は納品しない。
+    //    backgroundId は DB・API の互換のために記録するだけ（新しい納品は共通ID bg_cheki_abstract を推奨）
     const bgIds = [...new Set(v.rows.map((r) => r.display_settings.backgroundId))];
-    const bgMissing = [];
-    for (const id of bgIds) {
-      const f = findBackground(o.dataDir, id);
-      if (!f) { if (id !== 'bg_dev_gradient') bgMissing.push(id); continue; }
-      fs.mkdirSync(path.join(staging, 'backgrounds'), { recursive: true });
-      fs.copyFileSync(f, path.join(staging, 'backgrounds', path.basename(f)));
-    }
 
     // 3) 描画検証とプレビュー
     const targets = v.rows.map((r) => ({ id: `${r.pose_id}_r${r.revision}`, poseId: r.display_settings.poseId, backgroundId: r.display_settings.backgroundId, camera: r.display_settings.camera, staticPose: r.display_settings.staticPose }));
@@ -106,7 +92,7 @@ export async function buildDelivery(o) {
     const report = [`# ポーズ納品書 ${name}`, '', `- 種別: **${mode.label}**`, `- 作成: ${new Date().toISOString()}（pose-authoring の npm run pack）`, '', ...provisionalNote,
       '## 内容', '', `- ポーズ（素材） ${manifest.poses.length}件、シチュエーション ${v.rows.length}件（配信対象 ${v.rows.filter((r) => r.is_active).length}件）`,
       '- 形式: contracts/pose-render.md の「ポーズ定義JSON」（pose-manifest.json）。静止ポーズは poses/<poseId>.json（DBに入る形に正規化済み）',
-      `- 背景: ${bgIds.join(', ')}（bg_dev_gradient はアプリ既定のグラデーションで画像なし）${bgMissing.length ? `（未同梱: ${bgMissing.join(', ')}）` : ''}`, '',
+      `- 背景: FEの抽象背景（オツゲIDで決まる。個別の背景画像は納品しない）。backgroundId は互換のため記録: ${bgIds.join(', ')}`, '',
       '| scenarioId | 版 | poseId | 背景 | カメラ | 時間帯 | 配信 | 原案の字数 |', '| --- | --- | --- | --- | --- | --- | --- | --- |', ...rows, '',
       '## 検査', '', '- `npm run validate` 相当の検査に合格（DBの制約と同じ規則）', ...v.warnings.map((w) => `- 注意: ${w}`), '',
       `## 描画検証（分身 ${verified}人分）`, '',
@@ -114,7 +100,7 @@ export async function buildDelivery(o) {
       ...avatars.duplicates.map((d) => `- 注意: ${d.name} は ${d.sameAs} と同じ内容のため、1人として数えた`), '',
       s.table, '',
       s.clipped ? '- **見切れ・写っていない画像がある**（要確認）' : `- 検証したすべての分身で全身が写真面に収まっている`,
-      s.parityNg ? '- 「本番方式との一致度」が低いものは、FEの静止ポーズ適用（renderStill.ts）にVRM 0.0の分身向けの符号反転（回転の x・z）がないため（既知の課題。素材側の問題ではない）' : '- 本番方式の描画とも一致',
+      s.parityNg ? '- 「本番方式との一致度」が低いものがある（本番方式は PR #91 の静止ポーズ適用に合わせてあり、通常は一致する。BE担当が確認する。素材側の問題とは限らない）' : '- 本番方式の描画とも一致',
       '', '## 取り扱い', '', '- previews/ には分身（個人の素材）の画像が含まれる。リポジトリ・公開URL・SNS・外部のAIサービスに載せない。',
       '- 利用条件の確認が済むまで、静止ポーズJSONと生成したSQLをリポジトリに入れない（contracts/pose-render.md）。', ''];
     fs.writeFileSync(path.join(staging, 'DELIVERY.md'), report.join('\n'));
@@ -131,7 +117,7 @@ export async function buildDelivery(o) {
     if (fs.existsSync(finalDir) || fs.existsSync(finalZip)) throw new Error(`作成中に同じ名前の納品物ができました: ${name}。もう一度実行してください。`);
     fs.renameSync(staging, finalDir);
     fs.renameSync(stagingZip, finalZip);
-    return { name, dir: finalDir, zip: finalZip, mode, avatarsVerified: verified, duplicates: avatars.duplicates, bgMissing, summary: s };
+    return { name, dir: finalDir, zip: finalZip, mode, avatarsVerified: verified, duplicates: avatars.duplicates, summary: s };
   } catch (err) {
     safeRemove(staging, root);
     safeRemove(stagingZip, root);

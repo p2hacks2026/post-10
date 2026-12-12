@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { useRuntime } from '../api/runtime'
+import { isStandalone } from '../standalone'
 import { ApiError, isProfileComplete } from '../api/types'
 import type { ConsentNotice, LatestFortune, Me, OtugeApi } from '../api/types'
 import { AppLink } from '../components/AppLink'
@@ -27,6 +28,10 @@ function nextSetup(me: Me, isMock: boolean) {
 }
 
 export function AccountRoute({ screen }: { screen: Screen }) {
+  const { isAuthenticated } = useRuntime()
+  if (screen === 'fortune' && !isAuthenticated && isStandalone()) {
+    return <Navigate to="/" replace />
+  }
   // Remount on route changes so each screen starts with fresh account data.
   return <AccountScreen key={screen} screen={screen} />
 }
@@ -91,7 +96,7 @@ function FortuneScreen({ api, isMock, me, latest, onRefresh }: {
   const still = useFortuneStill(api, fortune)
   // 既存の画面確認モックは仮画像の分岐を使う。
   const useMockPhoto = __ALLOW_MOCK__ && isMock && fortune &&
-    'assetUrl' in fortune.render.pose
+    !fortune.render.image && 'assetUrl' in fortune.render.pose
   return <FortunePage me={me} latest={latest} onRefresh={onRefresh}
     still={fortune && !useMockPhoto ? still : undefined} />
 }

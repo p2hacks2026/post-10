@@ -1,0 +1,35 @@
+.push-settings {
+  margin-top: 32px;
+  font-size: 14px;
+}
+.push-settings h2 { margin: 0; font-size: 13px; }
+.push-prompt {
+  box-sizing: border-box;
+  width: min(22rem, 100% - 32px);
+  padding: 24px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: 16px/1.6 var(--font-base);
+}
+.push-prompt::backdrop { background: rgb(0 0 0 / 55%); }
+.push-prompt h2 { margin: 0; font-size: 20px; }
+.push-prompt p:empty, .push-settings p:empty { display: none; }
+.push-settings button, .push-prompt button {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 12px;
+  background: transparent;
+  color: var(--color-ink);
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.push-settings [aria-checked="true"], .push-prompt button:first-of-type {
+  background: var(--color-ink);
+  color: white;
+}
+.push-settings button:disabled, .push-prompt button:disabled { opacity: 0.55; cursor: default; }

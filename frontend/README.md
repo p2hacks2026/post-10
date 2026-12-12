@@ -25,7 +25,7 @@ npm run dev
 | 公開待ち（初回済み・次の公開前） | `/fortune?scenario=nextWaiting` | `src/pages/FortunePage.tsx` |
 | 画像の描画失敗 | `/fortune?scenario=renderFailed` | `src/pages/FortunePage.tsx`（描画処理の接続までは開発用モックでだけ再現） |
 | 画像URLの読込失敗 | `/fortune?scenario=imageFailed` | `src/pages/FortunePage.tsx`（描画処理の接続までは開発用モックでだけ再現） |
-| 画像の保存失敗 | `/fortune?scenario=saveFailed` | `src/components/SaveCardButton.tsx`（保存処理の接続までは開発用モックでだけ再現。押すと約0.8秒後に失敗する） |
+| 画像の保存失敗 | `/fortune?scenario=saveFailed` | `src/components/CardActions.tsx`（押すと約0.8秒後に失敗する） |
 | 登録情報編集 | `/settings?scenario=settings` | `src/pages/EditProfile.tsx` |
 | 再同意が必要（同意文の版更新前の登録・性別と生年月日が未入力） | `/settings?scenario=reconsent`、`/setup?scenario=reconsent` | `src/pages/EditProfile.tsx`、`src/pages/ProfileSetup.tsx` |
 
@@ -41,7 +41,7 @@ npm run dev
 
 ## オツゲ画面のカメラ・チェキ素材
 
-`/fortune?scenario=staticPose` を開き、「検証用GVRM」から手元の `.gvrm` を選ぶ。開発用のAポーズを適用し、グラデーション背景と合成した画像をチェキに表示する。ファイルはブラウザー内で読み込み、再読み込みすると選択を解除する。
+`/fortune?scenario=staticPose` を開き、「検証用GVRM」から手元の `.gvrm` を選ぶ。開発用のAポーズを適用し、お告げIDで画像と切り出し位置を決めた[背景](src/assets/avatar-backgrounds/README.md)と合成してチェキに表示する。ファイルはブラウザー内で読み込み、再読み込みすると選択を解除する。
 
 URLで繰り返し検証する場合は、`VITE_MOCK_GVRM_URL` に同一オリジンかCORSを許可した検証用GVRMのURLを指定して起動する。ファイルを選んだ場合は選択したGVRMを使う。
 
@@ -52,6 +52,7 @@ URLで繰り返し検証する場合は、`VITE_MOCK_GVRM_URL` に同一オリ�
 | 素材 | 出典・ライセンス | OTUGEでの扱い |
 | --- | --- | --- |
 | `public/models/polaroidAnimation.glb` のカメラ | "[vintage polaroid camera](https://skfb.ly/oWZ7J)" by emenzies is licensed under [Creative Commons Attribution 4.0](http://creativecommons.org/licenses/by/4.0/) | OTUGE用に改変（床・チェキ・排出アニメーションを追加）。ライセンス上、作者名・出典・ライセンス・改変の有無の表記が必要 |
+| オツゲのポーズ（静止ポーズの骨格データ。モーション素材 `otuge-all-motions` から抽出し、DBに登録） | 次の動画から、gvrm-mocap（[MediaPipe](https://github.com/google-ai-edge/mediapipe) Pose Landmarker。ライブラリは Apache License 2.0、学習済みモデルも [Google のモデルカード](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20BlazePose%20GHUM%203D.pdf)で Apache License 2.0）で骨の回転だけを推定して作成（モーション制作者の記録による。Mixamo の素材は使っていない。骨名を Mixamo 形式に合わせただけ）。DVIDS の動画は米国政府の職員が職務で作成したもので、DVIDS がパブリックドメインと表示している。<br>・"[3rd Marine Division Barracks Friendly Workout Series Arms](https://www.dvidshub.net/video/745430)" DVIDS video 745430 (Public Domain)<br>・"[3rd Marine Division Barracks Friendly Chest Workout](https://www.dvidshub.net/video/746328)" DVIDS video 746328 (Public Domain)<br>・"[Fit For Duty - Xtreme Wednesday Workouts: Episode 8](https://www.dvidshub.net/video/282128)" DVIDS video 282128 (Public Domain)<br>・"[Fit for Duty: Operation Deep Impact [HD]](https://www.dvidshub.net/video/156480)" DVIDS video 156480 (Public Domain)<br>・"[Urumi in Kalaripayattu](https://commons.wikimedia.org/wiki/File:Urumi_in_Kalaripayattu.webm)" Wikimedia Commons ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/))<br>DVIDS の利用条件: https://www.dvidshub.net/about/copyright （各ページの表示は 2026-12-12 に確認）<br>The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement. | 元の動画・映像・音声は、アプリにもリポジトリにも含めない。骨格の数値だけを使う。DVIDS の断り書きを、アプリ内のクレジット（`AvatarCredits`）とこの表に載せる。映っている人・撮影者の名前は載せない。軍が推奨しているように見える使い方をしない |
 
 ## コマンド
 
@@ -80,7 +81,7 @@ URLで繰り返し検証する場合は、`VITE_MOCK_GVRM_URL` に同一オリ�
 | 担当案・タスク | 担当範囲 | 完了条件と受け渡し |
 | --- | --- | --- |
 | デザイナーA（`oliveoiler`）・T007の画面部分、T008、T019 | Hero、ログイン、新規登録、初回登録、登録情報編集、共通ヘッダー・フッター。主に `pages/{Hero,AccessPage,ProfileSetup,EditProfile}.tsx` と `components/AppLayout.tsx` | Figmaとスマホ幅で照合。必須2項目と任意2項目、要約プロンプトのコピー、同意、入力を保った失敗表示をモックで確認。分身の表示・差し替えと配信操作は共有する部品の受け口を用意 |
-| デザイナーB（`DAVM26`）・T014の画面部分、T021、T024のボタン | `pages/FortunePage.tsx`、`delivery/DeliveryControls.tsx`、`components/SaveCardButton.tsx` と画面専用CSS。カメラ・チェキ・新着演出 | 仮画像と本文で生成中、公開、描画失敗、停止、再開待ちを確認。白チェキ排出から現像と本文フェードインが同時に進み、再閲覧・動き軽減では静止画へ。画像準備前は保存ボタンを無効化。新着演出は仮画像で進め、GLB検証（T029）は独立 |
+| デザイナーB（`DAVM26`）・T014の画面部分、T021、T024のボタン | `pages/FortunePage.tsx`、`delivery/DeliveryControls.tsx`、`components/CardActions.tsx` と画面専用CSS。カメラ・チェキ・新着演出 | 仮画像と本文で生成中、公開、描画失敗、停止、再開待ちを確認。白チェキ排出から現像と本文フェードインが同時に進み、再閲覧・動き軽減では静止画へ。画像準備前は保存ボタンを無効化。新着演出は仮画像で進め、GLB検証（T029）は独立 |
 | FE統括・3D（`shun-god`）・T007の認証部分、T010、T014の描画部分、T023、T024のPNG処理 | `auth/`、`api/`、`avatar/`。既存のPLY→GVRM変換、プレビュー、静止画、PNG合成と実API接続の統合 | 許諾済み素材で変換・モデル確認・GVRMのみ送信。画面へ描画状態とPNG Blobを渡し、同じ結果で描画だけ再試行。PNGにはチェキと本文を含め、Android・iPhoneで保存確認。ログアウトと別アカウントで前のデータが残らないことを確認 |
 | FE統括＋BE担当・T016、T027 | 開発用Supabaseへの接続と結合確認 | 初回登録から本人画像・本文の表示までスマホで通す。続いて配信停止・翌日再開、編集、PNG保存、ログアウトを確認。API契約の要調整事項はBE担当へ共有 |
 
@@ -92,7 +93,9 @@ Three.jsは既存の[静止画検証](../spikes/gaussian-vrm-spike.html)と同�
 
 変換とプレビューは同一オリジンの専用フレームで実行します。選択したPLYと変換結果はブラウザ内のメモリで受け渡します。実接続では、登録ボタンを押した後に、最大50 MiBのGVRMを予約し、認証済みのSupabase Storageへ送信してから確定します。実接続の確認には [#15の予約・確定API](https://github.com/p2hacks2026/post-10/issues/15) が必要です。
 
-変換はGaussian-VRMの [pops-7フォークの固定リビジョン](https://github.com/pops-7/gaussian-vrm/tree/88cbf2a2a4ea992820958030898b67b1290560ea) を使い、点を骨と頂点に割り当てる処理はGPU（WebGL 2）が既定です。変換に失敗した場合は、同じPLYをCPUに切り替えて再試行できます。姿勢推定は両方式ともTensorFlow.jsのWebGLバックエンドで行い、iPhone・iPadではLiteモデルと小さい推定画像を選びます。
+変換はGaussian-VRMの [pops-7フォーク](https://github.com/pops-7/gaussian-vrm/tree/ddc9cca22c3922b030c0def90c57c1b2fb4da943) をベースにしています。点を骨と頂点に割り当てる処理はGPU（WebGL 2）が既定です。変換に失敗した場合は、同じPLYをCPUに切り替えて再試行できます。姿勢推定は両方式ともTensorFlow.jsのWebGLバックエンドで行い、iPhone・iPadではLiteモデルと小さい推定画像を選びます。
+
+分身の登録・差し替えでは軽量版GVRMを生成します。テクスチャを省いた素体を使い、固定長の頂点だけを持つ対応PLYでは描画時に完全に透明になる点とその割り当てを取り除きます。出力はZIPのDEFLATE方式で圧縮し、読み込み時は従来の無圧縮版にも対応します。
 
 変換中はキャンセルできます。進捗通知が5分間途絶えた場合は自動で中止します。どちらの場合も、同じPLYを選択したまま再試行できます。ログアウトやアカウント切り替え時には、選択中のPLYと変換結果を画面のメモリから破棄します。
 

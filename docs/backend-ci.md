@@ -67,7 +67,7 @@ BEに関係する変更として扱うファイルは次のとおりです（ワ
 
 **テストを増やすときは、上の命名規則でファイルを置くだけでCIに自動で加わります。** ワークフローの修正は不要です。逆に、対象ファイルが1件も見つからない場合は「テストが消えた」とみなしてCIを失敗させます。
 
-2026年12月12日時点の件数: 単体テスト144件、pgTAP 692件、結合テスト5本（`avatar_gvrm_smoke.py`・`delivery_smoke.py`・`initial_flow_smoke.py`・`schedule_smoke.py`・`static_pose_smoke.py`。この順で実行）。`avatar_gvrm_smoke.py` はGVRMの STORE・DEFLATE 両形式の登録・差し替えと、壊れた・未対応のZIPの拒否を確かめる。利用者が付けたZIP内のファイル名がログに出ないことも、ローカルEdge Runtimeのコンテナのログ（`docker logs`）で確かめる。環境変数 `OTUGE_GVRM_FIXTURE_DIR` を指定すると、そのフォルダーの `*.gvrm` も登録する（ローカル専用。CIでは指定しない）。`serve` は `otuge-dispatch` に模擬時計（本文の `now`）を許可する `OTUGE_DISPATCH_TEST_CLOCK=1` を渡す（ローカル試験専用。クラウドには設定しない）。`schedule_smoke.py` はこれを使って翌日の日次枠の予約・生成・公開と重複起動を確かめる。`static_pose_smoke.py` は開発用seed（`supabase/seeds/dev/`）をローカルDBのコンテナへ `docker exec psql` で入れて確認し、最後にポーズの `is_active` を元に戻す。FE用fixture（`specs/002-oracle-web-mvp/contracts/fixtures/`）とseedの一致もここで確認するが、fixtureだけを変えたPRではBE CIが動かない点に注意。
+2026年12月12日時点の件数: 単体テスト197件、pgTAP 944件、結合テスト10本（`avatar_attempt_limit_smoke.py`・`avatar_gvrm_smoke.py`・`avatar_upload_limit_smoke.py`・`avatar_upload_race_smoke.py`・`avatar_validation_lease_smoke.py`・`delivery_smoke.py`・`initial_flow_smoke.py`・`push_smoke.py`・`schedule_smoke.py`・`static_pose_smoke.py`。この順で実行）。`avatar_gvrm_smoke.py` はGVRMの STORE・DEFLATE 両形式の登録・差し替えと、壊れた・未対応のZIPの拒否を確かめる。利用者が付けたZIP内のファイル名がログに出ないことも、ローカルEdge Runtimeのコンテナのログ（`docker logs`）で確かめる。環境変数 `OTUGE_GVRM_FIXTURE_DIR` を指定すると、そのフォルダーの `*.gvrm` も登録する（ローカル専用。CIでは指定しない）。`serve` は `otuge-dispatch` に模擬時計（本文の `now`）を許可する `OTUGE_DISPATCH_TEST_CLOCK=1` を渡す（ローカル試験専用。クラウドには設定しない）。`schedule_smoke.py` はこれを使って翌日の日次枠の予約・生成・公開と重複起動を確かめる。`serve` はWeb Pushを模擬送信（`OTUGE_PUSH_MODE=mock`、暗号化・署名まで行い通信しない）で起動し、その実行専用のVAPID鍵（`supabase/scripts/generate-vapid-keys.ts`）と内部トークン（テスト送信用・dispatch用、別々の値）を毎回作る（`stop` で消える）。このため `supabase` ジョブでもDenoを入れている。`push_smoke.py` は固定IDの架空ユーザー4人（全員を `OTUGE_PUSH_LIVE_USER_IDS`、1人だけを `OTUGE_PUSH_TEST_USER_IDS` に指定）で購読API・3端末の上限・登録のレート制限・テスト送信を確かめ、Edge Runtimeのログに購読URL・鍵・トークンが出ないことも確認する（[Web Push](web-push.md)）。`static_pose_smoke.py` は開発用seed（`supabase/seeds/dev/`）をローカルDBのコンテナへ `docker exec psql` で入れて確認し、最後にポーズの `is_active` を元に戻す。`avatar_validation_lease_smoke.py` は同じ予約への確定の同時送信で検証が1回だけになることと、Storageの停止時の動作を確かめる。Storageの停止はローカルのStorageコンテナを数秒だけ `docker pause` して再現する（ローカル専用）。FE用fixture（`specs/002-oracle-web-mvp/contracts/fixtures/`）とseedの一致もここで確認するが、fixtureだけを変えたPRではBE CIが動かない点に注意。
 
 ### 固定しているバージョン
 
@@ -86,7 +86,7 @@ GitHub Actions の部品（`actions/checkout` など）は、書き換えられ�
 
 - 権限は `contents: read`（コードを読むだけ）。PRへの書き込みやデプロイの権限は持たせていません。
 - Secrets を一切使いません。フォークからのPRでも同じように動きます。
-- Edge Functions には `OTUGE_LLM_MODE=mock` と空の `OPENAI_API_KEY` だけを渡すため、実 OpenAI API は呼ばれません。
+- Edge Functions には `OTUGE_LLM_MODE=mock` と空の `OPENAI_API_KEY` を渡すため、実 OpenAI API は呼ばれません。Web Push も `OTUGE_PUSH_MODE=mock` で、Apple・Google等のPushサービスには接続しません。
 - 補助スクリプトは、接続先がローカル（`127.0.0.1` / `localhost`）であることを確認してからテストします。
 - ローカル Supabase の鍵はログに出る前にマスク（`***` 表示）します。
 - タイムアウト: `changes` 5分、`deno` 10分、`supabase` 25分（起動10分・pgTAP 5分・結合テスト5分など工程ごとにも設定）。

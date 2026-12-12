@@ -1,6 +1,10 @@
 # FE引き継ぎ: 静止ポーズがVRM 0.0の分身で正しく描画されない（renderStill.ts）
 
-2026-12-12 確認（`integration/mvp` `7a8151c`）。FE本体は変更していない。FE担当がこの資料だけで調査・修正できるように書いている。
+2026-12-12 確認（`integration/mvp` `7a8151c`。`6e6dc93` でも `applyPose` は同じ）。FE本体は変更していない。FE担当がこの資料だけで調査・修正できるように書いている。
+
+> **位置づけ（2026-12-12 更新）:** 現在の `renderStill.ts` は、当時の描画契約（`pose-render.md`）どおりの実装です。契約に VRM 0.0 向けの座標変換が書かれていなかったことが原因で、**BE側の仕様・引き継ぎの不足** として扱います。正式な適用規則は [ポーズの描画データ契約「静止ポーズの適用（座標系とVRMのバージョン）」](../../../specs/002-oracle-web-mvp/contracts/pose-render.md#静止ポーズの適用座標系とvrmのバージョン) に追記しました。この資料はその規則をFEの実装に当てはめた補足です。規則と食い違う場合は契約を正とします。
+
+> **状況（2026-12-12）:** FEの修正は PR #91（shun-god、`664d11c`）。2026-12-12 に integration/mvp へマージ済み（`c9fa472`）。BEで差分を確認し、契約どおり（VRM 0.x だけ四元数の x・z と腰の水平移動の符号を反転、1.0・不明は変換なし）であることを確認した。制作ツールの `applyPoseApp` を同じ処理に合わせ、分身3体×9ポーズで正しい適用と関節の位置が一致（差 0 m）。
 
 ## 症状
 
@@ -32,6 +36,7 @@ humanoid.getNormalizedBoneNode(name as VRMHumanBoneName)?.quaternion.fromArray(r
 | --- | --- | --- | --- |
 | `'0'`（VRM 0.x） | CC0素体のGVRM（本番）、テストに使った2人分 | `[-qx, qy, -qz, qw]` | x・z のずれの符号を反転 |
 | `'1'`（VRM 1.0） | — | そのまま | そのまま |
+| 上記以外・`vrm.meta` なし（不明） | — | そのまま（`rotateVRM0` もシーンを回さないため、同じ条件にそろえる） | そのまま |
 
 - 腰の高さ（`hipPos0.y * yRatio`）は今のままでよい。変えない。
 - 今ある静止ポーズはすべて `inPlace: true` なので、腰の x・z の反転は現状では効かないが、契約上 `xzRatio` を受け付けるので同時に直す。
@@ -136,4 +141,4 @@ function applyPose(avatar: GVRM, pose: StaticPose) {
 ## 関連する別の問題（参考）
 
 - 開発用seed（`supabase/seeds/dev/static_pose_dev.sql`）と fixture のカメラ（`position [1.38, 0.88, 3.45]`、`lookAt [0, 0.8, 0]`）は、分身を原点に置き直して描画していた旧検証ツールで決めた値。`renderStill` の座標（分身はシーンの y ≈ −0.85 に置かれる）では、**符号反転を直しても脚が写真の下で切れる**。正式なポーズのカメラは pose-authoring（本番と同じ座標）で決めるので問題ない。開発用の値を直すかはBE（seed）とFE（fixture）で判断する。
-- 背景画像の解決表（`renderStill.ts` の `backgrounds`）は `bg_dev_gradient` だけ。正式な背景（納品zipの `backgrounds/<backgroundId>.png`）の組み込みが別途必要。
+- 背景は 2026-12-12 のPO決定で、FE組み込みの抽象背景からオツゲIDで選ぶ方式（PR #72 の ab2e7e0）になった。`backgroundId` は選択に使わない（[契約](../../../specs/002-oracle-web-mvp/contracts/pose-render.md#背景)）。

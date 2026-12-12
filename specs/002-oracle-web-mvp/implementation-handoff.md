@@ -65,6 +65,44 @@
 - ログ: 確定時に `[otuge-api] gvrm_validated:methods=… bytes=… uncompressed=… ms=…` を記録する（`ms` は経過時間でCPU時間ではない）。拒否時の `gvrm_validation_rejected:` は既知のコードと `model.vrm`・`model.ply`・`data.json`・`other` だけを出し、利用者が付けたファイル名・パス・ID・Storageの応答本文は出さない。
 - 資源使用（ローカルのEdge Runtime v1.81、CPU上限を変えたワーカーで計測）: 50 MiB近い最悪ケース（展開後194 MiB）でワーカーのCPU時間は450〜500 ms、ヒープ増分は約1 MiB。PR #58 の20万点（47 MB）は200〜300 ms。展開はファイルを1つずつ行い、失敗時はStorageからの読み取りを途中で打ち切る。クラウドのCPU時間（上限2秒）は未計測。
 
+### 前日と同じポーズの回避（PR作成時点ではDraft）
+
+- `0011_pose_previous_day_exclusion.sql` で、日次の生成開始（`claim_daily_fortune_slot`）の抽選を、前日（日本時間）に公開されたその利用者のオツゲの素材を外した二段階抽選にした（`otuge_pick_pose_version(slot, 除外する素材)`）。候補が残らなければ除外しない。初回・再試行・公開済みのオツゲは変わらない。0008 の1引数の関数はそのまま。
+- 前日のオツゲは `user_delivery_states.latest_fortune_slot_id` の枠が `published` かつ `publish_date = 当日 - 1` のときだけ数える（`otuge_previous_day_material`）。
+- **反映**: 共有環境では `0009` の後に適用する（`0010` は Draft PR #82 が予約済みの番号。番号順の適用が必要なら #82 の扱いを先に決める）。Edge Functions の再反映は不要。
+- 検証: pgTAP（`pose_previous_day_exclusion.test.sql`）。
+
+### アップロード予約の上限（公開前の過剰利用防止、PR作成時点ではDraft）
+
+- `0009_avatar_upload_limit.sql` で、未確定のアップロード予約を利用者ごとに2件までにした。予約は `reserve_avatar_upload`（利用者の行ロック内で、同じキーの再送の返却 → 30分を過ぎた未確定予約の解放と削除待ち登録 → 件数確認 → 予約）で行う。確定で拒否したファイルは `release_avatar_upload` で外す。規則は [API契約](contracts/api.md#アップロード予約の上限)。
+- 上限を超えた開始は `429 { code: "avatar_upload_limit" }`。ログは件数だけの `[otuge-api] avatar_upload_limit_reached:pending=…`（ID・パスは出さない）。
+- **反映の順序**: `0009` を適用してから `otuge-api` を反映する（逆にすると予約がすべて `503` になる）。`0009` を先に適用するだけなら、旧 `otuge-api` は新しい関数を使わないので動作は変わらない。`otuge-dispatch` の再反映は不要。
+- 取り残し対策: 毎分の `collect_fortune_garbage` が、参照のない1時間以上前の `avatars` のファイルを削除待ちに入れる（`otuge_queue_orphan_avatar_objects`）。認証ユーザーを手動削除した後に残るファイルもこれで消える。
+- 検証: pgTAP（`avatar_upload_limit.test.sql`、模擬時計で期限切れを確認）と結合テスト（`avatar_upload_limit_smoke.py`: 同時予約・STORE/DEFLATE、`avatar_upload_race_smoke.py`: 送信中の期限切れ・確定との競合）。Storageの挙動はローカルの storage-api v1.106.5 で確認した（クラウドのStorageの版は未確認）。
+
+### 新規アップロード予約の回数制限（PR作成時点ではDraft）
+
+- `0012_avatar_upload_attempts.sql` で、新しく成立したアップロード予約を利用者ごとに直近1時間20件までにした。記録表 `avatar_upload_attempts`（利用者と時刻だけ）に1件ずつ残し、`reserve_avatar_upload` の中で未確定2件の判定の後に数える。超えると `429 { code: "avatar_attempt_limit" }`。ログは件数だけの `[otuge-api] avatar_attempt_limit_reached:attempts=…`。規則は [API契約](contracts/api.md#アップロード予約の上限)。
+- `0012` は `0009` だけを前提にする（`0010`・`0011` には依存しない）。`reserve_avatar_upload` は引数を2つ追加して置き換えた（既定値付きのため、`0009` 用の `otuge-api` からの呼び出しもそのまま動き、既定の20件・1時間が適用される）。`collect_fortune_garbage` も置き換え、24時間を過ぎた記録を消す。
+- **反映の順序**: `0009` → `0012` → `otuge-api`（この順で続けて行う。`0010`・`0011` との順序は別途調整）。`otuge-dispatch` の再反映は不要。#71 の `otuge-api` が動いている間に `0012` を適用すると、回数上限を超えた開始は `429` ではなく `503` になる（旧コードは `attempt_limit` を知らないため）。現在のクラウドの `otuge-api`（46cd0e4）は予約関数を使わないので影響しない。
+- 検証: pgTAP（`avatar_attempt_limit.test.sql`）と結合テスト（`avatar_attempt_limit_smoke.py`）。
+
+### Web Push 通知の基盤（#9 Phase 1、PR作成時点ではDraft）
+
+- `0010_push_subscriptions.sql`（購読テーブル・登録関数・登録のレート制限）、`otuge-api` の `GET /push/config`・`POST /push/subscriptions`・`POST /push/subscriptions/status`・`DELETE /push/subscriptions/{id}`、開発者用テスト送信の新関数 `otuge-push-test` を追加した。送信は `@block65/webcrypto-web-push@2.0.0`（RFC 8291・VAPID）。既存の日次処理は変更していない。
+- 既定は無効（`OTUGE_PUSH_MODE` 未設定）。通常の通知は `OTUGE_PUSH_LIVE_USER_IDS`、テスト通知は `OTUGE_PUSH_TEST_USER_IDS`（UUIDのみ）で限定して有効にする。1人3端末、登録は60秒10回まで。テスト送信は専用トークン `OTUGE_INTERNAL_PUSH_TEST_TOKEN` で認証し、既定は送らない確認だけ。
+- 検証: Deno単体テスト、pgTAP、ローカルEdge Runtimeでの結合テスト（`push_smoke.py`、模擬送信）。実際のPushサービスへの送信・実機受信・クラウド反映は未実施。
+- 反映手順・VAPID鍵の作り方・実機検証・緊急停止・Phase 2の方針・FEへの引き継ぎは [Web Push](../../docs/web-push.md)。反映は `0010` → `otuge-api`・`otuge-push-test` → Secrets（VAPID 3項目・テスト用トークン → 対象者の2リスト → 最後に `OTUGE_PUSH_MODE`）の順。`otuge-dispatch` は内部認証を共通部品に移しただけで判定は同じ。
+
+### 同じ予約の確定の同時送信
+
+- `0013_avatar_validation_lease.sql` で、確定時のGVRM検証を予約ごとに1件だけにした。検証の前に `claim_avatar_validation` で「検証中」の権利（`avatar_validation_leases`、トークン付き・最長150秒）をDBで取り、ほかの確定は `409 { code: "avatar_validation_in_progress" }` を返す。登録・解除・権利の返却はトークンを確かめる関数（`finish_avatar_upload_leased`・`release_avatar_upload_leased`・`drop_avatar_validation_lease`）で行う。Storageを読む間はDBのトランザクションを持たない。
+- 期限の根拠: Edge Functionsは150秒応答がないと `504` を返す（request idle timeout）。ローカルの計測では、展開後150 MiBのDEFLATEの検証が約0.65秒。検証のStorage読み取りは1回あたり15秒（範囲）・60秒（DEFLATE本体）で打ち切る。
+- `reserve_avatar_upload`（0012）を置き換え、検証中の予約は30分を過ぎても外さないようにした（それ以外は0012と同じ）。
+- **反映の順序**: `0009` → `0012` → `0013` → `otuge-api`。`0013` だけを先に適用しても、旧 `otuge-api` は新しい関数を使わないので動作は変わらない。新しい `otuge-api` を `0013` より先に反映すると、確定がすべて `503` になる。
+- 既知の制約: 24時間の回収（`collect_fortune_garbage`）は権利を見ずに24時間を過ぎた未確定の予約を消す。24時間放置した予約をちょうど回収の時刻に確定した場合だけ、確定が `404` になる（登録されずにファイルだけ消えることはない）。
+- 検証: pgTAP（`avatar_validation_lease.test.sql`）と結合テスト（`avatar_validation_lease_smoke.py`: 8件同時の確定で検証1回、Storage停止時の `503` と権利の返却、ワーカー停止後の期限経過での復旧、利用者の独立）。
+
 ### 実装と仕様の食い違い（要対応）
 
 - 性別・生年月日の必須化（D-13）は2026-12-12に決定し、`feat/profile-llm-consent`（`0006_profile_llm_consent.sql`）で仕様・BE・FEをそろえた（マージ前はDraft PR）。
@@ -162,10 +200,10 @@ Supabaseへの反映は `issy-088` が手動で行う。Gitにマージされて
 - `shun-god` のGVRM変換実装（PR #35、CC0素体）を使う。本人のPLYは端末内で変換し、送信しない。
 - ポーズは `otuge-static-pose-v1` 形式の静止ポーズJSONで扱う。FBXは開発時にポーズを抽出する素材として使い、スマホへ生のFBXを配信しない。
 - 静止ポーズJSONはSupabase DBに格納し、`GET /fortunes/latest` の応答に含める。カメラ設定と背景IDも渡す。
-- 背景はポーズごとに事前指定する。アバターを透過で描画し、FEで背景と合成する。
+- 背景はFEに組み込んだ6種類の抽象背景から、オツゲIDをもとに背景画像と切り出し位置を決める（2026-12-12 PO決定。PR #72 の ab2e7e0）。同じオツゲは別端末でも同じ背景。選択結果はDBに保存しない。**FEの実装は PR #72（2026-12-12 時点で未マージ）**。マージ・配信までは、FEは従来どおり `backgroundId` の解決表（既定のグラデーション）で描画する。`backgroundId` はDB・APIの互換のため残す。アバターを透過で描画し、FEで背景と合成する。
 - チェキ全体は幅88:高さ108、写真面は幅77:高さ79。上・左右の白枠は各5.5、下は23.5。FEはAPI指定のカメラと描画寸法を維持する。透過画像全体を縦横比を保って770×790pxの写真面中央に収め、余白には背景を表示する。合成済み画像をチェキ表示とPNG保存に使う。
 - ポーズはデザイナーの希望で最低8種類。既存FBXのフレームを制作時に選ぶ。ポーズ数は固定しない。
-- 1つの静止ポーズに複数の予言原案・背景・時間帯（シチュエーション）を用意する。素材の `poseId` とシチュエーションの `scenarioId` を区別する（2026-12-10 決定）。
+- 1つの静止ポーズに複数の予言原案・時間帯・カメラ（シチュエーション）を用意できる。正式素材は仮納品の8ポーズを1ポーズ1シチュエーションで開始する（2026-12-12 PO決定）。素材の `poseId` とシチュエーションの `scenarioId` を区別する（2026-12-10 決定）。
 
 ### 検証の結果
 
@@ -177,6 +215,7 @@ Supabaseへの反映は `issy-088` が手動で行う。Gitにマージされて
 ### 未完了
 
 - FEの描画実装（#28）。型とfixtureは[ポーズの描画データ契約](contracts/pose-render.md)と `contracts/fixtures/` を使う
+- FEの静止ポーズ適用を、VRM 0.x の分身向けの変換（[適用規則](contracts/pose-render.md#静止ポーズの適用座標系とvrmのバージョン)、2026-12-12 に契約へ追記）に合わせる（`shun-god`）。`renderStill.ts` は以前の契約どおり変換なしで適用しているため、本番のCC0素体（VRM 0.0）では全ポーズが崩れる（開発用Aポーズが両腕を上げたY字になる）
 - 正式なポーズの選定と登録（ポーズ数は固定しない。「手作りお告げ.pdf」にないポーズも追加する）
 - 異なる人物のGVRM・スマホ実機での確認
 - 派生ポーズデータ（FBXから抽出したJSON）の利用条件の確認
@@ -205,4 +244,4 @@ Supabaseへの反映は `issy-088` が手動で行う。Gitにマージされて
 - D-02（決定）: 配信停止中・翌日再開待ちの間は最新のオツゲを表示しない。停止前に公開されたオツゲは、再開後も再表示しない（再開日以降は新しい結果が公開されるまで公開待ち）。公開済みデータは内部に保持する。BEは配信世代で判定する（停止のたびに `user_delivery_states.generation` が進み、公開枠の `fortune_slots.generation` が一致する結果だけを最新として返す）。
 - 配信停止・再開（`PUT /delivery`、`0004_delivery_control.sql`）は実装済み（`feat/15-delivery-control`、マージ前はDraft PR）。日次生成とCronによる復旧は未実装。
 - D-03〜D-13 のうち未決のものは[仕様](spec.md#未決事項と推奨案)を参照する。
-- PWA通知、Calendar、PC事前描画は追加目標。必須経路の依存にしない。
+- PWA通知、Calendar、PC事前描画は追加目標。必須経路の依存にしない。Web Push は Phase 1（購読管理・テスト送信）を実装済み、日次公開との統合は未実装（[Web Push](../../docs/web-push.md)）。
