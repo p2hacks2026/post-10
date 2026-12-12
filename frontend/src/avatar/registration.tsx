@@ -29,6 +29,18 @@ interface RegistrationAttempt {
   requestKey: string
   upload?: AvatarUpload
   stored?: boolean
+  restarted: boolean
+}
+
+const uploadLimits = {
+  avatar_upload_limit: {
+    minutes: 30,
+    message: '未完了のアップロードがあるため、30分ほど待ってからもう一度お試しください。'
+  },
+  avatar_attempt_limit: {
+    minutes: 60,
+    message: '短時間に登録を繰り返したため、1時間ほど待ってからもう一度お試しください。'
+  }
 }
 
 export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
@@ -51,6 +63,8 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
   const [error, setError] = useState('')
   const [converting, setConverting] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [waitMinutes, setWaitMinutes] = useState(0)
+  const [recovery, setRecovery] = useState<'retry' | 'restart' | 'forbidden' | 'stop'>('retry')
   const [activeAvatar, setActiveAvatar] = useState(avatar)
   const [saved, setSaved] = useState(false)
   const iframe = useRef<HTMLIFrameElement>(null)
@@ -59,6 +73,7 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
   const submitting = useRef(false)
   const mounted = useRef(false)
   const busy = converting || saving
+  const disabled = busy || waitMinutes > 0
   const mode = useGPU ? 'GPU' : 'CPU'
   const currentPreview = gvrm && request?.fitArms === fitArms && request.useGPU === useGPU
   const registerLabel = embedded
@@ -69,6 +84,16 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
+
+  useLayoutEffect(() => {
+    if (!waitMinutes) return
+    const timer = window.setTimeout(() => {
+      setWaitMinutes(0)
+      setError('')
+      setStatus('登録を再試行できます。')
+    }, waitMinutes * 60_000)
+    return () => window.clearTimeout(timer)
+  }, [waitMinutes])
 
   useLayoutEffect(() => {
     if (!request) return
@@ -134,6 +159,7 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
   }, [request])
 
   function chooseFile(selected: File | null) {
+    setRecovery('retry')
     setGvrm(null)
     attempt.current = null
     setRequest(null)
@@ -149,7 +175,8 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
   }
 
   function startConversion() {
-    if (!file || busy) return
+    if (!file || disabled) return
+    setRecovery('retry')
     setGvrm(null)
     attempt.current = null
     setError('')
@@ -164,13 +191,16 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
     setStatus('変換をキャンセルしました。同じPLYで再試行できます。')
   }
 
-  async function register() {
-    if (!gvrm || !currentPreview || submitting.current || busy) return
+  async function register(restart = false) {
+    if (!gvrm || !currentPreview || submitting.current || disabled || recovery === 'stop') return
     submitting.current = true
     setSaving(true)
     setError('')
+    setRecovery('retry')
+    let stage: 'start' | 'storage' | 'finish' = 'start'
     try {
-      const pending = attempt.current ??= { requestKey: crypto.randomUUID() }
+      if (restart) attempt.current = null
+      const pending = attempt.current ??= { requestKey: crypto.randomUUID(), restarted: restart }
       if (!pending.upload) {
         setStatus('アップロードを予約しています…')
         pending.upload = await api.startAvatarUpload({
@@ -179,11 +209,13 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
       }
       if (!mounted.current) return
       if (!pending.stored) {
+        stage = 'storage'
         setStatus('GVRMをアップロードしています…')
         await api.uploadAvatar(pending.upload, gvrm)
         pending.stored = true
       }
       if (!mounted.current) return
+      stage = 'finish'
       setStatus('登録を確定しています…')
       const { avatarId } = await api.finishAvatarUpload(pending.upload.uploadId)
       if (!mounted.current) return
@@ -196,6 +228,7 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
       setStatus(activeAvatar ? '分身を差し替えました。' : '分身を登録しました。')
     } catch (failure) {
       if (!mounted.current) return
+      setStatus('')
       if (failure instanceof ApiError) {
         if (failure.status === 401) {
           chooseFile(null)
@@ -203,9 +236,32 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
           return
         }
         const { code, fieldErrors } = failure.payload
+        if (stage === 'start' && failure.status === 429 &&
+          (code === 'avatar_upload_limit' || code === 'avatar_attempt_limit')) {
+          setWaitMinutes(uploadLimits[code].minutes)
+          setError(uploadLimits[code].message)
+          return
+        }
+        if (stage === 'finish' && failure.status === 404) {
+          const restarted = attempt.current?.restarted
+          attempt.current = null
+          setRecovery(restarted ? 'stop' : 'restart')
+          setError(restarted
+            ? '予約を再度確認できませんでした。時間をおいてから、ファイルを選び直してください。'
+            : 'アップロードの予約が無効になりました。変換した分身のまま予約からやり直せます。')
+          return
+        }
+        if (stage === 'storage' && failure.status === 403) {
+          // A denied write alone cannot distinguish a released reservation from a permissions issue.
+          setRecovery('forbidden')
+          setError('アップロードが許可されませんでした。ログイン状態や権限を確認してください。' +
+            (attempt.current?.restarted
+              ? '解決しない場合は時間をおいて画面を開き直してください。'
+              : '予約が無効になった場合は、変換した分身のまま予約からやり直せます。'))
+          return
+        }
         if (code === 'avatar_object_missing' && attempt.current) {
           attempt.current.stored = false
-          setStatus('')
           setError('アップロードしたGVRMを確認できませんでした。「登録を再試行」を押して送信し直してください。')
           return
         }
@@ -217,7 +273,6 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
           return
         }
       }
-      setStatus('')
       setError('登録を確認できませんでした。通信状態を確認し、「登録を再試行」を押してください。')
     } finally {
       submitting.current = false
@@ -228,13 +283,13 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
   const conversionOptions = (
     <div className="avatar-setup__options">
       <label htmlFor={modeId}>変換方式</label>
-      <select id={modeId} value={mode} disabled={busy}
+      <select id={modeId} value={mode} disabled={disabled}
         onChange={event => setUseGPU(event.currentTarget.value === 'GPU')}>
         <option value="GPU">GPU</option>
         <option value="CPU">CPU</option>
       </select>
       <label className="avatar-setup__correction">
-        <input type="checkbox" checked={fitArms} disabled={busy}
+        <input type="checkbox" checked={fitArms} disabled={disabled}
           onChange={event => setFitArms(event.currentTarget.checked)} />
         腕の位置を自動補正する（おすすめ）
       </label>
@@ -259,7 +314,7 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
             </ol>
           </details>}
 
-          <input id={inputId} className="avatar-setup__input" type="file" accept=".ply" disabled={busy} onChange={event => {
+          <input id={inputId} className="avatar-setup__input" type="file" accept=".ply" disabled={disabled} onChange={event => {
             chooseFile(event.currentTarget.files?.[0] ?? null)
             event.currentTarget.value = ''
           }} />
@@ -295,7 +350,7 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
         <>
           <p className="avatar-setup__text">ドラッグで回転し、ピンチやスクロールで拡大できます。腕の見え方が気になる場合は、自動補正を切り替えて変換し直してください。</p>
           {!currentPreview && <p className="avatar-setup__text">変更した設定で変換すると登録できます。</p>}
-          <button type="button" className="avatar-setup__secondary" disabled={busy} onClick={startConversion}>
+          <button type="button" className="avatar-setup__secondary" disabled={disabled} onClick={startConversion}>
             再度変換しなおす
           </button>
         </>
@@ -306,9 +361,14 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
           {fromSettings ? '登録情報へ戻る' : 'オツゲへ進む'}
         </ForwardLink>
       )}
-      {!saved && gvrm && (
-        <ForwardButton type="button" disabled={busy || !currentPreview} onClick={() => void register()}>
-          {attempt.current && error ? '登録を再試行' : registerLabel}
+      {!saved && gvrm && recovery === 'forbidden' && !attempt.current?.restarted && (
+        <button type="button" className="avatar-setup__secondary" disabled={disabled || !currentPreview}
+          onClick={() => void register(true)}>予約からやり直す</button>
+      )}
+      {!saved && gvrm && recovery !== 'stop' && (
+        <ForwardButton type="button" disabled={disabled || !currentPreview} onClick={() => void register(recovery === 'restart')}>
+          {waitMinutes ? '登録までお待ちください' : recovery === 'restart' ? '予約からやり直す'
+            : attempt.current && !saving ? '登録を再試行' : registerLabel}
         </ForwardButton>
       )}
       {!saved && !gvrm && (!embedded || file) && (

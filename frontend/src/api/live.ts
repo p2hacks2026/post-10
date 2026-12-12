@@ -46,6 +46,16 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
         // A retry after a lost response can find the same reserved object already stored.
         if ('code' in error && ['KeyAlreadyExists', 'ResourceAlreadyExists'].includes(String(error.code))) return
         if (/^(the resource|asset) already exists\.?$/i.test(error.message)) return
+        // Storage may report the service status in statusCode alongside HTTP 400.
+        const serviceStatus = Number(error.statusCode)
+        const code = 'code' in error ? error.code : error.statusCode
+        if (error.status === 401 || serviceStatus === 401 ||
+          code === 'InvalidJWT' || code === 'ExpiredToken') {
+          throw new ApiError(401, { code: 'unauthenticated' })
+        }
+        if (error.status === 403 || serviceStatus === 403) {
+          throw new ApiError(403, { code: 'storage_forbidden' })
+        }
         throw error
       },
       async download(ref, signal) {
