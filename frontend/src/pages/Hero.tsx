@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router'
-import heroImage from '../assets/figma/hero-image.png'
+import heroTop from '../assets/hero/hero-top.jpg'
 import logoHero from '../assets/figma/logo-hero.svg'
 import { useRuntime } from '../api/runtime'
 import { AppLink } from '../components/AppLink'
-import { AboutCollage, HeroTopOverlay, HowToPhone, HowToScan } from './HeroArt'
+import { AboutCollage, HowToPhone, HowToScan } from './HeroArt'
 import './Hero.css'
 
 const EXPAND_MS = 650
@@ -130,10 +130,7 @@ function EntryActions({ label }: { label: string }) {
 export function Hero() {
   return (
     <div className="hero">
-      <div className="hero__top">
-        <img className="hero__image" src={heroImage} width={1024} height={683} alt="" />
-        <div className="hero__top-frame" aria-hidden="true"><HeroTopOverlay /></div>
-      </div>
+      <img className="hero__image" src={heroTop} width={804} height={1062} alt="" />
 
       <section className="hero__intro">
         <h1 className="hero__logo"><img src={logoHero} width={152} height={33} alt="OTUGE" /></h1>

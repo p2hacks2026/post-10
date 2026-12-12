@@ -1,6 +1,4 @@
 import type { CSSProperties, ReactNode } from 'react'
-import heroOverlay from '../assets/hero/hero-overlay.jpg'
-import heroOverlayMask from '../assets/hero/hero-overlay-mask.svg'
 import aboutOcean from '../assets/hero/about-ocean.jpg'
 import aboutOceanMask from '../assets/hero/about-ocean-mask.svg'
 import aboutOceanFrame from '../assets/hero/about-ocean-frame.svg'
@@ -58,17 +56,6 @@ function Masked({ box, mask, children }: { box: Box, mask: string, children: Rea
     <div className="hero-art__mask" style={{ ...boxStyle(box), maskImage: `url("${mask}")` }}>
       {children}
     </div>
-  )
-}
-
-/** 最上部の写真に重ねる、オツゲ画面のスクリーンショット（Mask group 255:200） */
-export function HeroTopOverlay() {
-  return (
-    <Masked box={{ x: 0, y: 0, w: 402, h: 531 }} mask={heroOverlayMask}>
-      <div className="hero-art__crop" style={boxStyle({ x: -72, y: -40, w: 558, h: 571 })}>
-        <img className="hero-art__cropped" src={heroOverlay} alt="" style={{ left: 0, top: '-63.55%', width: '100%', height: '211.71%' }} />
-      </div>
-    </Masked>
   )
 }
 
