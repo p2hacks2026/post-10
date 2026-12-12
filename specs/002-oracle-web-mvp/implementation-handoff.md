@@ -73,6 +73,13 @@
 - 取り残し対策: 毎分の `collect_fortune_garbage` が、参照のない1時間以上前の `avatars` のファイルを削除待ちに入れる（`otuge_queue_orphan_avatar_objects`）。認証ユーザーを手動削除した後に残るファイルもこれで消える。
 - 検証: pgTAP（`avatar_upload_limit.test.sql`、模擬時計で期限切れを確認）と結合テスト（`avatar_upload_limit_smoke.py`: 同時予約・STORE/DEFLATE、`avatar_upload_race_smoke.py`: 送信中の期限切れ・確定との競合）。Storageの挙動はローカルの storage-api v1.106.5 で確認した（クラウドのStorageの版は未確認）。
 
+### 新規アップロード予約の回数制限（PR作成時点ではDraft）
+
+- `0011_avatar_upload_attempts.sql` で、新しく成立したアップロード予約を利用者ごとに直近1時間20件までにした。記録表 `avatar_upload_attempts`（利用者と時刻だけ）に1件ずつ残し、`reserve_avatar_upload` の中で未確定2件の判定の後に数える。超えると `429 { code: "avatar_attempt_limit" }`。ログは件数だけの `[otuge-api] avatar_attempt_limit_reached:attempts=…`。規則は [API契約](contracts/api.md#アップロード予約の上限)。
+- `0011` は `0009` だけを前提にする（`0010` には依存しない）。`reserve_avatar_upload` は引数を2つ追加して置き換えた（既定値付きのため、`0009` 用の `otuge-api` からの呼び出しもそのまま動き、既定の20件・1時間が適用される）。`collect_fortune_garbage` も置き換え、24時間を過ぎた記録を消す。
+- **反映の順序**: `0009` → `0011` → `otuge-api`（この順で続けて行う）。`otuge-dispatch` の再反映は不要。#71 の `otuge-api` が動いている間に `0011` を適用すると、回数上限を超えた開始は `429` ではなく `503` になる（旧コードは `attempt_limit` を知らないため）。現在のクラウドの `otuge-api`（46cd0e4）は予約関数を使わないので影響しない。
+- 検証: pgTAP（`avatar_attempt_limit.test.sql`）と結合テスト（`avatar_attempt_limit_smoke.py`）。
+
 ### 実装と仕様の食い違い（要対応）
 
 - 性別・生年月日の必須化（D-13）は2026-12-12に決定し、`feat/profile-llm-consent`（`0006_profile_llm_consent.sql`）で仕様・BE・FEをそろえた（マージ前はDraft PR）。
