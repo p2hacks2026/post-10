@@ -1,0 +1,390 @@
+// 納品物（pose-authoring の npm run pack が作るフォルダ）から、public.pose_versions に登録するSQLを作る。
+// 外部依存なし（Node.js 22 以上）。DBには接続しない。
+//
+// 仕様: specs/002-oracle-web-mvp/contracts/pose-render.md「正式なポーズの一括登録」
+// 検査の規則は spikes/pose-authoring/src/manifest.mjs（validateManifest）を共有し、ここでは二重に持たない。
+// ここで追加するのは、納品フォルダの扱い（外のファイルを読まない・検証記録・背景画像）と、SQLの生成だけ。
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { validateManifest } from '../../spikes/pose-authoring/src/manifest.mjs';
+
+/** FEに最初から入っている背景（画像なしで描ける）。frontend/src/avatar/renderStill.ts の backgrounds と合わせる */
+export const BUILTIN_BACKGROUNDS = new Set(['bg_dev_gradient']);
+export const FORMAL_MIN_AVATARS = 2;
+const BG_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
+const ID_RE = /^[a-z0-9_]{1,64}$/;
+
+export class DeliveryError extends Error {
+  constructor(errors, warnings = []) {
+    super(errors.join('\n'));
+    this.errors = errors;
+    this.warnings = warnings;
+  }
+}
+
+/** dir の中（シンボリックリンクをたどった先も dir の中）にあるファイルだけを返す。外なら null。 */
+function insideFile(dir, rel) {
+  if (typeof rel !== 'string' || !rel || path.isAbsolute(rel) || rel.includes('\0')) return null;
+  const abs = path.resolve(dir, rel);
+  if (!abs.startsWith(dir + path.sep)) return null;
+  if (!fs.existsSync(abs)) return abs; // 無い場合は呼び出し側で「読めない」とする
+  const real = fs.realpathSync(abs);
+  return real.startsWith(dir + path.sep) ? real : null;
+}
+
+function readJsonFile(file, label) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (err) { throw new Error(`${label} を読めません: ${err.code ?? err.message}`); }
+  try { return { value: JSON.parse(text), bytes: Buffer.from(text) }; } catch (err) { throw new Error(`${label} がJSONとして正しくありません: ${err.message}`); }
+}
+
+/**
+ * 納品フォルダを読み、検査して、登録する行を決める。
+ * @param {string} manifestFile 納品フォルダの pose-manifest.json
+ * @param {object} [o]
+ * @param {boolean} [o.allowProvisional] 仮納品・検証記録なしを受け付ける（すべて配信対象外にする）
+ * @param {string[]} [o.knownBackgrounds] FEに組み込み済みの背景ID（画像が納品物に無くても不足としない）
+ * @returns {{ rows, warnings, summary, digest, deliveryMode }}
+ * @throws {DeliveryError} エラーが1件でもあれば（SQLは作らない）
+ */
+export function planDelivery(manifestFile, o = {}) {
+  const errors = [], warnings = [];
+  const dir = fs.realpathSync(path.dirname(path.resolve(manifestFile)));
+  const hash = crypto.createHash('sha256');
+  const add = (label, bytes) => { hash.update(`${label}\0${bytes.length}\0`); hash.update(bytes); };
+
+  // 1) pose-manifest.json と静止ポーズJSON（納品フォルダの中だけを読む）
+  let manifest;
+  try {
+    const r = readJsonFile(path.join(dir, path.basename(manifestFile)), 'pose-manifest.json');
+    manifest = r.value; add('pose-manifest.json', r.bytes);
+  } catch (err) { throw new DeliveryError([err.message]); }
+  const poseFiles = new Map();
+  const readPose = (rel) => {
+    const file = insideFile(dir, rel);
+    if (!file) throw new Error('納品フォルダの外を指しています（相対パスで poses/ の中を指定してください）');
+    if (!fs.existsSync(file)) throw new Error('ファイルがありません');
+    const r = readJsonFile(file, rel);
+    poseFiles.set(rel, r.bytes);
+    return r.value;
+  };
+  const v = validateManifest(manifest, readPose);
+  errors.push(...v.errors);
+  warnings.push(...v.warnings);
+  for (const rel of [...poseFiles.keys()].sort()) add(`pose:${rel}`, poseFiles.get(rel));
+
+  // 2) 検証記録（check-results.json）と納品の種別
+  let deliveryMode = null;
+  let checks = null;
+  const crFile = path.join(dir, 'check-results.json');
+  if (!fs.existsSync(crFile)) {
+    if (o.allowProvisional) { deliveryMode = 'unverified'; warnings.push('検証記録（check-results.json）がありません。--allow-provisional のため、すべて配信対象外で登録します'); }
+    else errors.push('検証記録（check-results.json）がありません。正式納品として扱えません（npm run pack で作った納品フォルダを指定してください。確認用に登録するだけなら --allow-provisional）');
+  } else {
+    try {
+      const r = readJsonFile(crFile, 'check-results.json');
+      add('check-results.json', r.bytes);
+      checks = r.value;
+    } catch (err) { errors.push(err.message); }
+    if (checks) {
+      const mode = checks.deliveryMode;
+      const n = checks.avatarsVerified;
+      if (mode === 'formal') {
+        if (!(Number.isInteger(n) && n >= FORMAL_MIN_AVATARS)) errors.push(`検証記録の種別は正式納品ですが、検証した分身が ${n ?? '不明'} 人分です（${FORMAL_MIN_AVATARS}人分以上が必要）`);
+        else deliveryMode = 'formal';
+      } else if (mode === 'provisional') {
+        if (o.allowProvisional) { deliveryMode = 'provisional'; warnings.push(`仮納品（分身 ${n ?? '不明'} 人分で検証）です。--allow-provisional のため、すべて配信対象外で登録します`); }
+        else errors.push(`仮納品（検証不足、分身 ${n ?? '不明'} 人分）は登録しません。確認用に配信対象外で登録するなら --allow-provisional を付けてください`);
+      } else {
+        errors.push('検証記録に納品の種別（deliveryMode）がありません。古い形式の納品物は正式納品として扱えません（pose-authoring の最新版で npm run pack をやり直してください。確認用なら --allow-provisional）');
+        if (o.allowProvisional) { errors.pop(); deliveryMode = 'unverified'; warnings.push('検証記録に納品の種別がありません。--allow-provisional のため、すべて配信対象外で登録します'); }
+      }
+    }
+  }
+  const resultsById = new Map();
+  if (checks && Array.isArray(checks.results)) for (const r of checks.results) if (r && typeof r.id === 'string') resultsById.set(r.id, r);
+
+  // 3) 背景画像
+  const known = new Set(o.knownBackgrounds ?? []);
+  for (const id of known) if (!ID_RE.test(id)) errors.push(`--known-backgrounds の背景IDが不正です: ${id}`);
+  const bgFiles = new Map();
+  const bgStatus = (id) => {
+    if (bgFiles.has(id)) return bgFiles.get(id);
+    let st;
+    if (BUILTIN_BACKGROUNDS.has(id)) st = { kind: 'builtin' };
+    else if (known.has(id)) st = { kind: 'known' };
+    else {
+      const f = BG_EXTS.map((e) => insideFile(dir, `backgrounds/${id}${e}`)).find((x) => x && fs.existsSync(x));
+      st = f ? { kind: 'delivered', file: path.basename(f) } : { kind: 'missing' };
+    }
+    bgFiles.set(id, st);
+    return st;
+  };
+
+  if (errors.length) throw new DeliveryError(errors, warnings);
+
+  // 4) 行ごとの配信対象の判定（理由を記録）
+  const licenseOf = new Map(manifest.poses.map((p) => [p.poseId, p.licenseStatus]));
+  const rows = v.rows.map((r, i) => {
+    const reasons = [];
+    const s = manifest.scenarios[i];
+    if (!s.active) reasons.push('manifest で active: false');
+    if (licenseOf.get(r.display_settings.poseId) !== 'confirmed') reasons.push('出典未確認（licenseStatus が confirmed ではない）');
+    if (deliveryMode !== 'formal') reasons.push(deliveryMode === 'provisional' ? '仮納品' : '検証記録なし');
+    const bg = bgStatus(r.display_settings.backgroundId);
+    if (bg.kind === 'missing') reasons.push(`背景画像なし（${r.display_settings.backgroundId}）`);
+    if (deliveryMode === 'formal') {
+      const cr = resultsById.get(`${r.pose_id}_r${r.revision}`);
+      const avatars = Array.isArray(cr?.avatars) ? cr.avatars : [];
+      if (!cr) errors.push(`${r.pose_id} rev${r.revision}: 検証記録にこのシナリオの描画結果がありません（manifest を納品後に書き換えた可能性。npm run pack をやり直してください）`);
+      else if (avatars.length < FORMAL_MIN_AVATARS) errors.push(`${r.pose_id} rev${r.revision}: 描画検証が ${avatars.length} 人分しかありません`);
+      else if (avatars.some((a) => a.clipped || a.empty)) reasons.push('描画検証で見切れ・写っていない分身がある');
+    }
+    return { ...r, frame_seconds: Number(r.frame_seconds.toFixed(3)), requested_active: s.active, is_active: reasons.length === 0, reasons };
+  });
+  if (errors.length) throw new DeliveryError(errors, warnings);
+
+  // 5) 同じシナリオの有効版は、入力の中で最も新しい1つだけ
+  const latestActive = new Map();
+  for (const r of rows) if (r.is_active && r.revision > (latestActive.get(r.pose_id) ?? 0)) latestActive.set(r.pose_id, r.revision);
+  for (const r of rows) if (r.is_active && r.revision < latestActive.get(r.pose_id)) { r.is_active = false; r.reasons.push(`同じシナリオの新しい有効版（rev${latestActive.get(r.pose_id)}）が入力にある`); }
+
+  for (const [id, st] of bgFiles) if (st.kind === 'missing') warnings.push(`背景 ${id} の画像が納品物（backgrounds/）にありません。これを使うシナリオは配信対象外にします（FEに組み込み済みなら --known-backgrounds ${id}）`);
+
+  const poseIds = [...new Set(rows.map((r) => r.display_settings.poseId))];
+  const summary = {
+    poses: poseIds.length,
+    scenarios: new Set(rows.map((r) => r.pose_id)).size,
+    rows: rows.length,
+    active: rows.filter((r) => r.is_active).length,
+    inactive: rows.filter((r) => !r.is_active).length,
+    inactiveReasons: countReasons(rows),
+    licensePending: manifest.poses.filter((p) => p.licenseStatus !== 'confirmed').map((p) => p.poseId),
+    backgrounds: Object.fromEntries([...bgFiles].sort()),
+    deliveryMode,
+  };
+  return { rows, warnings, summary, digest: hash.digest('hex'), deliveryMode };
+}
+
+function countReasons(rows) {
+  const m = new Map();
+  for (const r of rows) for (const x of r.reasons) m.set(x, (m.get(x) ?? 0) + 1);
+  return Object.fromEntries([...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+}
+
+// ---------------------------------------------------------------------------
+// SQL生成
+// ---------------------------------------------------------------------------
+
+/** SQLの文字列リテラル（standard_conforming_strings = on を前提にし、SQL内でも明示する）。 */
+export function sqlString(s) {
+  if (typeof s !== 'string') throw new TypeError(`文字列ではありません: ${s}`);
+  if (s.includes('\0')) throw new Error('NUL文字を含む文字列はSQLにできません');
+  return `'${s.replaceAll("'", "''")}'`;
+}
+const sqlTime = (t) => (t === null || t === undefined ? 'NULL' : `${sqlString(t)}::time`);
+const sqlNum3 = (n) => {
+  if (!Number.isFinite(n)) throw new Error(`数値ではありません: ${n}`);
+  return n.toFixed(3);
+};
+const sqlInt = (n) => {
+  if (!Number.isInteger(n)) throw new Error(`整数ではありません: ${n}`);
+  return String(n);
+};
+
+const COLS = ['pose_id', 'revision', 'asset_url', 'frame_seconds', 'description', 'draft_body', 'camera_id', 'display_settings', 'license_note', 'credit_text', 'is_active', 'window_start', 'window_end'];
+
+/** 計画（planDelivery の結果）から、1トランザクションの登録SQLを作る。同じ入力なら同じ文字列になる。 */
+export function generateSql(plan, { options = {} } = {}) {
+  const { rows, summary, digest } = plan;
+  const values = rows.map((r, i) => `  (${[
+    sqlInt(i + 1), sqlString(r.pose_id), sqlInt(r.revision), sqlString(r.asset_url), sqlNum3(r.frame_seconds),
+    sqlString(r.description), sqlString(r.draft_body), sqlString(r.camera_id),
+    `${sqlString(JSON.stringify(r.display_settings))}::jsonb`, sqlString(r.license_note), sqlString(r.credit_text),
+    r.is_active ? 'true' : 'false', sqlTime(r.window_start), sqlTime(r.window_end),
+  ].join(', ')})`).join(',\n');
+  const scenarioList = [...new Set(rows.map((r) => r.pose_id))].sort().map(sqlString).join(', ');
+  const opt = [options.allowProvisional ? '--allow-provisional' : null, options.knownBackgrounds?.length ? `--known-backgrounds ${[...options.knownBackgrounds].sort().join(',')}` : null].filter(Boolean).join(' ') || 'なし';
+  const rowNotes = rows.map((r) => `--   ${r.pose_id} rev${r.revision}（素材 ${r.display_settings.poseId}・背景 ${r.display_settings.backgroundId}）: ${r.is_active ? '配信対象' : `配信対象外（${r.reasons.join('、')}）`}`).join('\n');
+
+  return `-- オツゲ ポーズ登録SQL（scripts/poses/build-pose-sql.mjs で生成。手で編集しない）
+--
+-- 入力の指紋（sha256、pose-manifest.json・静止ポーズJSON・check-results.json）: ${digest}
+-- 納品の種別: ${summary.deliveryMode}  生成時のオプション: ${opt}
+-- 素材（poseId） ${summary.poses}件、シナリオ ${summary.scenarios}件、版（行） ${summary.rows}件
+-- 登録時に配信対象 ${summary.active}件、配信対象外 ${summary.inactive}件（DBの状態により、配信対象の行も配信対象外で入ることがある。下の説明を参照）
+${rowNotes}
+--
+-- 実行のしかた（ローカルDB。リポジトリ直下）:
+--   docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1 < <このファイル>
+-- 共有環境は Supabase の SQL Editor に全文を貼って実行する（scripts/poses/README.md）。
+--
+-- このSQLがすること（1つのトランザクション。途中で失敗したら何も変わらない）:
+--   1. 同じ素材IDの既存行と骨格データ（staticPose）が違えばエラーで中止する
+--   2. 同じシナリオID・版の既存行と内容（不変項目と時間帯）が違えばエラーで中止する
+--      （同じ内容なら何もしない＝何度実行しても同じ結果。出典・クレジットが違う場合は既存の値を残して通知する）
+--   3. 新しい行を登録する。同じシナリオの、より新しい有効な版がDBにすでにある場合は配信対象外で入れる
+--      （古い版のSQLを後から実行しても、配信中の最新版を壊さない）
+--   4. 配信対象で登録された（または登録済みで配信中の）最新版があるシナリオだけ、古い版を配信対象外にする
+--      （出典未確認・仮納品の新しい版を入れただけでは、配信中の旧版はそのまま）
+--   5. 1つのシナリオに配信対象の版が2つ以上残っていればエラーで中止する
+--   既存の行は削除しない。既存の行で変えるのは is_active だけ（4.）。
+
+BEGIN;
+
+SET LOCAL standard_conforming_strings = on;
+
+CREATE TEMP TABLE otuge_pose_import (
+  ord integer NOT NULL,
+  pose_id text NOT NULL,
+  revision integer NOT NULL,
+  asset_url text NOT NULL,
+  frame_seconds numeric(8,3) NOT NULL,
+  description text NOT NULL,
+  draft_body text NOT NULL,
+  camera_id text NOT NULL,
+  display_settings jsonb NOT NULL,
+  license_note text NOT NULL,
+  credit_text text NOT NULL,
+  is_active boolean NOT NULL,
+  window_start time NULL,
+  window_end time NULL,
+  PRIMARY KEY (pose_id, revision)
+) ON COMMIT DROP;
+
+INSERT INTO otuge_pose_import (ord, ${COLS.join(', ')}) VALUES
+${values};
+
+-- 1. 骨格データの一貫性（同じ素材IDは同じ staticPose）
+DO $otuge$
+DECLARE
+  r record;
+BEGIN
+  SELECT i.display_settings->>'poseId' AS material, p.pose_id, p.revision INTO r
+  FROM otuge_pose_import i
+  JOIN public.pose_versions p
+    ON p.display_settings->>'poseId' = i.display_settings->>'poseId'
+  WHERE p.display_settings->'staticPose' IS DISTINCT FROM i.display_settings->'staticPose'
+  ORDER BY 1, 2, 3
+  LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION '素材 % の骨格データが、登録済みの行（% rev%）と違います。骨格を直すときは新しい poseId にしてください', r.material, r.pose_id, r.revision
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  SELECT a.display_settings->>'poseId' AS material INTO r
+  FROM otuge_pose_import a
+  JOIN otuge_pose_import b
+    ON a.display_settings->>'poseId' = b.display_settings->>'poseId'
+   AND a.display_settings->'staticPose' IS DISTINCT FROM b.display_settings->'staticPose'
+  LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION '入力の中で素材 % の骨格データが一致しません', r.material USING ERRCODE = 'check_violation';
+  END IF;
+END
+$otuge$;
+
+-- 2. 同じシナリオID・版の既存行との内容の一致
+DO $otuge$
+DECLARE
+  r record;
+BEGIN
+  SELECT i.pose_id, i.revision, concat_ws(', ',
+      CASE WHEN p.asset_url IS DISTINCT FROM i.asset_url THEN 'asset_url（抽出元）' END,
+      CASE WHEN p.frame_seconds IS DISTINCT FROM i.frame_seconds THEN 'frame_seconds' END,
+      CASE WHEN p.description IS DISTINCT FROM i.description THEN 'description（説明）' END,
+      CASE WHEN p.draft_body IS DISTINCT FROM i.draft_body THEN 'draft_body（原案）' END,
+      CASE WHEN p.camera_id IS DISTINCT FROM i.camera_id THEN 'camera_id' END,
+      CASE WHEN p.display_settings IS DISTINCT FROM i.display_settings THEN 'display_settings（素材・背景・カメラ・骨格）' END,
+      CASE WHEN p.window_start IS DISTINCT FROM i.window_start OR p.window_end IS DISTINCT FROM i.window_end THEN '時間帯' END
+    ) AS cols INTO r
+  FROM otuge_pose_import i
+  JOIN public.pose_versions p USING (pose_id, revision)
+  WHERE (p.asset_url, p.frame_seconds, p.description, p.draft_body, p.camera_id, p.display_settings, p.window_start, p.window_end)
+        IS DISTINCT FROM
+        (i.asset_url, i.frame_seconds, i.description, i.draft_body, i.camera_id, i.display_settings, i.window_start, i.window_end)
+  ORDER BY i.ord
+  LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION '% rev% は登録済みで、内容が違います（%）。内容を変えるときは revision を上げてください', r.pose_id, r.revision, r.cols
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  FOR r IN
+    SELECT i.pose_id, i.revision
+    FROM otuge_pose_import i
+    JOIN public.pose_versions p USING (pose_id, revision)
+    WHERE (p.license_note, p.credit_text) IS DISTINCT FROM (i.license_note, i.credit_text)
+    ORDER BY i.ord
+  LOOP
+    RAISE NOTICE '% rev% は登録済みで、出典・クレジットが入力と違います。登録済みの値をそのまま残します', r.pose_id, r.revision;
+  END LOOP;
+END
+$otuge$;
+
+-- 3. 新しい行の登録（登録済みの版は何もしない）
+INSERT INTO public.pose_versions (${COLS.join(', ')})
+SELECT i.pose_id, i.revision, i.asset_url, i.frame_seconds, i.description, i.draft_body, i.camera_id,
+  i.display_settings, i.license_note, i.credit_text,
+  i.is_active
+    AND NOT EXISTS (SELECT 1 FROM public.pose_versions p WHERE p.pose_id = i.pose_id AND p.revision > i.revision AND p.is_active)
+    AND NOT EXISTS (SELECT 1 FROM otuge_pose_import j WHERE j.pose_id = i.pose_id AND j.revision > i.revision AND j.is_active),
+  i.window_start, i.window_end
+FROM otuge_pose_import i
+ORDER BY i.ord
+ON CONFLICT (pose_id, revision) DO NOTHING;
+
+-- 4. 版の切り替え（配信中の最新版があるシナリオだけ、古い版を配信対象外にする。is_active は不変項目ではない）
+UPDATE public.pose_versions p
+SET is_active = false
+FROM (
+  SELECT i.pose_id, max(i.revision) AS revision
+  FROM otuge_pose_import i
+  JOIN public.pose_versions v ON v.pose_id = i.pose_id AND v.revision = i.revision AND v.is_active
+  WHERE i.is_active
+  GROUP BY i.pose_id
+) w
+WHERE p.pose_id = w.pose_id
+  AND p.revision < w.revision
+  AND p.is_active;
+
+-- 5. 1つのシナリオに配信対象の版は1つまで
+DO $otuge$
+DECLARE
+  r record;
+BEGIN
+  SELECT p.pose_id, count(*) AS n INTO r
+  FROM public.pose_versions p
+  WHERE p.is_active AND p.pose_id IN (SELECT pose_id FROM otuge_pose_import)
+  GROUP BY p.pose_id
+  HAVING count(*) > 1
+  ORDER BY 1
+  LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'シナリオ % に配信対象の版が % 件あります。どの版を配信するか確認してください', r.pose_id, r.n
+      USING ERRCODE = 'check_violation';
+  END IF;
+END
+$otuge$;
+
+COMMIT;
+
+-- 確認1: 今回のシナリオの全版（is_active = t が配信対象。シナリオごとに多くて1件）
+SELECT p.pose_id AS scenario_id, p.revision, p.is_active,
+  p.display_settings->>'poseId' AS material_pose_id,
+  p.display_settings->>'backgroundId' AS background_id,
+  p.camera_id, p.window_start, p.window_end,
+  char_length(btrim(p.draft_body)) AS draft_chars,
+  octet_length(p.display_settings::text) AS display_settings_bytes
+FROM public.pose_versions p
+WHERE p.pose_id IN (${scenarioList})
+ORDER BY p.pose_id, p.revision;
+
+-- 確認2: 抽選対象（is_active）の行数。legacy は描画情報のない旧ポーズ（dev_disable_legacy_poses.sql で外せる）
+SELECT count(*) FILTER (WHERE display_settings <> '{}'::jsonb) AS active_with_render,
+  count(*) FILTER (WHERE display_settings = '{}'::jsonb) AS active_legacy
+FROM public.pose_versions
+WHERE is_active;
+`;
+}

@@ -101,5 +101,5 @@ pose_wave_0193   ─────────────┬──  scn_wave_stat
 ## BE担当側の取り込み（参考）
 
 1. zip を展開し `npm run validate -- <展開先>/pose-manifest.json` で再検査
-2. 一括登録スクリプト（[契約](../../specs/002-oracle-web-mvp/contracts/pose-render.md#正式なポーズの一括登録スクリプトは別pr)の `scripts/poses/build-pose-sql.mjs`、#6 で未実装）でSQLを作り、ローカルDBで確認してから共有環境に適用
+2. 一括登録スクリプト `scripts/poses/build-pose-sql.mjs` でSQLを作り、ローカルDBで確認してから共有環境に適用（手順は [scripts/poses/README.md](../../scripts/poses/README.md)）
 3. 背景画像を `backgroundId` で FE（`frontend/src/avatar/renderStill.ts` の背景の解決表）へ組み込む

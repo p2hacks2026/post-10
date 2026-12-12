@@ -1,6 +1,8 @@
 # BE引き継ぎ: 納品物からDB登録まで（scripts/poses/build-pose-sql.mjs に向けて）
 
-仕様の正本は [ポーズの描画データ契約](../../../specs/002-oracle-web-mvp/contracts/pose-render.md) の「正式なポーズの一括登録」。この資料は、デザイナーの納品物（`npm run pack` のzip）と仕様の対応、スクリプトに残っている処理をまとめたもの。スクリプトは未実装（#6）。
+仕様の正本は [ポーズの描画データ契約](../../../specs/002-oracle-web-mvp/contracts/pose-render.md) の「正式なポーズの一括登録」。この資料は、デザイナーの納品物（`npm run pack` のzip）と仕様の対応をまとめたもの。
+
+> **スクリプトは実装済み**（#6）: [`scripts/poses/build-pose-sql.mjs`](../../../scripts/poses/build-pose-sql.mjs)。登録の手順は [scripts/poses/README.md](../../../scripts/poses/README.md)。下の「残っている処理」は実装前の整理として残している。
 
 ## 入力（納品zip）
 
