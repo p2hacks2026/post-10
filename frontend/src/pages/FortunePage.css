@@ -21,13 +21,14 @@
   width: 100%;
   height: 100%;
 }
-/* 画面上端から本文までの空き。FortuneScene の VIEW_WIDTH : (チェキ下端0.444 + 本文までの70px相当0.08 − VIEW_TOP) */
-.fortune-stage { position: relative; aspect-ratio: 462 / 754; }
+/* 画面上端から本文までの空き。Figma 33:774 でヘッダー下端から本文まで573px（402px幅）。
+   glb では VIEW_WIDTH 0.462 : (チェキ下端0.3486（z 0.1863＋1.77°傾けた半分の高さ0.1623）＋本文までの70px相当0.08 − VIEW_TOP) と同じ比 */
+.fortune-stage { position: relative; aspect-ratio: 402 / 573; }
 /* チェキがないとき。Figma で文言はヘッダー下端から329px */
 .fortune-stage[data-short] { aspect-ratio: 462 / 378; }
 /* 生成中・公開待ち・生成失敗：チェキのステージと本文の分の高さをとり、保存ボタンを公開済みと同じ位置に置く */
 .fortune-top[data-align-save] {
-  aspect-ratio: 462 / 754;
+  aspect-ratio: 402 / 573;
   margin-bottom: var(--fortune-text-height);
 }
 
@@ -181,12 +182,12 @@
   gap: 4px;
   margin: 0;
 }
-/* 3D表示: glb の最終ポーズの写真面の中心（z≈0.264、7°傾きで x が約2.2px右）に置く。ステージに対する割合 */
+/* 3D表示: glb の最終ポーズの写真面の中心（z≈0.1653、1.77°傾きで x が約0.6px右）に置く。ステージに対する割合 */
 .fortune-stage > .fortune-photo-retry {
   position: absolute;
-  top: 65.5%;
-  left: 50.55%;
+  top: 60%;
+  left: 50.14%;
   translate: -50% -50%;
-  rotate: 7deg;
+  rotate: 1.77deg;
 }
 /* CSS のチェキは .fortune-cheki ごと傾くので、写真面の中央に置くだけでよい */
