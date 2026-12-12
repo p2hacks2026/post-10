@@ -161,19 +161,23 @@ docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1
 
 ### スクリプトの仕様
 
+実装済み（#6）: [`scripts/poses/`](../../../scripts/poses/)。登録の手順は [scripts/poses/README.md](../../../scripts/poses/README.md)。
+
 | 項目 | 内容 |
 | --- | --- |
-| 置き場所・実行 | リポジトリの `scripts/poses/build-pose-sql.mjs`（Node.js、外部依存なし）。入力と出力はgit管理外のパスを引数で受け取る |
+| 置き場所・実行 | リポジトリの `scripts/poses/build-pose-sql.mjs`（Node.js、外部依存なし）。入力と出力はgit管理外のパスを引数で受け取る（`--manifest`・`--out`）。入力はデザイナーの納品フォルダ（pose-authoring の `npm run pack`）で、その外のファイルは読まない |
 | 抽出 | 静止ポーズJSONから `format`・`coordinateSystem`・`hipsPosition`（`yRatio`・`inPlace`・`xzRatio`）・`bones` だけを取り出す。`sourceClipName` などの抽出メタ情報は捨てる |
 | 正規化 | 四元数を正規化し、数値を小数6桁に丸める。VRM 1.0 のボーン名以外は警告して除く |
-| 検証 | DBのCHECK制約と同じ規則を先に検査する（`display_settings` の全項目、`backgroundId` の形式、原案1〜120字、時間帯は両方なしか両方5分刻み、`scenarioId` と `revision` の重複、16KiB以下）。`scenarios[].poseId` が `poses` にあること |
+| 検証 | DBのCHECK制約と同じ規則を先に検査する（`display_settings` の全項目、`backgroundId` の形式、原案1〜120字、時間帯は両方なしか両方5分刻み、`scenarioId` と `revision` の重複、16KiB以下）。`scenarios[].poseId` が `poses` にあること。規則は pose-authoring の `validateManifest`（`spikes/pose-authoring/src/manifest.mjs`）を共有する |
+| 納品の種別 | 検証記録 `check-results.json` の `deliveryMode` が `formal`（内容の異なる分身2人分以上で描画検証）の場合だけ通常どおり登録する。仮納品・検証記録なしはエラー。`--allow-provisional` を付けた場合は全行を `is_active = false` で出力する。見切れのあるシナリオは `is_active = false` |
+| 背景 | `bg_dev_gradient`（FEの既定）以外の `backgroundId` は、納品物の `backgrounds/` に画像があるか、`--known-backgrounds` で指定されている必要がある。どちらもなければ、そのシナリオを `is_active = false` で出力し、警告する |
 | 出力する行 | シチュエーション1件につき `pose_versions` 1行。`pose_id` 列に scenarioId、`display_settings.poseId` に素材のID、`asset_url`・`frame_seconds`・`license_note`・`credit_text` は素材から写す |
 | 骨格データの一貫性 | 同じ `poseId` の行は同じ `staticPose` になることを、DBの既存行とも突き合わせて確認する（違えばエラー。骨格を直すときは新しい `poseId` にする） |
 | 利用条件 | 素材の `licenseStatus` が `confirmed` 以外なら、その素材を使うシチュエーションをすべて `is_active = false` で出力し、警告を表示する（配信対象にしない） |
-| 出力 | 1つのトランザクションの SQL。`INSERT ... ON CONFLICT (pose_id, revision) DO NOTHING`。何度実行しても同じ結果 |
-| 版の切り替え | `active: true` のシチュエーションは、同じ scenarioId の古い版を `is_active = false` にする文を付ける（新しい版の行が存在する場合だけ） |
+| 出力 | 1つのトランザクションの SQL。`INSERT ... ON CONFLICT (pose_id, revision) DO NOTHING`。同じ scenarioId・revision の既存行と不変項目（と時間帯）が違えばエラーで中止する（`DO NOTHING` だけで不一致を見逃さない）。何度実行しても同じ結果。同じ入力からは同じSQL（生成日時・絶対パスを含めない）。既存行は削除しない |
+| 版の切り替え | 配信対象の新しい版が登録された（DBで `is_active = true` になった）シナリオだけ、古い版を `is_active = false` にする。出典未確認・仮納品の新しい版では旧版を外さない。同じシナリオのより新しい配信中の版がDBにある場合、古い版は `is_active = false` で入れる（古いSQLの再適用で最新版を壊さない）。入力に複数の版があれば最新の有効版だけを配信対象にし、最後に「1シナリオに配信対象は1版まで」を検査する |
 | 確認用 | 末尾に、有効なポーズの一覧と `octet_length(display_settings::text)` を表示する SELECT を付ける |
-| 試験 | 正常な例・不正な例の単体テスト（Node.js の `node:test`）。試験データは架空のポーズだけを使う |
+| 試験 | 正常な例・不正な例の単体テスト（Node.js の `node:test`）と、全マイグレーションを適用した隔離DBでのテスト（任意実行）。試験データは架空のポーズだけを使う |
 
 ### 流れ
 
