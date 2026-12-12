@@ -61,8 +61,9 @@ async function drawFortune({ avatar, pose }: Fortune['render'], api: OtugeApi, s
   if (!staticPose || !camera || !backgroundId) throw new Error('Missing pose data')
   const gvrm = await api.download(avatar, signal)
   signal.throwIfAborted()
-  const { renderStill, composeStill } = await import('./renderStill')
+  const { renderStill } = await import('./renderStill')
+  const { composeStill } = await import('./composeStill')
   const transparent = await renderStill(gvrm, staticPose, camera, signal)
   signal.throwIfAborted()
-  return composeStill(transparent, backgroundId)
+  return composeStill(transparent)
 }

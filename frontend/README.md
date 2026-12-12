@@ -41,7 +41,7 @@ npm run dev
 
 ## オツゲ画面のカメラ・チェキ素材
 
-`/fortune?scenario=staticPose` を開き、「検証用GVRM」から手元の `.gvrm` を選ぶ。開発用のAポーズを適用し、グラデーション背景と合成した画像をチェキに表示する。ファイルはブラウザー内で読み込み、再読み込みすると選択を解除する。
+`/fortune?scenario=staticPose` を開き、「検証用GVRM」から手元の `.gvrm` を選ぶ。開発用のAポーズを適用し、[背景画像](src/assets/avatar-backgrounds/README.md)からランダムに選んだ1枚と合成してチェキに表示する。ファイルはブラウザー内で読み込み、再読み込みすると選択を解除する。
 
 URLで繰り返し検証する場合は、`VITE_MOCK_GVRM_URL` に同一オリジンかCORSを許可した検証用GVRMのURLを指定して起動する。ファイルを選んだ場合は選択したGVRMを使う。
 

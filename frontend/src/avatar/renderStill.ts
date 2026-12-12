@@ -3,7 +3,7 @@ import type { VRMHumanBoneName } from '@pixiv/three-vrm'
 import { PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three'
 import type { FortuneCamera, StaticPose } from '../api/types'
 import { GVRM } from './vendor/gaussian-vrm/gvrm-format/gvrm.js'
-import { drawPhoto, photo, pixelsPerMm } from './cheki'
+import { encodePng } from './composeStill'
 
 const humanoidBones = new Set<string>(VRMHumanBoneList)
 
@@ -42,12 +42,6 @@ async function sortForCapture(avatar: GVRM, signal: AbortSignal) {
   } finally {
     signal.removeEventListener('abort', abort)
   }
-}
-
-function encodePng(canvas: HTMLCanvasElement) {
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png')
-  })
 }
 
 /** 指定のポーズとカメラで、背景透過のPNGを1枚だけ描画する。 */
@@ -112,30 +106,5 @@ export async function renderStill(gvrm: Blob, pose: StaticPose, view: FortuneCam
         releaseRenderer()
       }
     }
-  }
-}
-
-const defaultBackground = ['#ffe99e', '#8178ff', '#ff009b']
-const backgrounds = new Map([['bg_dev_gradient', defaultBackground]])
-
-export async function composeStill(transparent: Blob, backgroundId: string) {
-  const image = await createImageBitmap(transparent)
-  try {
-    const canvas = document.createElement('canvas')
-    // API指定の撮影範囲を保ち、余った部分には背景だけを描く。
-    canvas.width = photo.width * pixelsPerMm
-    canvas.height = photo.height * pixelsPerMm
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('Canvas 2D is unavailable')
-    const colors = backgrounds.get(backgroundId) ?? defaultBackground
-    const gradient = context.createLinearGradient(0, 0, canvas.width, canvas.height)
-    colors.forEach((color, index) => gradient.addColorStop(index / (colors.length - 1), color))
-    context.fillStyle = gradient
-    context.fillRect(0, 0, canvas.width, canvas.height)
-    context.scale(pixelsPerMm, pixelsPerMm)
-    drawPhoto(context, image)
-    return await encodePng(canvas)
-  } finally {
-    image.close()
   }
 }

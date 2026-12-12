@@ -60,12 +60,6 @@ function formatResumeDate(date: string) {
   return `${Number(month)}月${Number(day)}日`
 }
 
-// 開発用モックで写真面に貼る仮画像
-const MOCK_PHOTO = 'data:image/svg+xml,' + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="154" height="158"><linearGradient id="g" x2="0" y2="1">'
-  + '<stop stop-color="#ffe99e"/><stop offset=".5" stop-color="#8178ff"/><stop offset="1" stop-color="#ff009b"/>'
-  + '</linearGradient><rect width="154" height="158" fill="url(#g)"/></svg>')
-
 export function FortunePage({ me, latest, onRefresh, still: stillProp = { state: 'rendering' }, saveCard: saveCardProp }: {
   me: Me
   latest: LatestFortune
@@ -79,8 +73,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   const [mockRenderFailed, setMockRenderFailed] = useState(__ALLOW_MOCK__ && mockScenario === 'renderFailed')
   const baseStill: Still = mockRenderFailed ? { state: 'failed', retry: () => setMockRenderFailed(false) }
     : __ALLOW_MOCK__ && mockScenario === 'imageFailed' ? { state: 'ready', url: MOCK_BROKEN_PHOTO }
-    : __ALLOW_MOCK__ && stillProp.state === 'rendering' && (mockScenario === 'published' || mockScenario === 'saveFailed')
-      ? { state: 'ready', url: MOCK_PHOTO } : stillProp
+    : stillProp
   const photoUrl = baseStill.state === 'ready' ? baseStill.url : null
   const [photoLoad, setPhotoLoad] = useState<{ url: string | null; status: PhotoLoadStatus }>({
     url: photoUrl, status: 'loading'
