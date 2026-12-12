@@ -2,8 +2,8 @@ import { type ComponentProps, type ComponentType, lazy, Suspense, useEffect, use
 import { useRuntime } from '../api/runtime'
 import { PushPrompt } from '../push/PushControls'
 import type { LatestFortune, Me } from '../api/types'
-import { captureFallbackCheki, exportCard } from '../avatar/exportCard'
-import { SaveCardButton } from '../components/SaveCardButton'
+import { captureFallbackCheki, createCardFile, downloadCard } from '../avatar/exportCard'
+import { CardActions } from '../components/CardActions'
 import { DeliveryControls } from '../delivery/DeliveryControls'
 import type { FortuneScene as FortuneSceneComponent } from './FortuneScene'
 import './FortunePage.css'
@@ -61,12 +61,6 @@ function formatResumeDate(date: string) {
   return `${Number(month)}月${Number(day)}日`
 }
 
-// 開発用モックで写真面に貼る仮画像
-const MOCK_PHOTO = 'data:image/svg+xml,' + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="154" height="158"><linearGradient id="g" x2="0" y2="1">'
-  + '<stop stop-color="#ffe99e"/><stop offset=".5" stop-color="#8178ff"/><stop offset="1" stop-color="#ff009b"/>'
-  + '</linearGradient><rect width="154" height="158" fill="url(#g)"/></svg>')
-
 export function FortunePage({ me, latest, onRefresh, still: stillProp = { state: 'rendering' }, saveCard: saveCardProp }: {
   me: Me
   latest: LatestFortune
@@ -80,8 +74,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   const [mockRenderFailed, setMockRenderFailed] = useState(__ALLOW_MOCK__ && mockScenario === 'renderFailed')
   const baseStill: Still = mockRenderFailed ? { state: 'failed', retry: () => setMockRenderFailed(false) }
     : __ALLOW_MOCK__ && mockScenario === 'imageFailed' ? { state: 'ready', url: MOCK_BROKEN_PHOTO }
-    : __ALLOW_MOCK__ && stillProp.state === 'rendering' && (mockScenario === 'published' || mockScenario === 'saveFailed')
-      ? { state: 'ready', url: MOCK_PHOTO } : stillProp
+    : stillProp
   const photoUrl = baseStill.state === 'ready' ? baseStill.url : null
   const [photoLoad, setPhotoLoad] = useState<{ url: string | null; status: PhotoLoadStatus }>({
     url: photoUrl, status: 'loading'
@@ -132,12 +125,12 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
     setPhotoLoad(current => current.url === url ? { url, status } : current)
   }
 
-  async function saveDisplayedCard() {
+  async function getDisplayedCard() {
     const body = bodyRef.current
     const image = fallbackPhoto.current
     const capture = image ? () => captureFallbackCheki(image) : captureScene.current
     if (!fortune || !body || !capture) throw new Error('The displayed card is unavailable')
-    await exportCard(body, fortune.targetDate, () => {
+    return createCardFile(body, fortune.targetDate, () => {
       if (bodyRef.current !== body || fallbackPhoto.current !== image ||
           (!image && captureScene.current !== capture)) throw new Error('The displayed card changed')
       return capture()
@@ -146,7 +139,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
 
   const saveCard = __ALLOW_MOCK__ && mockScenario === 'saveFailed'
     ? () => new Promise<void>((_, reject) => setTimeout(() => reject(new Error('mock save failed')), 800))
-    : saveCardProp ?? saveDisplayedCard
+    : saveCardProp ?? (async () => downloadCard(await getDisplayedCard()))
 
   async function run(action: () => Promise<unknown>) {
     setPending(true)
@@ -261,8 +254,8 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
       )}
       {/* US-12: 停止中・再開待ち以外は表示し、画像の読み込みと現像が終わるまで無効にする */}
       {!stopped && still.state !== 'unavailable' && (
-        <SaveCardButton className="fortune-button fortune-save"
-          onSave={fortune && photoStatus === 'loaded' && developed ? saveCard : undefined} />
+        <CardActions key={fortune?.id} ready={!!fortune && photoStatus === 'loaded' && developed}
+          body={fortune?.body ?? ''} onSave={saveCard} getFile={getDisplayedCard} />
       )}
       {actionError && <p className="fortune-message" role="alert">操作に失敗しました。もう一度試してください。</p>}
     </div>

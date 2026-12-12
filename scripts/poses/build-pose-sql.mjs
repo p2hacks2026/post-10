@@ -5,15 +5,15 @@
 //   node scripts/poses/build-pose-sql.mjs --manifest <納品フォルダ>/pose-manifest.json --out <出力先>/register-poses.sql
 // オプション:
 //   --validate-only                SQLを出力せず入力を検査する
-//   --allow-provisional            仮納品・検証記録なしの納品物も受け付ける（すべて配信対象外で登録）
-//   --known-backgrounds a,b        FEに組み込み済みの背景ID（納品物に画像が無くても不足としない）
+//   --allow-provisional            確認用の登録。仮納品・検証記録なしも受け付け、正式納品の形式でも新しく登録する全行を配信対象外にする
+//   --known-backgrounds a,b        以前の背景方式の指定。互換のため受け付けるが、結果は変わらない（背景はFEの抽象背景）
 //   --force                        出力先のファイルがすでにあっても上書きする
 // 手順書: scripts/poses/README.md
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { planDelivery, generateSql, DeliveryError } from './pose-sql.mjs';
+import { planDelivery, generateSql, deliveryModeLabel, DeliveryError } from './pose-sql.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const USAGE = '使い方: node scripts/poses/build-pose-sql.mjs --manifest <納品フォルダ>/pose-manifest.json (--validate-only | --out <出力先>.sql) [--allow-provisional] [--known-backgrounds bg_a,bg_b] [--force]';
@@ -77,18 +77,15 @@ function main() {
   const s = plan.summary;
   const bg = Object.entries(s.backgrounds);
   const lines = [
-    `納品の種別: ${{ formal: '正式納品', provisional: '仮納品（すべて配信対象外）', unverified: '検証記録なし（すべて配信対象外）' }[s.deliveryMode]}`,
+    `納品の種別: ${deliveryModeLabel(s)}`,
     `ポーズ（素材）: ${s.poses}件`,
     `シナリオ: ${s.scenarios}件（版 ${s.rows}件）`,
     `配信対象の予定: ${s.active}件`,
     `配信対象外: ${s.inactive}件${s.inactive ? '' : '（なし）'}`,
     ...Object.entries(s.inactiveReasons).map(([r, n]) => `  - ${r}: ${n}件`),
     `出典未確認の素材: ${s.licensePending.length}件${s.licensePending.length ? `（${s.licensePending.join(', ')}）` : ''}`,
-    `背景: ${bg.map(([id, st]) => `${id}（${{ builtin: 'FEの既定', known: 'FEに組み込み済み（指定）', delivered: `納品物に画像あり ${st.file}`, missing: '画像なし' }[st.kind]}）`).join('、')}`,
-    `背景素材の不足: ${bg.filter(([, st]) => st.kind === 'missing').map(([id]) => id).join(', ') || 'なし'}`,
+    `背景: FEの抽象背景（オツゲIDで背景と切り出し位置が決まる）。backgroundId は互換のため記録: ${bg.map(([id, st]) => `${id}（${{ common: '共通ID', builtin: '以前の既定値', scenario: 'シナリオ固有のID。FEでは使わない' }[st.kind]}）`).join('、')}`,
   ];
-  const toFe = bg.filter(([, st]) => st.kind === 'delivered').map(([id]) => id);
-  if (toFe.length) lines.push(`FEへの組み込みが必要な背景: ${toFe.join(', ')}（組み込み前に配信すると既定のグラデーションで表示される）`);
   for (const row of plan.rows.filter((r) => r.is_active)) {
     lines.push('  - ' + row.pose_id + ' rev' + row.revision + ' / ' + row.display_settings.poseId);
   }

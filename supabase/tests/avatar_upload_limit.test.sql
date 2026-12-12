@@ -187,12 +187,12 @@ SELECT ok(NOT has_function_privilege('service_role',
 
 -- Only the service role may call the functions.
 SELECT ok(NOT has_function_privilege('authenticated',
-  'public.reserve_avatar_upload(uuid, text, bigint, text, integer, interval, timestamptz)', 'EXECUTE'),
+  (SELECT oid FROM pg_proc WHERE proname = 'reserve_avatar_upload' AND pronamespace = 'public'::regnamespace), 'EXECUTE'),
   'authenticated cannot reserve directly');
 SELECT ok(NOT has_function_privilege('anon', 'public.release_avatar_upload(uuid, uuid)', 'EXECUTE'),
   'anon cannot release');
 SELECT ok(has_function_privilege('service_role',
-  'public.reserve_avatar_upload(uuid, text, bigint, text, integer, interval, timestamptz)', 'EXECUTE'),
+  (SELECT oid FROM pg_proc WHERE proname = 'reserve_avatar_upload' AND pronamespace = 'public'::regnamespace), 'EXECUTE'),
   'service_role can reserve');
 
 SELECT * FROM finish();

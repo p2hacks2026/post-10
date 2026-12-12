@@ -84,3 +84,20 @@
 }
 .hero__visual--narrow { width: 232px; }
 .hero__visual--after-text { margin-top: 57px; }
+
+/* 「新規登録」「ログイン」を押したとき、ボタンの色が画面全体に広がる（Hero.tsx の useExpandTransition） */
+.hero-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+}
+/* ボタンの文字の複製。色の層より上で、遷移先のタイトルの位置へ動く */
+.hero-transition__label {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1001;
+  white-space: nowrap;
+  pointer-events: none;
+}

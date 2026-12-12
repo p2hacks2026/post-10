@@ -20,9 +20,9 @@
       "camera": { "width": 672, "height": 928, "fov": 34, "near": 0.01, "far": 100,
                   "position": [0, 0.9, 3.4], "lookAt": [0, 0.8, 0],
                   "scaleWithAvatar": true, "referenceModelScale": 0.894 },
-      "backgroundId": "bg_xxx",
+      "backgroundId": "bg_cheki_abstract",
       "description": "（LLMに渡すポーズの説明。体の形と状況を具体的に）",
-      "draftBody": "（120字以内の原案。日付・時刻は書かない）",
+      "draftBody": "（第三者視点の観察文を原則1文で。15〜40字程度が目安、上限120字。日付・時刻は書かない。DELIVERY.md の「文章の書き方」）",
       "windowStart": null,
       "windowEnd": null,
       "active": true

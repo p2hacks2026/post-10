@@ -7,6 +7,10 @@ export function createMockApi(scenario: ScenarioId, localGvrm?: File): OtugeApi 
   const fixture = structuredClone(scenarios[scenario])
   const fixtureUrl = import.meta.env.VITE_MOCK_GVRM_URL
   let fortune: LatestFortune = fixture.fortune
+  // 公開済みの画面確認では、GVRMなしで実際の写真面の背景を表示する。
+  if ((scenario === 'published' || scenario === 'saveFailed') && fortune.status === 'published') {
+    fortune.fortune.render.image = { bucket: 'mock', objectKey: 'fixture/background.png' }
+  }
   if (scenario === 'staticPose' && !localGvrm && !fixtureUrl && fortune.status === 'published') {
     const pose = fortune.fortune.render.pose
     if ('scenarioId' in pose) {
@@ -93,6 +97,11 @@ export function createMockApi(scenario: ScenarioId, localGvrm?: File): OtugeApi 
     async download(ref, signal) {
       getMe()
       signal?.throwIfAborted()
+      if (ref.bucket === 'mock' && ref.objectKey === 'fixture/background.png' && fortune.status === 'published') {
+        const { composeStill } = await import('../avatar/composeStill')
+        signal?.throwIfAborted()
+        return composeStill(null, fortune.fortune.id)
+      }
       if (scenario === 'staticPose' && ref.bucket === 'avatars' && ref.objectKey === 'fixture/avatar.gvrm') {
         if (localGvrm) return localGvrm
         if (fixtureUrl) {

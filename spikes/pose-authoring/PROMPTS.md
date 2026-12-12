@@ -81,7 +81,7 @@ sourceLabel・frameSeconds は .source.json から写してください。静止
 出典: 〈FBX制作者の名前・元素材（例: Mixamo）・確認日〉。確認済みなら licenseStatus は confirmed、未確認なら pending。
 
 シチュエーションは次のとおりです（原案は私の文章をそのまま使ってください。120字を超えたら教えてください）:
-- 〈pose_plank_6077〉 / scenarioId 〈scn_plank_morning_gym〉 / 背景 〈bg_gym_morning〉 / 時間帯 〈06:00〜09:55〉 / カメラ 〈採用済みのもの〉
+- 〈pose_plank_6077〉 / scenarioId 〈scn_plank_morning_gym〉 / 背景 bg_cheki_abstract（共通） / 時間帯 〈06:00〜09:55〉 / カメラ 〈採用済みのもの〉
   説明: 〈両手を床について体をまっすぐ伸ばし、腕立て伏せの姿勢で静止しているポーズ〉
   原案: 〈……〉
 - 〈同じポーズの別シチュエーション〉 …
@@ -93,7 +93,7 @@ sourceLabel・frameSeconds は .source.json から写してください。静止
 
 ```
 〈pose_plank_6077〉（〈説明〉）の原案の案を、〈朝・ジム〉 の状況で3つ出してください。
-条件: 120字以内、日付・時刻を書かない、「〜しそう」のような予言調、誰にでも当てはまりすぎない具体的な場面。
+条件: DELIVERY.md の「文章の書き方」の draftBody の規則どおり（第三者視点の観察文、原則1文、常体・断定調、15〜40字程度、日付・時刻を書かない、「〜しそう」などの推量や教訓・助言で締めない、説明と矛盾しない日常の一瞬と妙な具体性）。
 案を出すだけで、manifest には書かないでください。
 ```
 

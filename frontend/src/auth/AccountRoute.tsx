@@ -99,7 +99,7 @@ function FortuneScreen({ api, isMock, me, latest, onRefresh }: {
   const still = useFortuneStill(api, fortune)
   // 既存の画面確認モックは仮画像の分岐を使う。
   const useMockPhoto = __ALLOW_MOCK__ && isMock && fortune &&
-    'assetUrl' in fortune.render.pose
+    !fortune.render.image && 'assetUrl' in fortune.render.pose
   return <FortunePage me={me} latest={latest} onRefresh={onRefresh}
     still={fortune && !useMockPhoto ? still : undefined} />
 }
