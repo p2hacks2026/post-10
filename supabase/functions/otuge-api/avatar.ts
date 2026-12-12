@@ -18,7 +18,7 @@ export const AVATAR_PENDING_UPLOAD_LIMIT = 2;
 // queues its object for deletion (the 24-hour collection in 0007 still covers users who never return).
 export const AVATAR_PENDING_UPLOAD_TTL_SECONDS = 30 * 60;
 // New reservations one user may create in the last AVATAR_UPLOAD_ATTEMPT_WINDOW_SECONDS. Same-key retries
-// and refused requests do not count; released (422) reservations still do (0011_avatar_upload_attempts.sql).
+// and refused requests do not count; released (422) reservations still do (0012_avatar_upload_attempts.sql).
 export const AVATAR_UPLOAD_ATTEMPT_LIMIT = 20;
 export const AVATAR_UPLOAD_ATTEMPT_WINDOW_SECONDS = 60 * 60;
 

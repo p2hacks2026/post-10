@@ -1,4 +1,4 @@
--- New avatar upload reservations per hour (0011_avatar_upload_attempts.sql).
+-- New avatar upload reservations per hour (0012_avatar_upload_attempts.sql).
 -- Simulated clock: every call passes p_now. Values as otuge-api passes them: 2 unfinished, 30-minute
 -- expiry, 20 new reservations per hour.
 BEGIN;

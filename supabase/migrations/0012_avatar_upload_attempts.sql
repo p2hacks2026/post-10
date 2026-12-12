@@ -17,7 +17,7 @@
 --   4. refuses when p_max_attempts reservations were created in the last p_attempt_window
 --      ("attempt_limit", not counted);
 --   5. otherwise inserts the reservation and records one attempt.
--- Depends on 0009 only.
+-- Depends on 0009 only (not on 0010 or 0011).
 
 CREATE TABLE public.avatar_upload_attempts (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

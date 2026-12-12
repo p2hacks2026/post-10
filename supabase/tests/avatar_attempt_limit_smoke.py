@@ -1,4 +1,4 @@
-"""New avatar upload reservations per hour over HTTP (0011_avatar_upload_attempts.sql).
+"""New avatar upload reservations per hour over HTTP (0012_avatar_upload_attempts.sql).
 
 Run from the repo root against a local Supabase stack in OTUGE_LLM_MODE=mock. Synthetic users
 (@example.test) and synthetic archives only. Earlier attempts are seeded and the hour is moved by
