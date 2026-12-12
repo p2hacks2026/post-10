@@ -2,6 +2,7 @@ import type { OtugeConfig } from "../_shared/config.ts";
 import { triggerInitial } from "./dispatch-trigger.ts";
 import {
   createStorageRangeFetcher,
+  createStorageStreamFetcher,
   GvrmStorageFetchError,
   validateGvrmArchive,
 } from "./gvrm-validator.ts";
@@ -205,6 +206,7 @@ export async function handlePostAvatarUploadFinish(
 
   if (avatarRes.data.status !== "ready") {
     let validation;
+    const startedAt = performance.now();
     try {
       validation = await validateGvrmArchive(
         avatarRes.data.byte_size,
@@ -213,6 +215,13 @@ export async function handlePostAvatarUploadFinish(
           avatarRes.data.bucket_id,
           avatarRes.data.object_key,
         ),
+        {
+          fetchStream: createStorageStreamFetcher(
+            config,
+            avatarRes.data.bucket_id,
+            avatarRes.data.object_key,
+          ),
+        },
       );
     } catch (err) {
       const reason = err instanceof GvrmStorageFetchError
@@ -232,6 +241,12 @@ export async function handlePostAvatarUploadFinish(
       console.warn(`[otuge-api] gvrm_validation_rejected:${validation.reason}`);
       throw new ApiError(422, "invalid_input", { file: "invalid_gvrm" });
     }
+    // Sizes and timing only (no ids or paths), to compare STORE and DEFLATE costs in the cloud logs.
+    console.info(
+      `[otuge-api] gvrm_validated:methods=${validation.summary.methods.join("+")}` +
+        ` bytes=${avatarRes.data.byte_size} uncompressed=${validation.summary.uncompressedBytes}` +
+        ` ms=${Math.round(performance.now() - startedAt)}`,
+    );
   }
 
   const { data, error } = await adminClient.rpc("finish_avatar_upload", {
