@@ -32,7 +32,7 @@ export function useFortuneStill(api: OtugeApi, fortune: Fortune | null): Still {
       try {
         const blob = image
           ? await api.download(image, signal)
-          : await drawFortune(current.render, api, signal)
+          : await drawFortune(current, api, signal)
         signal.throwIfAborted()
         url = URL.createObjectURL(blob)
         setResult({ api, fortune: current, attempt, still: { state: 'ready', url, retry } })
@@ -56,7 +56,8 @@ export function useFortuneStill(api: OtugeApi, fortune: Fortune | null): Still {
   return { state: 'rendering' }
 }
 
-async function drawFortune({ avatar, pose }: Fortune['render'], api: OtugeApi, signal: AbortSignal) {
+async function drawFortune(fortune: Fortune, api: OtugeApi, signal: AbortSignal) {
+  const { avatar, pose } = fortune.render
   const { staticPose, camera, backgroundId } = pose
   if (!staticPose || !camera || !backgroundId) throw new Error('Missing pose data')
   const gvrm = await api.download(avatar, signal)
@@ -65,5 +66,5 @@ async function drawFortune({ avatar, pose }: Fortune['render'], api: OtugeApi, s
   const { composeStill } = await import('./composeStill')
   const transparent = await renderStill(gvrm, staticPose, camera, signal)
   signal.throwIfAborted()
-  return composeStill(transparent)
+  return composeStill(transparent, fortune.id)
 }

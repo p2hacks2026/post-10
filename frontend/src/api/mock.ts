@@ -97,10 +97,10 @@ export function createMockApi(scenario: ScenarioId, localGvrm?: File): OtugeApi 
     async download(ref, signal) {
       getMe()
       signal?.throwIfAborted()
-      if (ref.bucket === 'mock' && ref.objectKey === 'fixture/background.png') {
+      if (ref.bucket === 'mock' && ref.objectKey === 'fixture/background.png' && fortune.status === 'published') {
         const { composeStill } = await import('../avatar/composeStill')
         signal?.throwIfAborted()
-        return composeStill(null)
+        return composeStill(null, fortune.fortune.id)
       }
       if (scenario === 'staticPose' && ref.bucket === 'avatars' && ref.objectKey === 'fixture/avatar.gvrm') {
         if (localGvrm) return localGvrm
