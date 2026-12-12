@@ -2,6 +2,19 @@
 
 コマンドはすべて `spikes/pose-authoring/` で実行します。Claude Codeに頼む場合は [PROMPTS.md](PROMPTS.md) を使ってください。出力はすべて `local-data/work/` にたまります（Gitには入りません）。
 
+## 画像を自分の目で確認する
+
+ツールが作る画像には分身が写っているため、Claude Code には見せず、自分で開いて確認します（[README](README.md#分身の画像と外部のaiサービス)）。コマンドの最後に表示されるパス（例: `local-data/work/otuge_all_motions/candidates/candidates_01.png`）を開きます。
+
+| 環境 | 開き方 |
+| --- | --- |
+| Windows（PowerShell） | `start local-data\work\otuge_all_motions\candidates\candidates_01.png`、またはエクスプローラーで `local-data` フォルダを開いてダブルクリック |
+| WSL | `explorer.exe "$(wslpath -w local-data/work/otuge_all_motions/candidates/candidates_01.png)"`（Windowsのフォトで開く）。フォルダごと開くなら `explorer.exe "$(wslpath -w local-data/work)"` |
+| Mac | `open local-data/work/otuge_all_motions/candidates/candidates_01.png` |
+| VS Code を使っている場合 | 左のファイル一覧で PNG をクリック（VS Code の中で表示され、外部には送られません） |
+
+見た結果（「c019 を採用」「left90 は頭が切れている」など）を、言葉で Claude Code に伝えて作業を続けます。
+
 ## ① 候補を抽出する
 
 ```bash
@@ -15,6 +28,13 @@ npm run inspect -- --fbx otuge-all-motions.fbx
   - `candidates_01.png`… 一覧画像。太枠がグループの代表。ラベルは「候補ID 秒」「グループ 動きの量」
   - `candidates.md` 一覧表（秒・フレーム・グループ・似ている代表との差）
 - 時間: 候補1件あたり約10秒（48件で8分前後）。
+
+**一度作った候補は再利用できます。毎回 inspect を実行する必要はありません。**
+
+- 同じFBX・同じ設定でもう一度 `npm run inspect` を実行すると、作り直さずに前回の結果の場所を表示して終わります（1秒未満）。
+- 一覧画像（`candidates_01.png`…）と一覧表（`candidates.md`）は、そのまま何日でも使えます。採用（③以降）に inspect の再実行は不要です。
+- 作り直されるのは、FBXのファイルが差し替わったとき・作業用の分身（`local-data/gvrm/` の先頭）が変わったときだけです。わざと作り直すなら `--force`。
+- `--from`・`--to`・`--max`・`--similar` を付けた結果は、別のフォルダ（例: `candidates_from50_to70/`）に保存され、全体の結果を消しません。
 
 **自動の候補は取りこぼしがあります。** 全体を一定間隔で見るには:
 

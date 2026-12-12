@@ -7,6 +7,7 @@
 //   <分身>_app.png     … 現在の本番アプリ（frontend/src/avatar/renderStill.ts）と同じ手順で描いた画像＋背景
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs, allGvrms, openLab, savePng, writeJson, readJson, WORK_DIR, dataUrlOf, rel, fail, backgroundUrl } from '../src/common.mjs';
 import { validateManifest } from '../src/manifest.mjs';
 
@@ -60,7 +61,7 @@ export function summarize(results) {
   return { table: lines.join('\n'), clipped: results.some((r) => r.avatars.some((a) => a.clipped || a.empty)), parityNg };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = parseArgs();
   let targets = [];
   if (args.manifest) {

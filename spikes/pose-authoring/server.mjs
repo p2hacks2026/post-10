@@ -1,4 +1,4 @@
-// ローカル専用の静的サーバー（127.0.0.1 のみ）。外部への通信はしない。
+// ローカル専用の静的サーバー（既定は 127.0.0.1 のみで待ち受け）。外部への通信はしない。
 //  /                 -> lab.html（描画ページ）
 //  /node_modules/... -> このフォルダの node_modules（three・three-vrm・jszip）
 //  /vendor/...       -> リポジトリの frontend/src/avatar/vendor/gaussian-vrm（本番と同じGVRM読み込みコード。読み取りのみ）
@@ -60,8 +60,8 @@ export function createServer() {
   });
 }
 
-export async function startServer(port = 0) {
+export async function startServer(port = 0, host = '127.0.0.1') {
   const server = createServer();
-  await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
+  await new Promise((resolve) => server.listen(port, host, resolve));
   return { server, baseUrl: `http://127.0.0.1:${server.address().port}` };
 }

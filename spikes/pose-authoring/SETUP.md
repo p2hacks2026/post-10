@@ -1,6 +1,8 @@
 # 環境構築と素材の配置（最初に1回）
 
-所要時間の目安: 15〜30分（ダウンロード時間による）。Windows・Mac・WSL のどれでも動きます。
+所要時間の目安: 15〜30分（ダウンロード時間による）。Windows（PowerShell）・WSL・Mac のどれでも動きます。
+
+**インターネットに接続するのは、この手順の `git fetch`・`npm install`・`npm run setup:browser` の3つだけです。** 制作中のコマンド（`npm run inspect` など）は外部と通信しません（[README の「外部との通信」](README.md#外部との通信)）。
 
 ## 1. 必要なもの
 
@@ -33,8 +35,15 @@ npm install
 npm run setup:browser
 ```
 
-- `npm install`: three.js などの部品を入れます（数十秒）。
-- `npm run setup:browser`: 画像を作るためのブラウザ（Chromium、約100MB）を入れます。初回だけ。
+- `npm install`: three.js などの部品を npm の公開レジストリから入れます（数十秒）。版は `package-lock.json` で固定されています。
+- `npm run setup:browser`: 画像を作るためのブラウザ（Chromium のヘッドレス版、約100MB）を Playwright の配布元から入れます。初回だけ。保存先は Windows が `%USERPROFILE%\AppData\Local\ms-playwright`、WSL・Mac が `~/.cache/ms-playwright`（または `~/Library/Caches/ms-playwright`）です。
+- 2回目以降の作業では、どちらも不要です（ツールが更新されたときだけ `npm install` をやり直します）。
+
+Windows と WSL の注意:
+
+- コマンドはどちらでも同じです（PowerShell でも WSL の bash でも `npm run ...`）。
+- WSL を使う場合は、リポジトリを WSL 側のフォルダ（例: `~/p2hack/...`）に置いてください。`/mnt/c/...` の下でも動きますが、読み込みがかなり遅くなります。
+- PowerShell と WSL で同じフォルダの `node_modules` を使い回さないでください（使う方で `npm install` し直す）。
 
 ## 4. 素材を置く
 
@@ -63,11 +72,23 @@ npm run doctor
 
 最後に **「すべて準備できています。」** と出れば完了です（ブラウザの確認に数十秒かかります）。「要対応」が出たら、その行の指示に従ってください。
 
+## 6. Claude Code を起動する場所
+
+Claude Code は **`spikes/pose-authoring/` で起動** してください（リポジトリの直下ではなく）。
+
+```bash
+cd spikes/pose-authoring
+claude
+```
+
+このフォルダで起動すると、`CLAUDE.md`（作業の規則）と `.claude/settings.json`（分身の画像を読ませない設定）が有効になります。最初に [PROMPTS.md](PROMPTS.md) の「0. 最初に貼るプロンプト」を貼ります。
+
 ## 困ったとき
 
 | 症状 | 対処 |
 | --- | --- |
-| `ブラウザを起動できません` | `npm run setup:browser` をもう一度。会社のPCなどで入らない場合は、インストール済みのChromeを `OTUGE_CHROME_PATH=<chromeのパス>` で指定して実行 |
+| `ブラウザを起動できません` | `npm run setup:browser` をもう一度。会社のPCなどで入らない場合は、インストール済みのChromeのパスを環境変数 `OTUGE_CHROME_PATH` で指定する。WSL・Mac: `OTUGE_CHROME_PATH=<chromeのパス> npm run doctor`、PowerShell: `$env:OTUGE_CHROME_PATH="C:\Program Files\Google\Chrome\Application\chrome.exe"; npm run doctor` |
 | `Mixamo形式の骨名でない` | FBXの骨の名前が `mixamorig:Hips` 形式でない。FBX制作者にMixamo形式で書き出してもらう |
 | 画像の作成が遅い | GPUを使わない方式で描画しているため（1枚5〜15秒）。故障ではありません |
-| Claude Codeが別のフォルダを触ろうとする | [PROMPTS.md](PROMPTS.md) の「最初に貼るプロンプト」を貼り直す |
+| Claude Codeが別のフォルダを触ろうとする・画像を開こうとする | `spikes/pose-authoring/` で起動し直し、[PROMPTS.md](PROMPTS.md) の「最初に貼るプロンプト」を貼り直す |
+| `npm run viewer` のURLがWindowsのブラウザで開けない（WSL） | `npm run viewer -- --host 0.0.0.0` で起動し直す。終わったらすぐ `Ctrl+C` で止める |
