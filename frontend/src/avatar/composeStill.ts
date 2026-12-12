@@ -1,4 +1,5 @@
 import { drawPhoto, photo, pixelsPerMm } from './cheki'
+import { avatarBounds, frameAvatar } from './avatarFraming'
 
 export function encodePng(canvas: HTMLCanvasElement) {
   return new Promise<Blob>((resolve, reject) => {
@@ -46,13 +47,22 @@ export async function composeStill(transparent: Blob | null, fortuneId: string) 
   const image = transparent && await createImageBitmap(transparent)
   try {
     const canvas = document.createElement('canvas')
-    // API指定の撮影範囲を保ち、余った部分には背景だけを描く。
-    canvas.width = photo.width * pixelsPerMm
-    canvas.height = photo.height * pixelsPerMm
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Canvas 2D is unavailable')
-    await drawBackground(context, fortuneId)
+    // 同じキャンバスを測定に使い、合成時は元の解像度から直接描く。
+    let bounds = null
     if (image) {
+      canvas.width = canvas.height = 256
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      bounds = avatarBounds(context.getImageData(0, 0, canvas.width, canvas.height))
+    }
+    canvas.width = photo.width * pixelsPerMm
+    canvas.height = photo.height * pixelsPerMm
+    await drawBackground(context, fortuneId)
+    if (image && bounds) {
+      const { x, y, width, height } = frameAvatar(image, canvas, bounds)
+      context.drawImage(image, x, y, width, height)
+    } else if (image) {
       context.scale(pixelsPerMm, pixelsPerMm)
       drawPhoto(context, image)
     }
