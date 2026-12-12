@@ -1,8 +1,8 @@
 import { type ComponentProps, type ComponentType, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useRuntime } from '../api/runtime'
 import type { LatestFortune, Me } from '../api/types'
-import { captureFallbackCheki, exportCard } from '../avatar/exportCard'
-import { SaveCardButton } from '../components/SaveCardButton'
+import { captureFallbackCheki, createCardFile, downloadCard } from '../avatar/exportCard'
+import { CardActions } from '../components/CardActions'
 import { DeliveryControls } from '../delivery/DeliveryControls'
 import type { FortuneScene as FortuneSceneComponent } from './FortuneScene'
 import './FortunePage.css'
@@ -131,12 +131,12 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
     setPhotoLoad(current => current.url === url ? { url, status } : current)
   }
 
-  async function saveDisplayedCard() {
+  async function getDisplayedCard() {
     const body = bodyRef.current
     const image = fallbackPhoto.current
     const capture = image ? () => captureFallbackCheki(image) : captureScene.current
     if (!fortune || !body || !capture) throw new Error('The displayed card is unavailable')
-    await exportCard(body, fortune.targetDate, () => {
+    return createCardFile(body, fortune.targetDate, () => {
       if (bodyRef.current !== body || fallbackPhoto.current !== image ||
           (!image && captureScene.current !== capture)) throw new Error('The displayed card changed')
       return capture()
@@ -145,7 +145,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
 
   const saveCard = __ALLOW_MOCK__ && mockScenario === 'saveFailed'
     ? () => new Promise<void>((_, reject) => setTimeout(() => reject(new Error('mock save failed')), 800))
-    : saveCardProp ?? saveDisplayedCard
+    : saveCardProp ?? (async () => downloadCard(await getDisplayedCard()))
 
   async function run(action: () => Promise<unknown>) {
     setPending(true)
@@ -259,8 +259,8 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
       )}
       {/* US-12: 停止中・再開待ち以外は表示し、画像の読み込みと現像が終わるまで無効にする */}
       {!stopped && still.state !== 'unavailable' && (
-        <SaveCardButton className="fortune-button fortune-save"
-          onSave={fortune && photoStatus === 'loaded' && developed ? saveCard : undefined} />
+        <CardActions key={fortune?.id} ready={!!fortune && photoStatus === 'loaded' && developed}
+          body={fortune?.body ?? ''} onSave={saveCard} getFile={getDisplayedCard} />
       )}
       {actionError && <p className="fortune-message" role="alert">操作に失敗しました。もう一度試してください。</p>}
     </div>

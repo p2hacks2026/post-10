@@ -56,7 +56,7 @@ function measureLines(body: HTMLParagraphElement, lineHeight: number) {
   return lines
 }
 
-export async function exportCard(body: HTMLParagraphElement, targetDate: string, captureCheki: () => HTMLCanvasElement) {
+export async function createCardFile(body: HTMLParagraphElement, targetDate: string, captureCheki: () => HTMLCanvasElement) {
   const style = getComputedStyle(body)
   const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
   // フォントの通信に失敗した場合は、画面に表示された代替フォントを使う。
@@ -87,10 +87,14 @@ export async function exportCard(body: HTMLParagraphElement, targetDate: string,
   const png = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png')
   })
-  const url = URL.createObjectURL(png)
+  return new File([png], `otuge_${targetDate.slice(2).replaceAll('-', '')}.png`, { type: png.type })
+}
+
+export function downloadCard(file: File) {
+  const url = URL.createObjectURL(file)
   const link = document.createElement('a')
   link.href = url
-  link.download = `otuge_${targetDate.slice(2).replaceAll('-', '')}.png`
+  link.download = file.name
   document.body.append(link)
   try {
     link.click()
