@@ -25,7 +25,7 @@ npm run dev
 | 公開待ち（初回済み・次の公開前） | `/fortune?scenario=nextWaiting` | `src/pages/FortunePage.tsx` |
 | 画像の描画失敗 | `/fortune?scenario=renderFailed` | `src/pages/FortunePage.tsx`（描画処理の接続までは開発用モックでだけ再現） |
 | 画像URLの読込失敗 | `/fortune?scenario=imageFailed` | `src/pages/FortunePage.tsx`（描画処理の接続までは開発用モックでだけ再現） |
-| 画像の保存失敗 | `/fortune?scenario=saveFailed` | `src/components/SaveCardButton.tsx`（保存処理の接続までは開発用モックでだけ再現。押すと約0.8秒後に失敗する） |
+| 画像の保存失敗 | `/fortune?scenario=saveFailed` | `src/components/CardActions.tsx`（押すと約0.8秒後に失敗する） |
 | 登録情報編集 | `/settings?scenario=settings` | `src/pages/EditProfile.tsx` |
 | 再同意が必要（同意文の版更新前の登録・性別と生年月日が未入力） | `/settings?scenario=reconsent`、`/setup?scenario=reconsent` | `src/pages/EditProfile.tsx`、`src/pages/ProfileSetup.tsx` |
 
@@ -80,7 +80,7 @@ URLで繰り返し検証する場合は、`VITE_MOCK_GVRM_URL` に同一オリ�
 | 担当案・タスク | 担当範囲 | 完了条件と受け渡し |
 | --- | --- | --- |
 | デザイナーA（`oliveoiler`）・T007の画面部分、T008、T019 | Hero、ログイン、新規登録、初回登録、登録情報編集、共通ヘッダー・フッター。主に `pages/{Hero,AccessPage,ProfileSetup,EditProfile}.tsx` と `components/AppLayout.tsx` | Figmaとスマホ幅で照合。必須2項目と任意2項目、要約プロンプトのコピー、同意、入力を保った失敗表示をモックで確認。分身の表示・差し替えと配信操作は共有する部品の受け口を用意 |
-| デザイナーB（`DAVM26`）・T014の画面部分、T021、T024のボタン | `pages/FortunePage.tsx`、`delivery/DeliveryControls.tsx`、`components/SaveCardButton.tsx` と画面専用CSS。カメラ・チェキ・新着演出 | 仮画像と本文で生成中、公開、描画失敗、停止、再開待ちを確認。白チェキ排出から現像と本文フェードインが同時に進み、再閲覧・動き軽減では静止画へ。画像準備前は保存ボタンを無効化。新着演出は仮画像で進め、GLB検証（T029）は独立 |
+| デザイナーB（`DAVM26`）・T014の画面部分、T021、T024のボタン | `pages/FortunePage.tsx`、`delivery/DeliveryControls.tsx`、`components/CardActions.tsx` と画面専用CSS。カメラ・チェキ・新着演出 | 仮画像と本文で生成中、公開、描画失敗、停止、再開待ちを確認。白チェキ排出から現像と本文フェードインが同時に進み、再閲覧・動き軽減では静止画へ。画像準備前は保存ボタンを無効化。新着演出は仮画像で進め、GLB検証（T029）は独立 |
 | FE統括・3D（`shun-god`）・T007の認証部分、T010、T014の描画部分、T023、T024のPNG処理 | `auth/`、`api/`、`avatar/`。既存のPLY→GVRM変換、プレビュー、静止画、PNG合成と実API接続の統合 | 許諾済み素材で変換・モデル確認・GVRMのみ送信。画面へ描画状態とPNG Blobを渡し、同じ結果で描画だけ再試行。PNGにはチェキと本文を含め、Android・iPhoneで保存確認。ログアウトと別アカウントで前のデータが残らないことを確認 |
 | FE統括＋BE担当・T016、T027 | 開発用Supabaseへの接続と結合確認 | 初回登録から本人画像・本文の表示までスマホで通す。続いて配信停止・翌日再開、編集、PNG保存、ログアウトを確認。API契約の要調整事項はBE担当へ共有 |
 

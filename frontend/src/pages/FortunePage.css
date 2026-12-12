@@ -149,9 +149,16 @@
   letter-spacing: -0.02em;
 }
 .fortune-button:disabled { opacity: 0.5; }
-.fortune-save { margin-top: 0; }
+.fortune-actions {
+  display: flex;
+  flex-direction: column;
+  width: min(192px, 90%);
+  margin-inline: auto;
+  gap: 10px;
+}
+.fortune-actions .fortune-button { margin-top: 0; }
 /* 3D表示できない端末の生成中などでは、文言のすぐ下に間をあけて置く */
-.fortune-top:not([data-align-save]) + .fortune-save { margin-top: 24px; }
+.fortune-top:not([data-align-save]) + .fortune-actions { margin-top: 24px; }
 
 .fortune-message { margin: 0 24px; }
 .fortune-camera ~ .fortune-message { margin-top: 56px; }
