@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useRuntime } from '../api/runtime'
-import { ApiError } from '../api/types'
+import { ApiError, isProfileComplete } from '../api/types'
+import { AppLink } from '../components/AppLink'
 import type { Me, Profile } from '../api/types'
 import { AvatarRegistration } from '../avatar/registration'
 import { ForwardButton } from '../components/ForwardAction'
@@ -138,6 +139,16 @@ export function EditProfile({ me }: { me: Me }) {
               : delivery.enabled && delivery.resumeOn && `${delivery.resumeOn}から配信を再開します。`}
           </p>
         </section>
+
+        {(!saved.consent.accepted || !isProfileComplete(saved.profile)) && (
+          <section className="edit__notice" aria-labelledby="reconsent-title">
+            <h2 id="reconsent-title">登録内容の確認が必要です</h2>
+            <p className="edit__note">
+              性別・生年月日が必須になり、外部LLMへ送信する項目が変わりました。確認と同意が済むまで、新しいオツゲの生成と外部LLMへの送信は行いません。公開済みのオツゲはそのまま見られます。
+            </p>
+            <AppLink to="/setup">登録内容を確認する</AppLink>
+          </section>
+        )}
 
         <div className="edit__profile">
           <ProfileFields values={values} errors={errors} onChange={update} showRequired={false} />

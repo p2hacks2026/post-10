@@ -28,7 +28,15 @@ export interface ConsentAcceptance extends Consent {
 export interface ConsentNotice extends Consent {
   provider: string
   purpose: string
+  /** Profile-derived items sent to the LLM, as keys (e.g. "occupation", "age"). */
   fields: string[]
+  /** Items the app adds to the same request (e.g. "poseDescription"). Optional for older servers. */
+  contextFields?: string[]
+}
+
+/** All four profile items are required (D-13, decided 2026-12-12). */
+export function isProfileComplete(profile: Profile): boolean {
+  return Boolean(profile.occupation?.trim() && profile.about?.trim() && profile.gender?.trim() && profile.birthDate)
 }
 
 export type InitialStatus = 'missing_requirements' | 'processing' | 'failed' | 'paused' | 'completed'

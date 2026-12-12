@@ -1,23 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
-import { type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { loadConfig, type OtugeConfig } from "../_shared/config.ts";
 import { createStatelessClient } from "../otuge-api/http.ts";
-import { generateFortune } from "./fortune-provider.ts";
+import { dispatchInitial } from "./initial-run.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-type Claim = { claimed: false } | {
-  claimed: true;
-  slot_id: string;
-  generation: number;
-  run_token: string;
-  profile_snapshot: { occupation: string; about: string };
-  pose_description: string;
-  draft_body: string;
-  target_date: string;
-  target_time: string;
-};
 
 async function authorized(req: Request, config: OtugeConfig): Promise<boolean> {
   const token = req.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
@@ -41,73 +28,6 @@ async function authorized(req: Request, config: OtugeConfig): Promise<boolean> {
     new Uint8Array(internal),
   );
   return matchesRole || matchesInternal;
-}
-
-async function dispatchInitial(
-  admin: SupabaseClient,
-  userId: string,
-  config: OtugeConfig,
-): Promise<boolean> {
-  const consent = {
-    p_required_notice_version: config.consent.noticeVersion,
-    p_required_fields_version: config.consent.fieldsVersion,
-  };
-  const { data, error } = await admin.rpc("claim_initial_fortune_slot", {
-    p_user_id: userId,
-    ...consent,
-  });
-  if (error) throw new Error("claim_failed");
-
-  const claim = data as Claim;
-  if (!claim.claimed) return false;
-
-  const run = {
-    p_slot_id: claim.slot_id,
-    p_user_id: userId,
-    p_run_token: claim.run_token,
-    p_generation: claim.generation,
-  };
-  try {
-    const gate = await admin.rpc("initial_fortune_can_generate", {
-      ...run,
-      ...consent,
-    });
-    if (gate.error) throw new Error("preflight_failed");
-
-    const fortune = await generateFortune({
-      slotKind: "initial",
-      consentValid: gate.data === true,
-      profile: claim.profile_snapshot,
-      poseDescription: claim.pose_description,
-      draftBody: claim.draft_body,
-      targetDate: claim.target_date,
-      targetTime: claim.target_time,
-    }, {
-      ...config.llm,
-      apiKey: Deno.env.get("OPENAI_API_KEY"),
-    });
-
-    if (fortune) {
-      const completed = await admin.rpc("complete_initial_fortune_slot", {
-        ...run,
-        ...consent,
-        p_body: fortune.body,
-        p_body_source: fortune.bodySource,
-        p_llm_error_code: fortune.llmErrorCode,
-      });
-      if (completed.error) throw new Error("publish_failed");
-      if (completed.data.completed) return true;
-    }
-  } catch (error) {
-    // The request may have reached the provider. An explicit retry is required.
-    const failed = await admin.rpc("fail_initial_fortune_slot", run);
-    if (failed.error) console.error("[otuge-dispatch] mark_failed_error");
-    throw error;
-  }
-
-  const failed = await admin.rpc("fail_initial_fortune_slot", run);
-  if (failed.error) throw new Error("mark_failed_error");
-  return false;
 }
 
 function json(status: number, payload: unknown): Response {
