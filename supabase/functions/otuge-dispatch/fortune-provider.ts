@@ -32,7 +32,7 @@ export interface FortuneInput {
   targetTime: string;
 }
 
-type FortuneResult =
+export type FortuneResult =
   | { body: string; bodySource: "llm"; llmErrorCode: null }
   | {
     body: string;

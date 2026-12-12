@@ -100,17 +100,45 @@ Supabaseへの反映は `issy-088` が手動で行う。Gitにマージされて
 5. FEは `integration/mvp` から配信し直す（Cloudflare Workers）。
 6. 確認: 開発用URLで登録済みのアカウントにログインし、`GET /llm-consent` が `version: "2026-12-12.v2"`・`accepted: false` を返すこと、登録情報変更画面に確認の案内が出ること。SQL Editorで `SELECT notice_version, count(*) FROM llm_consents GROUP BY 1;` を実行し、反映直後は `2026-12-12.v2` が0件であること（全員が再同意前＝外部送信の対象外）。
 
-### 実OpenAIでの初回生成の確認（反映後の別作業）
+### 実OpenAIへの接続の段階的な開放
 
-`OTUGE_LLM_MODE=live` にすると、`otuge-dispatch` が実行権を得た初回枠がすべてOpenAIへ送られる。対象は「`2026-12-12.v2` に同意済み・4項目入力済み・分身登録済み・配信中・初回未公開」の利用者で、live中に登録・再同意・再試行した人を含む。公開済みの結果は対象外（作り直さない）。日次Cronは未実装なので、現時点で自動で流れる経路はない。1件だけで確かめるため、`OTUGE_LLM_LIVE_USER_IDS` でテストアカウントに限定する（一覧にない利用者は模擬LLMのまま）。
+実OpenAIへ送るのは **`OTUGE_LLM_MODE=live` かつ `OTUGE_LLM_LIVE_USER_IDS` で明示した利用者だけ**（許可制）。設定漏れや書き間違いで対象が広がることはない。
+
+| `OTUGE_LLM_MODE` | `OTUGE_LLM_LIVE_USER_IDS` | 結果 |
+| --- | --- | --- |
+| `mock`（既定。`live` 以外の値はすべて `mock`） | 何でも | 全員が模擬LLM。外部送信0件 |
+| `live` | 未設定・空文字・空白のみ | 全員が模擬LLM。外部送信0件 |
+| `live` | UUID（カンマ区切りで複数可、前後の空白・大文字小文字は無視） | 指定した利用者だけ実OpenAI。ほかは模擬LLM |
+| `live` | `ALL`（大文字、単独） | 生成条件を満たす全員が実OpenAI |
+| `live` | 不正な値（UUIDでない、`ALL` とUUIDの混在、`,` だけ、空の要素、小文字の `all` など） | 設定エラー。外部送信0件で原案を公開（`body_source = 'fallback_draft'`、`llm_error_code = 'configuration'`）し、ログに `[OTUGE_ALERT]`（`llm_live_users_invalid`）を出す |
+
+- どの設定でも生成条件は変わらない。実行権の確保と送信直前の確認で、DBが配信状態・現在の版の同意（`2026-12-12.v2`）・4項目・分身・世代を確かめ、通った実行だけが送信の判定に進む。`ALL` でも旧版同意の利用者には送らない。公開済みの結果は作り直さない。
+- 判定は `supabase/functions/otuge-dispatch/generate-for-user.ts` の `generateFortuneForUser` に集約した。初回も日次も、本文の生成はこの関数を通す（`generateFortune` を直接呼ぶと単体テストが失敗する）。
+- 模擬LLMも `body_source = 'llm'` を記録する。実OpenAIの本文かどうかは、模擬本文（`fortune-provider.ts` の `MOCK_FORTUNES`）と違うことで見分ける。
+- 日次Cronは未実装なので、現時点で自動で流れる経路はない（日次生成の実装後は、指定した利用者の日次分も実OpenAIへ送られる）。
+
+#### A. 1アカウントでの確認（反映後の別作業）
 
 1. テストアカウントを用意する: 架空のプロフィールで登録する新しいGoogleアカウント（公開済みの結果を使い回さないため、初回が未公開のもの）。SQL Editorでそのユーザーの `auth.users.id` を確認する（メールアドレスは報告・ログに書かない）。
-2. 対象の確認: `SELECT count(*) FROM llm_consents c JOIN user_delivery_states d USING (user_id) WHERE c.notice_version = '2026-12-12.v2' AND d.initial_completed_date IS NULL;` で、live中に流れうる人数を確かめる。
-3. Secretsを設定する: `OPENAI_API_KEY`（値は共有しない）、`OTUGE_LLM_LIVE_USER_IDS=<テストアカウントのUUID>`、`OTUGE_LLM_MODE=live`。Secretsの変更後に `otuge-dispatch` を再デプロイするか、反映されたことを確認する。
-4. テストアカウントでスマホから登録を完了する（4項目 → 同意 → 分身）。初回生成が始まる。
-5. 合格条件: SQL Editorで `SELECT status, body_source, llm_error_code, target_at FROM fortune_slots WHERE user_id = '<UUID>' AND slot_kind = 'initial';` が `published`・`llm`・`NULL` を返し、スマホのオツゲ画面に `M月D日 HH:MM、本文` が表示される。模擬LLMも `body_source = 'llm'` を記録するので、本文が `fortune-provider.ts` の模擬本文（`MOCK_FORTUNES`）のどれとも違うこと、Edge Functionのログに `[OTUGE_ALERT]` がないことも確かめる。
-6. 失敗時: `body_source = 'fallback_draft'` なら `llm_error_code`（`configuration`・`upstream_auth` など）で原因を分ける。APIキー・JWT・プロフィールの値はログや報告に貼らない。
-7. 終了後: `OTUGE_LLM_MODE=mock` に戻すか、本番運用まで `OTUGE_LLM_LIVE_USER_IDS` を残す。限定を外す（全員をliveにする）のは、チームで合意してから。
+2. Secretsを設定する（順序を守る）: `OPENAI_API_KEY`（値は共有しない）→ `OTUGE_LLM_LIVE_USER_IDS=<テストアカウントのUUID>` → 最後に `OTUGE_LLM_MODE=live`。反映後に `otuge-dispatch` の再デプロイか、設定の反映を確認する。
+3. テストアカウントでスマホから登録を完了する（4項目 → 同意 → 分身）。初回生成が始まる。
+4. 合格条件: SQL Editorで `SELECT status, body_source, llm_error_code, target_at FROM fortune_slots WHERE user_id = '<UUID>' AND slot_kind = 'initial';` が `published`・`llm`・`NULL` を返し、スマホのオツゲ画面に `M月D日 HH:MM、本文` が表示される。本文が模擬本文のどれとも違うこと、Edge Functionのログに `[OTUGE_ALERT]` がないことも確かめる。
+5. 失敗時: `body_source = 'fallback_draft'` なら `llm_error_code` で原因を分ける（`configuration` はAPIキーかUUID一覧の設定、`upstream_auth` はAPIキーの権限）。APIキー・JWT・プロフィールの値はログや報告に貼らない。
+6. 終了後: `OTUGE_LLM_MODE=mock` に戻すか、`live` のままテストアカウントだけに限定しておく（ほかの利用者は模擬LLMのまま）。
+
+#### B. 全利用者への開放（チームで合意してから）
+
+1. Aの確認が合格していることと、費用・レート制限の見込みをチームで確認する。
+2. 対象人数を確かめる: `SELECT count(*) FROM llm_consents c JOIN user_delivery_states d USING (user_id) WHERE c.notice_version = '2026-12-12.v2' AND d.initial_completed_date IS NULL;`（初回生成の待ち人数。日次生成の実装後は同意済みの全員が毎日の対象になる）
+3. `OTUGE_LLM_LIVE_USER_IDS=ALL` に変更する（`OTUGE_LLM_MODE=live` のまま）。
+4. 直後の数件で `body_source = 'llm'` と `llm_error_code IS NULL` が続くこと、ログに `[OTUGE_ALERT]` がないことを確かめる。
+
+#### C. 緊急時に模擬LLMへ戻す
+
+- 最優先: Secretsの `OTUGE_LLM_MODE` を `mock` にする（または削除する。未設定は `mock`）。`OTUGE_LLM_LIVE_USER_IDS` の値に関係なく、次の実行から外部送信は0件になる。
+- `OTUGE_LLM_LIVE_USER_IDS` を削除・空にするだけでも、全員が模擬LLMになる。
+- APIキーの漏えいが疑われる場合は、OpenAI側でキーを無効にしてから `OPENAI_API_KEY` を差し替える。
+- 送信中だった実行は、従来どおり失敗扱いになり、明示的な再試行で再開する（自動で再送しない）。
 
 ## 3D描画の方針
 

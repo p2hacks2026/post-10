@@ -40,12 +40,8 @@ export interface OtugeConfig {
   llm: {
     mode: LlmMode;
     model: string;
-    /**
-     * OTUGE_LLM_LIVE_USER_IDS: when set with mode "live", only these users' runs call OpenAI; the
-     * others use the mock. null (unset or empty) means every eligible user goes live.
-     * For a one-account check in the shared dev project; leave unset in production.
-     */
-    liveUserIds: readonly string[] | null;
+    /** Who may reach the real OpenAI API in "live" mode (OTUGE_LLM_LIVE_USER_IDS). */
+    liveUsers: LiveUsers;
   };
 }
 
@@ -135,7 +131,7 @@ export function loadConfig(): OtugeConfig {
     llm: {
       mode: llmMode,
       model: Deno.env.get("OTUGE_OPENAI_MODEL")?.trim() || "gpt-6-luna",
-      liveUserIds: parseLiveUserIds(Deno.env.get("OTUGE_LLM_LIVE_USER_IDS")),
+      liveUsers: parseLiveUsers(Deno.env.get("OTUGE_LLM_LIVE_USER_IDS")),
     },
   };
 }
@@ -143,28 +139,65 @@ export function loadConfig(): OtugeConfig {
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Parses OTUGE_LLM_LIVE_USER_IDS (comma-separated UUIDs). Any malformed entry is a config error. */
-export function parseLiveUserIds(raw: string | undefined): string[] | null {
-  const ids = (raw ?? "").split(",").map((id) => id.trim().toLowerCase())
-    .filter((id) => id.length > 0);
-  if (ids.length === 0) return null;
-  if (!ids.every((id) => UUID_RE.test(id))) {
-    throw new ConfigError(
-      "configuration_invalid",
-      "OTUGE_LLM_LIVE_USER_IDS must be comma-separated UUIDs",
-    );
+/**
+ * OTUGE_LLM_LIVE_USER_IDS, parsed. The real OpenAI API is opt-in per user:
+ *  - none:    unset, empty or blank. Nobody goes live (everyone gets the mock).
+ *  - list:    comma-separated auth user UUIDs. Only these users go live.
+ *  - all:     exactly "ALL", alone. Every user who meets the generation requirements goes live.
+ *  - invalid: anything else (a malformed UUID, "ALL" mixed with UUIDs, empty entries such as ","
+ *             or "a,,b", lower-case "all"). Treated as a configuration error in live mode: nobody
+ *             goes live and the run falls back to the draft with an [OTUGE_ALERT].
+ * Parsing never throws, so a typo here cannot take the user API down; it can only narrow, never
+ * widen, who reaches OpenAI.
+ */
+export type LiveUsers =
+  | { kind: "none" }
+  | { kind: "all" }
+  | { kind: "list"; ids: readonly string[] }
+  | { kind: "invalid" };
+
+export const LIVE_USERS_ALL = "ALL";
+
+export function parseLiveUsers(raw: string | undefined): LiveUsers {
+  if (raw === undefined || raw.trim() === "") return { kind: "none" };
+  const entries = raw.split(",").map((entry) => entry.trim());
+  if (entries.some((entry) => entry === "")) return { kind: "invalid" };
+  if (entries.length === 1 && entries[0] === LIVE_USERS_ALL) {
+    return { kind: "all" };
   }
-  return ids;
+  if (!entries.every((entry) => UUID_RE.test(entry))) {
+    return { kind: "invalid" };
+  }
+  return {
+    kind: "list",
+    ids: [...new Set(entries.map((id) => id.toLowerCase()))],
+  };
 }
 
-/** The LLM mode for one user's run (see OtugeConfig.llm.liveUserIds). */
-export function llmModeForUser(
-  llm: Pick<OtugeConfig["llm"], "mode" | "liveUserIds">,
+/**
+ * Route of one user's run. Call this only after the generation requirements (profile, current
+ * consent, delivery state, run token) were checked; it never grants anything by itself.
+ *  - "mock":          the built-in mock, no external request.
+ *  - "live":          the real OpenAI API.
+ *  - "misconfigured": live mode with an invalid OTUGE_LLM_LIVE_USER_IDS; no external request.
+ */
+export type LlmRoute = "mock" | "live" | "misconfigured";
+
+export function resolveLlmRoute(
+  llm: Pick<OtugeConfig["llm"], "mode" | "liveUsers">,
   userId: string,
-): LlmMode {
+): LlmRoute {
   if (llm.mode !== "live") return "mock";
-  if (llm.liveUserIds === null) return "live";
-  return llm.liveUserIds.includes(userId.toLowerCase()) ? "live" : "mock";
+  switch (llm.liveUsers.kind) {
+    case "none":
+      return "mock";
+    case "all":
+      return "live";
+    case "list":
+      return llm.liveUsers.ids.includes(userId.toLowerCase()) ? "live" : "mock";
+    default:
+      return "misconfigured";
+  }
 }
 
 /**
