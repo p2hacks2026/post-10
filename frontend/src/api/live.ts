@@ -9,11 +9,11 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
   const base = (configuredBase || url.replace(/\/+$/, '') + '/functions/v1/otuge-api').replace(/\/+$/, '')
 
   function createApi(getAuthorization: () => Promise<string>): OtugeApi {
-    async function request<T>(path: string, method = 'GET', body?: object): Promise<T> {
+    async function request<T>(path: string, method = 'GET', body?: object, signal?: AbortSignal): Promise<T> {
       const headers = new Headers({ Authorization: await getAuthorization(), apikey: anonKey })
       if (body) headers.set('Content-Type', 'application/json')
 
-      const response = await fetch(base + path, { method, headers, body: body && JSON.stringify(body) })
+      const response = await fetch(base + path, { method, headers, body: body && JSON.stringify(body), signal })
       const payload: unknown = await response.json().catch(() => null)
       if (!response.ok) {
         const errorResponse = payload as Partial<ErrorResponse> | null
@@ -32,7 +32,8 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
       getConsent: () => request('/llm-consent'),
       acceptConsent: input => request('/llm-consent', 'PUT', input),
       startAvatarUpload: input => request('/avatars/uploads', 'POST', input),
-      finishAvatarUpload: id => request(`/avatars/uploads/${encodeURIComponent(id)}/finish`, 'POST'),
+      finishAvatarUpload: (id, signal) =>
+        request(`/avatars/uploads/${encodeURIComponent(id)}/finish`, 'POST', undefined, signal),
       async uploadAvatar(ref, gvrm) {
         const authorization = await getAuthorization()
         const body = gvrm.slice(0, gvrm.size, avatarMediaType)

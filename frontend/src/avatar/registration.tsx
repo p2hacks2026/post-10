@@ -43,6 +43,46 @@ const uploadLimits = {
   }
 }
 
+function waitForValidation(signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    function done() {
+      window.clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = window.setTimeout(done, 3000)
+    signal.addEventListener('abort', done, { once: true })
+  })
+}
+
+// Only a finish conflict with this specific code permits automatic retries.
+async function finishRegistration(api: OtugeApi, uploadId: string, controller: AbortController,
+  onChecking: () => void) {
+  const { signal } = controller
+  let deadline: number | undefined
+  let timeout: number | undefined
+  try {
+    while (!signal.aborted && (deadline === undefined || Date.now() < deadline)) {
+      try {
+        return await api.finishAvatarUpload(uploadId, signal)
+      } catch (error) {
+        if (signal.aborted) break
+        if (!(error instanceof ApiError) || error.status !== 409 ||
+          error.payload.code !== 'avatar_validation_in_progress') throw error
+        if (deadline === undefined) {
+          onChecking()
+          deadline = Date.now() + 60_000
+          timeout = window.setTimeout(() => controller.abort(), 60_000)
+        }
+        await waitForValidation(signal)
+      }
+    }
+    return null
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
 export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
   avatar: Me['avatar']
   api: OtugeApi
@@ -64,14 +104,13 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
   const [converting, setConverting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [waitMinutes, setWaitMinutes] = useState(0)
-  const [recovery, setRecovery] = useState<'retry' | 'restart' | 'forbidden' | 'stop'>('retry')
+  const [recovery, setRecovery] = useState<'retry' | 'restart' | 'forbidden' | 'stop' | 'confirm'>('retry')
   const [activeAvatar, setActiveAvatar] = useState(avatar)
   const [saved, setSaved] = useState(false)
   const iframe = useRef<HTMLIFrameElement>(null)
   const run = useRef(0)
   const attempt = useRef<RegistrationAttempt | null>(null)
-  const submitting = useRef(false)
-  const mounted = useRef(false)
+  const submitting = useRef<AbortController | null>(null)
   const busy = converting || saving
   const disabled = busy || waitMinutes > 0
   const mode = useGPU ? 'GPU' : 'CPU'
@@ -80,9 +119,9 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
     ? `分身の${activeAvatar ? '差し替え' : '登録'}を確定`
     : `この分身${activeAvatar ? 'に差し替える' : 'を登録する'}`
 
-  useLayoutEffect(() => {
-    mounted.current = true
-    return () => { mounted.current = false }
+  useLayoutEffect(() => () => {
+    submitting.current?.abort()
+    submitting.current = null
   }, [])
 
   useLayoutEffect(() => {
@@ -193,7 +232,8 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
 
   async function register(restart = false) {
     if (!gvrm || !currentPreview || submitting.current || disabled || recovery === 'stop') return
-    submitting.current = true
+    const controller = new AbortController()
+    submitting.current = controller
     setSaving(true)
     setError('')
     setRecovery('retry')
@@ -207,19 +247,26 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
           byteSize: gvrm.size, mediaType: avatarMediaType, requestKey: pending.requestKey
         })
       }
-      if (!mounted.current) return
+      if (submitting.current !== controller) return
       if (!pending.stored) {
         stage = 'storage'
         setStatus('GVRMをアップロードしています…')
         await api.uploadAvatar(pending.upload, gvrm)
         pending.stored = true
       }
-      if (!mounted.current) return
+      if (submitting.current !== controller) return
       stage = 'finish'
       setStatus('登録を確定しています…')
-      const { avatarId } = await api.finishAvatarUpload(pending.upload.uploadId)
-      if (!mounted.current) return
-      setActiveAvatar({ id: avatarId })
+      const result = await finishRegistration(api, pending.upload.uploadId, controller,
+        () => setStatus('登録を確認しています…'))
+      if (submitting.current !== controller) return
+      if (!result) {
+        setStatus('')
+        setRecovery('confirm')
+        setError('登録の確認に時間がかかっています。しばらく待ってから、もう一度確認してください。')
+        return
+      }
+      setActiveAvatar({ id: result.avatarId })
       setSaved(true)
       setFile(null)
       setGvrm(null)
@@ -227,7 +274,7 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
       attempt.current = null
       setStatus(activeAvatar ? '分身を差し替えました。' : '分身を登録しました。')
     } catch (failure) {
-      if (!mounted.current) return
+      if (submitting.current !== controller) return
       setStatus('')
       if (failure instanceof ApiError) {
         if (failure.status === 401) {
@@ -260,7 +307,7 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
               : '予約が無効になった場合は、変換した分身のまま予約からやり直せます。'))
           return
         }
-        if (code === 'avatar_object_missing' && attempt.current) {
+        if (stage === 'finish' && failure.status === 409 && code === 'avatar_object_missing' && attempt.current) {
           attempt.current.stored = false
           setError('アップロードしたGVRMを確認できませんでした。「登録を再試行」を押して送信し直してください。')
           return
@@ -275,8 +322,10 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
       }
       setError('登録を確認できませんでした。通信状態を確認し、「登録を再試行」を押してください。')
     } finally {
-      submitting.current = false
-      if (mounted.current) setSaving(false)
+      if (submitting.current === controller) {
+        submitting.current = null
+        setSaving(false)
+      }
     }
   }
 
@@ -368,7 +417,7 @@ export function AvatarRegistration({ avatar, api, isMock, embedded = false }: {
       {!saved && gvrm && recovery !== 'stop' && (
         <ForwardButton type="button" disabled={disabled || !currentPreview} onClick={() => void register(recovery === 'restart')}>
           {waitMinutes ? '登録までお待ちください' : recovery === 'restart' ? '予約からやり直す'
-            : attempt.current && !saving ? '登録を再試行' : registerLabel}
+            : recovery === 'confirm' ? '登録を再確認' : attempt.current && !saving ? '登録を再試行' : registerLabel}
         </ForwardButton>
       )}
       {!saved && !gvrm && (!embedded || file) && (
