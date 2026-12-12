@@ -82,6 +82,7 @@ OTUGE(オツゲ)
 - Notion、Discord
 - Spec Kit
 - Claude Code、ChatGPT・Codex
+- [gvrm-mocap](tools/gvrm-mocap/)(チームで作った、動画からポーズ用モーションを作るツール)
 
 ## クレジット
 3Dモデル・モーションなど素材の出典とライセンスは [frontend/README.md の「素材のクレジット」](frontend/README.md#素材のクレジット) にまとめています。
