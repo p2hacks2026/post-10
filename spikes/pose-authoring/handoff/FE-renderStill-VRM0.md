@@ -139,4 +139,4 @@ function applyPose(avatar: GVRM, pose: StaticPose) {
 ## 関連する別の問題（参考）
 
 - 開発用seed（`supabase/seeds/dev/static_pose_dev.sql`）と fixture のカメラ（`position [1.38, 0.88, 3.45]`、`lookAt [0, 0.8, 0]`）は、分身を原点に置き直して描画していた旧検証ツールで決めた値。`renderStill` の座標（分身はシーンの y ≈ −0.85 に置かれる）では、**符号反転を直しても脚が写真の下で切れる**。正式なポーズのカメラは pose-authoring（本番と同じ座標）で決めるので問題ない。開発用の値を直すかはBE（seed）とFE（fixture）で判断する。
-- 背景画像の解決表（`renderStill.ts` の `backgrounds`）は `bg_dev_gradient` だけ。正式な背景（納品zipの `backgrounds/<backgroundId>.png`）の組み込みが別途必要。
+- 背景は 2026-12-12 のPO決定で、FE組み込みの抽象背景からランダムに選ぶ方式（PR #72）になった。`backgroundId` は選択に使わない（[契約](../../../specs/002-oracle-web-mvp/contracts/pose-render.md#背景)）。

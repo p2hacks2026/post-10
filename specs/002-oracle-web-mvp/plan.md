@@ -14,7 +14,7 @@
 
 | 対象 | 実装方針 |
 | --- | --- |
-| フロント | TypeScript、React、Vite、Supabase JS、Three.js、Gaussian-VRM。Cloudflare Workers Static AssetsでSPAを配信。npm（`package-lock.json`）で依存を管理。分身はCC0素体を使うGVRM変換で端末内に作り、APIで受け取る静止ポーズJSONを適用して透過描画し、ポーズごとの背景とブラウザ内で合成する（[描画契約](contracts/client-render.md#3d描画の方針)） |
+| フロント | TypeScript、React、Vite、Supabase JS、Three.js、Gaussian-VRM。Cloudflare Workers Static AssetsでSPAを配信。npm（`package-lock.json`）で依存を管理。分身はCC0素体を使うGVRM変換で端末内に作り、APIで受け取る静止ポーズJSONを適用して透過描画し、FE組み込みの抽象背景（合成ごとにランダム）とブラウザ内で合成する（[描画契約](contracts/client-render.md#3d描画の方針)） |
 | バックエンド | Supabase AuthのGoogle OAuth、PostgreSQL、非公開Storage、Edge Functions、Cron。型付きのLLMアダプターをサーバー側で使用（第一候補はOpenAI `gpt-6-luna`、Responses API・`reasoning.effort=none`・構造化JSON出力） |
 | データ | プロフィールと配信状態、同意、分身の版、ポーズ素材、生成・公開状態。Storageには本人GVRMと、PC事前描画を採用した場合のPNG。ブラウザでPLYを変換 |
 | テスト | Vitestで時刻・状態・LLM契約を検証。Playwrightで架空データの導線、Supabaseローカルで複数利用者・RLS・競合、実機で変換・描画・保存を確認 |
