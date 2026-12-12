@@ -10,13 +10,12 @@ pose-delivery_YYYYMMDD/       ← 同じ日の2回目以降は pose-delivery_YYY
 ├── poses/
 │   ├── <poseId>.json        ← 静止ポーズJSON（DBに入る形に正規化済み）
 │   └── <poseId>.source.json ← 抽出元の記録（FBX名・クリップ・秒・フレーム・抽出確認の結果）。DBには入れない
-├── backgrounds/<backgroundId>.png  ← 背景画像（FEで組み込む）
 ├── previews/
-│   ├── <scenarioId>_r<版>__<分身>.png  ← 背景と合成したチェキ画像（正しい姿勢）。分身ごと
+│   ├── <scenarioId>_r<版>__<分身>.png  ← チェキ画像（正しい姿勢）。分身ごと。背景は仮のグラデーション（アプリではオツゲごとに決まる抽象背景）
 │   └── <scenarioId>_r<版>__sheet.png  ← 検証した分身と「現在の本番方式」を並べた一覧
 ├── check-results.json       ← 描画検証の数値（納品の種別・検証した分身の数・見切れ・余白・本番方式との一致度）
 ├── DELIVERY.md              ← 納品書（種別・件数・一覧・検査と描画検証の結果・検証した分身の数）
-└── notes.md                 ← デザイナーのメモ（任意。背景の出典など）
+└── notes.md                 ← デザイナーのメモ（任意）
 ```
 
 **previews/ には分身（個人の素材）が写っています。** BE担当以外に渡さない・公開しないでください。
@@ -30,12 +29,21 @@ pose-delivery_YYYYMMDD/       ← 同じ日の2回目以降は pose-delivery_YYY
 
 どちらの場合も、利用条件が `confirmed` でないポーズは配信対象外（`is_active = false`）として扱います。
 
+## 背景
+
+2026-12-12 のPO決定で、チェキの背景はアプリ（FE）に組み込んだ6種類の抽象背景を使う方式になりました。どの背景のどこを切り出すかは、オツゲごと（オツゲID）にアプリが決めます。同じオツゲは何度開いても同じ背景で、オツゲが違えば背景も変わり得ます。
+
+- **シチュエーションごとの背景画像は作らない・納品しない**でください。`local-data/backgrounds/` も不要です。
+- `backgroundId` は、DB・APIの形を変えないために残している項目です。**すべて共通ID `bg_cheki_abstract`** にしてください（アプリは背景の選択に使いません）。
+- 原案は、どの背景が出ても不自然にならないよう、背景の場所に頼らない書き方にします（場所は原案の文章で表します）。
+- このツールのプレビュー画像は、背景画像が無いので仮のグラデーションで合成されます。アプリの見え方とは背景が違いますが、問題ありません。
+
 ## ポーズとシチュエーションの関係
 
 ```
-poses（素材＝骨格データ）           scenarios（シチュエーション＝原案・背景・時間帯・カメラ）
-pose_plank_6077  ─────────────┬──  scn_plank_morning_gym   （朝 06:00〜09:55・ジム背景）
-                              ├──  scn_plank_living_night  （夜 20:00〜23:55・部屋背景）
+poses（素材＝骨格データ）           scenarios（シチュエーション＝原案・時間帯・カメラ）
+pose_plank_6077  ─────────────┬──  scn_plank_morning_gym   （朝 06:00〜09:55）
+                              ├──  scn_plank_living_night  （夜 20:00〜23:55）
                               └──  scn_plank_anytime       （終日）
 pose_wave_0193   ─────────────┬──  scn_wave_station
                               └──  ...
@@ -69,7 +77,7 @@ pose_wave_0193   ─────────────┬──  scn_wave_stat
 | `poseId` | ○ | `poses[]` にある poseId | （`display_settings.poseId`） |
 | `cameraId` | ○ | カメラの呼び名（例 `cheki_left30`） | `camera_id` |
 | `camera` | ○ | `npm run cameras -- --pick` で保存したJSONをそのまま貼る。672×928（21:29） | `display_settings.camera` |
-| `backgroundId` | ○ | 英小文字・数字・`_` の64字以内。`bg_` で始める。背景画像のファイル名と同じ | `display_settings.backgroundId` |
+| `backgroundId` | ○ | **共通ID `bg_cheki_abstract` を書く**（英小文字・数字・`_` の64字以内、`bg_` で始める形式）。背景画像は作らない（上の「背景」） | `display_settings.backgroundId` |
 | `description` | ○ | LLMに渡す「ポーズの説明」。体の形と状況を具体的に（下の書き方） | `description` |
 | `draftBody` | ○ | オツゲ原案。**120字以内**。日付・時刻は書かない | `draft_body` |
 | `windowStart`・`windowEnd` | ○ | 予言の時刻の範囲 `"HH:MM"`。**5分刻み**。両方 `null` で終日。`"22:00"`〜`"02:00"` のように日付をまたいでもよい | `window_start`・`window_end` |
@@ -116,13 +124,12 @@ pose_wave_0193   ─────────────┬──  scn_wave_stat
 
 - FBXの出典（Mixamoなどの元素材、制作者、編集内容）をFBX制作者に確認し、`licenseNote` と `creditText` に書きます。
 - 確認が取れたら `licenseStatus: "confirmed"`。取れていなければ `"pending"` のまま納品してかまいません（BE側で配信対象外として登録し、確認後に切り替えます）。
-- 背景画像の出典（自作・素材サイト名と規約など）は `notes.md` に書きます。
 
 ## 修正するとき
 
 | 直したいもの | 方法 |
 | --- | --- |
-| 原案・説明・時間帯・カメラ・背景（登録前） | manifest を直して再度 `pack` |
+| 原案・説明・時間帯・カメラ（登録前） | manifest を直して再度 `pack` |
 | 同上（BEが登録した後） | 同じ `scenarioId` で `revision` を1つ上げたシチュエーションを追加（古い版はBEが無効化）。登録済みの版は書き換えられない（DBが拒否） |
 | 骨格（ポーズの時刻） | **新しい `poseId`** で抽出し直す（例: `pose_plank_6077_fix1`）。同じ `poseId` で骨格を変えない（FEのキャッシュのキーのため） |
 | シチュエーションをやめる | `active: false` |
@@ -131,4 +138,4 @@ pose_wave_0193   ─────────────┬──  scn_wave_stat
 
 1. zip を展開し `npm run validate -- <展開先>/pose-manifest.json` で再検査
 2. 一括登録スクリプト `scripts/poses/build-pose-sql.mjs` でSQLを作り、ローカルDBで確認してから共有環境に適用（手順は [scripts/poses/README.md](../../scripts/poses/README.md)）
-3. 背景画像を `backgroundId` で FE（`frontend/src/avatar/renderStill.ts` の背景の解決表）へ組み込む
+3. （背景画像の組み込みは不要。背景はFEの抽象背景）

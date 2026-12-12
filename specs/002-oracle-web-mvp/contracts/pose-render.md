@@ -4,12 +4,12 @@
 
 ## 用語：ポーズ（素材）とシチュエーション
 
-2026-12-10 決定。1つの静止ポーズに、複数の予言原案・背景・時間帯を用意する。
+2026-12-10 決定。1つの静止ポーズに、複数の予言原案・時間帯・カメラを用意する（背景は2026-12-12 からFEの抽象背景。オツゲIDで決まる。[背景](#背景)）。
 
 | 用語 | 識別子 | 中身 | DBでの置き場所 |
 | --- | --- | --- | --- |
 | ポーズ（素材） | `poseId`（例: `pose_dev_apose`） | 骨格データ（静止ポーズJSON） | `pose_versions.display_settings.poseId` と `display_settings.staticPose` |
-| シチュエーション | `scenarioId`（例: `scn_dev_apose_evening`） | 説明・原案・時間帯・カメラ・背景 | `pose_versions` の1行。**列名は `pose_id` のままだが、中身は scenarioId** |
+| シチュエーション | `scenarioId`（例: `scn_dev_apose_evening`） | 説明・原案・時間帯・カメラ（背景IDは互換のため保持） | `pose_versions` の1行。**列名は `pose_id` のままだが、中身は scenarioId** |
 
 - MVPでは既存の `pose_versions` を使い、**1行＝1シチュエーション**として登録する。新しいテーブル・カラムはない。
 - 同じ骨格データを複数のシチュエーションで使うときは、各行の `display_settings` に同じ `poseId` と同じ `staticPose` を入れる。
@@ -20,7 +20,7 @@
 - 描画データ（素材の `poseId`・静止ポーズ・カメラ・背景ID）は、シチュエーションの版ごとに `pose_versions.display_settings`（jsonb）に入れる。
 - **ポーズ・シチュエーションのIDと数はコード・DBスキーマに書かない。** 追加は `pose_versions` に行を追加するだけで、APIとDBスキーマの変更は要らない。
 - 同じFBX（同じ抽出元）から複数の静止ポーズを登録できる。抽出元の記録（`asset_url`・`frame_seconds`）に一意制約はない。
-- シチュエーションごとに、カメラ・背景・説明（`description`）・原案（`draft_body`）・時間帯（`window_start`・`window_end`）を別々に設定できる。
+- シチュエーションごとに、カメラ・説明（`description`）・原案（`draft_body`）・時間帯（`window_start`・`window_end`）を別々に設定できる。背景IDも行ごとに持つが、FEは背景の選択に使わない（[背景](#背景)）。
 - 登録済みの版は変更できない（DBのトリガーで拒否）。直すときは同じ scenarioId（`pose_id` 列）で `revision` を1つ上げた行を追加し、古い版を `is_active = false` にする。1つの scenarioId で `is_active = true` の版は1つまで（`0008` の部分一意インデックス `pose_versions_one_active_revision`。古い版を先に外してから新しい版を有効にする）。**骨格データを直す場合は、素材の `poseId` も新しいものにする**（例: `pose_walk_0733` → `pose_walk_0733_fix1`）。同じ `poseId` は常に同じ骨格データを指すようにする（FEのキャッシュキーになるため）。
 - シチュエーションは生成開始時（実行権の確保時）に `is_active = true` の行から選ばれ、オツゲ枠に固定される。初回・日次で共通の抽選関数を使う。旧ポーズは行の `pose_id` を素材IDとして扱う。対象が0件の新規生成は `no_active_pose` で失敗扱いになり、確定済みの版がある再試行ではその版を使う。公開済みのオツゲは、新しい版を追加しても**元の版の描画データ**で表示される。
 - 利用条件を確認していない素材は `is_active = true` にしない（配信対象にしない）。リポジトリにも入れない。
@@ -53,7 +53,7 @@
 | 全体 | | object。16KiB以下。トップレベルは上の5キーだけ（不明なキーは拒否） |
 | `renderFormat` | 必須 | 文字列 `otuge-pose-render-v1` |
 | `poseId` | 必須 | 素材（骨格データ）のID。`^[a-z0-9_]{1,64}$` |
-| `backgroundId` | 必須 | `^[a-z0-9_]{1,64}$` |
+| `backgroundId` | 必須 | `^[a-z0-9_]{1,64}$`。DB・APIの互換のため残す。FEは背景の選択に使わない（[背景](#背景)）。新しい登録は `bg_cheki_abstract` を推奨 |
 | `camera` | 必須 | object。キーは下記だけ |
 | `camera.width`・`height` | 必須 | 整数 64〜2048 |
 | `camera.fov` | 必須 | 数値 1〜120（垂直画角、度） |
@@ -147,13 +147,33 @@ FEでの確認方法と回帰テスト案は [FE引き継ぎ](../../../spikes/po
 | 状況 | 表示 |
 | --- | --- |
 | `staticPose` が null（旧ポーズ）、または `format`・`coordinateSystem` が想定外 | 写真面は既定背景のプレースホルダー。本文は通常どおり。画像の再試行と保存は出さない |
-| 未知の `backgroundId` | FE内の既定背景で描画を続ける（失敗扱いにしない） |
+| `backgroundId` | 値によらず、FE組み込みの抽象背景からオツゲIDで選ぶ（[背景](#背景)）。未知の値でも失敗扱いにしない（FEは空でないことだけを確かめる） |
 | 描画失敗（GVRM取得・WebGL・タイムアウトなど） | 既存の画像失敗表示と再試行。APIは再取得しない |
 | `bones` に知らないボーン名 | 無視する。各四元数は、[VRMのバージョンに合わせた変換](#静止ポーズの適用座標系とvrmのバージョン)をしてから正規化して適用する |
 | 同じ `poseId` の結果 | 骨格データが同じなので、ポーズ適用の結果をキャッシュしてよい（キャッシュキーは `poseId`。VRMのバージョンで変換後の値が変わるので、変換後の値をキャッシュする場合はバージョンもキーに含める）。背景・カメラは `scenarioId` ごとに違うことがある |
 | `scaleWithAvatar: true` | `k = avatar.modelScale / referenceModelScale` を `position`・`lookAt` に掛ける |
 
-背景IDの解決表（例: `bg_dev_gradient` はグラデーション）はFEが持つ。背景素材は自作または許諾済みのものに限る。BEは背景のURLを返さない。
+### 背景
+
+2026-12-12 PO決定（PR #72 の最新実装 ab2e7e0・Issue #70 の方式を採用。同日中の「合成ごとにランダム」の決定を置き換えた）。
+
+- FEに組み込んだ6種類の抽象背景（`frontend/src/assets/avatar-backgrounds/`）を使う。**オツゲID（`GET /fortunes/latest` の `fortune.id`）から**、背景画像1枚と、写真面（770×790px）に収まる範囲の切り出し位置を決める（`composeStill.ts`。IDと用途ごとの文字列のハッシュ）。
+- 同じオツゲは、再読み込み・別端末・画像の再試行・PNG保存でも同じ背景と位置になる。異なるオツゲでは背景が変わり得る（同じになることもある）。
+- 背景の選択結果はDBに保存しない。APIにも返さない（FEが毎回IDから計算する）。
+- FEの背景画像はファイル名順に番号を付けるため、画像の追加・削除・改名や決め方の変更をすると、過去のオツゲの背景が変わることがある（FEの背景素材の管理で扱う。ポーズの登録とは関係しない）。
+- ポーズ・分身・本文・予言対象日時は従来どおり固定。
+- デザイナーによるシチュエーションごとの背景画像の納品は不要。
+- 背景素材の出典・利用条件の確認は、FE側の背景素材の管理として行う（ポーズの登録とは別）。BEは背景のURLを返さない。
+
+`backgroundId` の扱い（DB・APIの互換を保つ）:
+
+| 項目 | 扱い |
+| --- | --- |
+| DB・API | 列・キーとも残す。削除・マイグレーションの変更はしない。CHECK制約（形式）もそのまま |
+| FE | 背景の選択には使わない（空でないことだけを確かめる。DBの形式検査で空にはならない） |
+| 新しい登録 | 共通ID **`bg_cheki_abstract`**（「FEの抽象背景を使う」の意味）を推奨する |
+| 登録済み・既存の値 | `bg_dev_gradient`（開発用seed）やシチュエーション固有のID（例: `bg_room_night`）もそのまま有効。版を上げて書き換える必要はない |
+| 登録ツール | 個別の背景画像が納品物に無いことを理由に配信対象外にしない（下の「スクリプトの仕様」） |
 
 ## 開発用データ
 
@@ -224,7 +244,7 @@ docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1
 | 正規化 | 四元数を正規化し、数値を小数6桁に丸める。不正なボーン名・四元数は正規化前に拒否する |
 | 検証 | DBのCHECK制約と同じ規則を先に検査する（`display_settings` の全項目、`backgroundId` の形式、原案は日時・マークアップ・未置換プレースホルダーを含まない1行の平文で1〜120字、時間帯は両方なしか両方5分刻み、`scenarioId` と `revision` の重複、16KiB以下）。入力ファイルは各1 MiB以下。`scenarios[].poseId` が `poses` にあること。規則は pose-authoring の `validateManifest`（`spikes/pose-authoring/src/manifest.mjs`）を共有する |
 | 納品の種別 | 検証記録 `check-results.json` の `deliveryMode` が `formal`（内容の異なる分身2人分以上で描画検証）の場合だけ通常どおり登録する。仮納品・検証記録なしはエラー。`--allow-provisional`（確認用の登録）を付けた場合は、`deliveryMode` が `formal` でも、出典確認済み・背景あり・分身2人分の検証記録ありでも、新しく登録する全行を `is_active = false` で出力する（POが仮納品として受け取った納品物を意図せず有効にしないため）。登録済みの行の `is_active` は変えない。見切れのあるシナリオは `is_active = false`。登録担当者の判断で検証記録を省いて配信対象にする方法はない |
-| 背景 | `bg_dev_gradient`（FEの既定）以外の `backgroundId` は、納品物の `backgrounds/` に画像があるか、`--known-backgrounds` で指定されている必要がある。どちらもなければ、そのシナリオを `is_active = false` で出力し、警告する |
+| 背景 | `backgroundId` は形式だけを検査する。個別の背景画像（納品物の `backgrounds/`）の有無は配信対象の条件にしない（FEの抽象背景で表示するため）。納品物に背景画像が入っていても使わない（警告）。以前の `--known-backgrounds` は受け付けるが結果を変えない |
 | 出力する行 | シチュエーション1件につき `pose_versions` 1行。`pose_id` 列に scenarioId、`display_settings.poseId` に素材のID、`asset_url`・`frame_seconds`・`license_note`・`credit_text` は素材から写す |
 | 骨格データの一貫性 | 同じ `poseId` の行は同じ `staticPose` になることを、DBの既存行とも突き合わせて確認する（違えばエラー。骨格を直すときは新しい `poseId` にする） |
 | 利用条件 | 素材の `licenseStatus` が `confirmed` 以外なら、その素材を使うシチュエーションをすべて `is_active = false` で出力し、警告を表示する（配信対象にしない） |
@@ -236,7 +256,7 @@ docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1
 ### 流れ
 
 1. 静止ポーズJSONを抽出する（開発者のローカル。git管理外）
-2. ポーズ定義JSONを書く（素材ごとの利用条件、シチュエーションごとのカメラ・背景・説明・原案・時間帯）
+2. ポーズ定義JSONを書く（素材ごとの利用条件、シチュエーションごとのカメラ・説明・原案・時間帯。背景IDは共通の `bg_cheki_abstract`）
 3. `--validate-only` で検証結果と配信対象を確認し、`--out` でSQLを作る
 4. ローカルDBで適用して、HTTP結合テストか画面で確認する
 5. 共有環境に適用する（`issy-088` が SQL Editor で実行）

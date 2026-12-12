@@ -85,15 +85,15 @@ npm run cameras -- --pose-id pose_plank_6077 --pick left90
 - 微調整したいとき: `local-data/work/cameras/<poseId>/left90.json` をコピーして `position`（カメラの位置）・`lookAt`（注視点）・`fov`（画角、小さいほど望遠）を直し、`--try <そのファイル>` で試し撮り。`npm run viewer` の「静止ポーズ」表示でドラッグして「今のカメラをJSONにする」も使えます。
 - 画角を変えて全体をやり直す: `--fov 28`、余白を変える: `--margin 0.15`（初期値0.08）。
 
-## ⑤ 原案・背景・時間帯を書く（ポーズ定義JSON）
+## ⑤ 原案・時間帯を書く（ポーズ定義JSON）
 
 1. `local-data/delivery-draft/` を作り、`templates/pose-manifest.template.json` を `local-data/delivery-draft/pose-manifest.json` としてコピーします。
 2. `local-data/work/poses/<poseId>.json` を `local-data/delivery-draft/poses/` にコピーします。
 3. `pose-manifest.json` を書きます（記入済みの例: `examples/delivery-sample/pose-manifest.json`、項目の意味: [DELIVERY.md](DELIVERY.md)）。
    - `poses[]`: ポーズ1つにつき1件。`sourceLabel`・`frameSeconds` は `<poseId>.source.json` から写す。
    - `scenarios[]`: 原案1つにつき1件。**1つのポーズに何件でも**。`camera` には `local-data/work/cameras/<poseId>.json` の中身を貼る。
-4. 背景画像を `local-data/backgrounds/<backgroundId>.png` に置きます。
-5. 背景の出典などのメモがあれば `local-data/delivery-draft/notes.md` に書きます（納品zipに入ります）。
+4. `backgroundId` はすべて共通ID `bg_cheki_abstract` にします。**背景画像は作らなくてよい**です（チェキの背景は、アプリが6種類の抽象背景からオツゲごとに決めます。2026-12-12 決定）。
+5. 伝えたいメモがあれば `local-data/delivery-draft/notes.md` に書きます（納品zipに入ります）。
 6. 検査します:
 
 ```bash
