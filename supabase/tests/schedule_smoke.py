@@ -26,7 +26,7 @@ from initial_flow_smoke import build_synthetic_minimal_gvrm, send
 
 ROOT = Path(__file__).resolve().parents[2]
 JST = ZoneInfo("Asia/Tokyo")
-CONSENT_VERSION = "2026-12-08.v1"
+CONSENT_VERSION = "2026-12-12.v2"  # 0006: fixed in config.ts
 
 
 def db_container():
@@ -87,7 +87,7 @@ def main():
     # --- Owner: register through the API; the initial fortune is published today (real clock).
     owner_id, token = make_user()
     api("PUT", "/profile", payload={"occupation": "研究者", "about": "散歩が好き",
-                                     "gender": None, "birthDate": None}, jwt=token)
+                                     "gender": "その他", "birthDate": "1990-01-01"}, jwt=token)
     consent = api("GET", "/llm-consent", jwt=token)
     api("PUT", "/llm-consent", payload={"version": consent["version"], "accepted": True}, jwt=token)
     avatar = build_synthetic_minimal_gvrm()
@@ -113,10 +113,11 @@ def main():
     psql(f"""
         INSERT INTO avatar_versions (id, user_id, object_key, byte_size, status, registered_at)
         VALUES ('{avatar_id}', '{stranded_id}', '{stranded_id}/stranded.gvrm', 12, 'ready', now());
-        UPDATE profiles SET occupation = '架空の職業', about = '架空の紹介',
-          active_avatar_version_id = '{avatar_id}' WHERE user_id = '{stranded_id}';
+        UPDATE profiles SET occupation = '架空の職業', about = '架空の紹介', gender = '回答しない',
+          birth_date = '1990-01-01', active_avatar_version_id = '{avatar_id}' WHERE user_id = '{stranded_id}';
         INSERT INTO llm_consents (user_id, notice_version, allowed_fields_version, allowed_fields)
-        VALUES ('{stranded_id}', '{CONSENT_VERSION}', '{CONSENT_VERSION}', ARRAY['occupation', 'about']);
+        VALUES ('{stranded_id}', '{CONSENT_VERSION}', '{CONSENT_VERSION}',
+                ARRAY['occupation', 'about', 'gender', 'age']);
         SELECT reserve_initial_fortune_slot('{stranded_id}', '{CONSENT_VERSION}', '{CONSENT_VERSION}');
     """)
     assert rows(f"fortune_slots?user_id=eq.{stranded_id}&select=status") == [{"status": "scheduled"}]

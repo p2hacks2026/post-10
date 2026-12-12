@@ -4,7 +4,7 @@
 
 | 項目 | 場所 |
 | --- | --- |
-| DBの処理（時刻の規則・重複防止・回収） | [supabase/migrations/0006_daily_fortune_schedule.sql](../supabase/migrations/0006_daily_fortune_schedule.sql) |
+| DBの処理（時刻の規則・重複防止・回収） | [supabase/migrations/0007_daily_fortune_schedule.sql](../supabase/migrations/0007_daily_fortune_schedule.sql) |
 | 呼び出し順（Edge Function） | [supabase/functions/otuge-dispatch/schedule.ts](../supabase/functions/otuge-dispatch/schedule.ts)・[index.ts](../supabase/functions/otuge-dispatch/index.ts) |
 | Cron の有効化・確認・停止SQL | [supabase/ops/dispatch-cron/](../supabase/ops/dispatch-cron/) |
 | テスト | [schedule.test.sql](../supabase/tests/schedule.test.sql)（DB・模擬時計）・[schedule_smoke.py](../supabase/tests/schedule_smoke.py)（HTTP・模擬時計・模擬LLM）・[schedule_test.ts](../supabase/functions/otuge-dispatch/schedule_test.ts)（呼び出し順） |
@@ -94,14 +94,15 @@
 
 マージしただけではクラウドは変わりません。次の順で行います。Cron の有効化は最後に、確認が済んでから行います。
 
-1. **マイグレーション**: `0004` → `0005` → `0006` の順に、未適用のものを適用する（`supabase db push` か SQL Editor）。適用済みのファイルは変更しない。`0006` は関数と内部用の表 `otuge_storage_deletions` を追加するだけで、既存の行は変更しない。
-   - 確認: `select count(*) from public.otuge_storage_deletions;` が 0 を返す。
-2. **Edge Function**: リポジトリ直下で `npx supabase functions deploy otuge-dispatch --project-ref <project-ref>`。`otuge-api` はこのPRでは変更していない（`0004` を同時に反映する場合はその手順に従う）。
-3. **Secrets**:
+1. **リモートの適用履歴を確認する**: リポジトリ直下（`supabase link` 済み）で `npx supabase migration list --linked` を実行し、`Remote` 列に何番まで入っているかを見る。記録上は 2026-12-11 の PR #44 反映時に `0001`〜`0005` が適用済み。記録と違う場合はこの結果を正とし、抜けている番号から順に適用する。
+2. **マイグレーション**: 未適用のものを番号順に適用する（通常は `0006_profile_llm_consent.sql` → `0007_daily_fortune_schedule.sql`。`supabase db push` か SQL Editor）。適用済みのファイルは変更しない。`0007` は関数と内部用の表 `otuge_storage_deletions` を追加するだけで、既存の行は変更しない。
+   - 確認: もう一度 `npx supabase migration list --linked` で `Remote` に `0007` まで並ぶこと。`select count(*) from public.otuge_storage_deletions;` が 0 を返すこと。
+3. **Edge Functions**: リポジトリ直下で `npx supabase functions deploy otuge-api --project-ref <project-ref>` と `npx supabase functions deploy otuge-dispatch --project-ref <project-ref>`。`0006` を適用した場合は、同意の版がコード側にあるため **適用直後に両方を再デプロイする**（`0006` の手順）。`0007` だけなら `otuge-dispatch` だけでよい。
+4. **Secrets**:
    - Edge Functions の Secret `OTUGE_INTERNAL_DISPATCH_TOKEN` が設定済みか確認する: `npx supabase secrets list --project-ref <project-ref>`（名前だけが表示される）。未設定なら `openssl rand -hex 32` で作った値を `npx supabase secrets set OTUGE_INTERNAL_DISPATCH_TOKEN=<値> --project-ref <project-ref>` で設定する。値はチャットやIssueに貼らない。
    - **`OTUGE_DISPATCH_TEST_CLOCK` はクラウドに設定しない**（模擬時計はローカル試験専用）。
    - SQL Editor で [1_vault_secrets.sql](../supabase/ops/dispatch-cron/1_vault_secrets.sql) の `<...>` を置き換えて実行し、URL とトークンを Vault に登録する。
-4. **手動で1回呼ぶ**（Cron 有効化前の確認）: 手元の端末で
+5. **手動で1回呼ぶ**（Cron 有効化前の確認）: 手元の端末で
 
    ```bash
    curl -sS -X POST "https://<project-ref>.supabase.co/functions/v1/otuge-dispatch" \
@@ -109,12 +110,12 @@
    ```
 
    `{"published":0,"errors":0,"daily":{...}}` のような応答（HTTP 200）なら成功。続けて `-d '{"now":"2026-12-13T08:00:00+09:00"}'` で呼び、**422** が返ること（クラウドで模擬時計が無効なこと）を確認する。
-5. **Cron 有効化**: [2_enable.sql](../supabase/ops/dispatch-cron/2_enable.sql) を SQL Editor で実行する。
-6. **動作確認**: 2〜3分後に [3_check.sql](../supabase/ops/dispatch-cron/3_check.sql) を実行し、`net._http_response` に 200 が並ぶことを確認する。翌日以降は 5. の公開時刻の遅れ（1〜2分以内）も確認する。
-7. **停止**: [4_disable.sql](../supabase/ops/dispatch-cron/4_disable.sql)（一時停止、または削除）。
+6. **Cron 有効化**: [2_enable.sql](../supabase/ops/dispatch-cron/2_enable.sql) を SQL Editor で実行する。
+7. **動作確認**: 2〜3分後に [3_check.sql](../supabase/ops/dispatch-cron/3_check.sql) を実行し、`net._http_response` に 200 が並ぶことを確認する。翌日以降は `3_check.sql` の 5. の公開時刻の遅れ（1〜2分以内）も確認する。
+8. **停止**: [4_disable.sql](../supabase/ops/dispatch-cron/4_disable.sql)（一時停止、または削除）。
 
 注意:
 
-- LLM が `OTUGE_LLM_MODE=live` の場合、Cron を有効にすると通常枠ごとに実 OpenAI API を1回呼ぶ（初回成功日の翌日以降の利用者数 × 1日1回）。現在のクラウドは `mock`。
+- 実 OpenAI を呼ぶのは、`OTUGE_LLM_MODE=live` かつ `OTUGE_LLM_LIVE_USER_IDS` に含まれる利用者（`ALL` なら生成条件を満たす全員）の通常枠だけ（1枠につき1回）。初回と同じ判定（`generateFortuneForUser`）で、リストが未設定・不正なら誰にも送らない。旧版の同意やプロフィール不足の利用者は取得の段階で止まり、送信されない。現在のクラウドは `mock`。
 - 有効化した日は、その時点から45分以上先の時刻で公開予定を抽選する（21:10 を過ぎて初めて有効化した日は、通常枠はなし）。
 - 1回の実行が1分を超えて次の実行と重なっても、DB の行ロックで二重の生成・公開は起きない。

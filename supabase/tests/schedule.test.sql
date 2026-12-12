@@ -1,10 +1,11 @@
--- T018: daily fortune schedule (0006_daily_fortune_schedule.sql)
+-- T018: daily fortune schedule (0007_daily_fortune_schedule.sql)
 -- Simulated clock: every RPC receives p_now, written in JST (+09). Publish day D = 2026-12-12.
+-- Profiles and consents follow 0006 (all four items required; gender and age are sent, never the birth date).
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
 SET LOCAL search_path TO public, extensions;
 SET LOCAL timezone TO 'UTC';
-SELECT plan(132);
+SELECT plan(142);
 
 \set a '00000000-0000-0000-0000-0000000006a1'
 \set b '00000000-0000-0000-0000-0000000006b1'
@@ -39,10 +40,11 @@ BEGIN
   INSERT INTO auth.users (id) VALUES (p_id);
   INSERT INTO avatar_versions (id, user_id, object_key, byte_size, status, registered_at)
   VALUES (v_avatar, p_id, p_id || '/avatar-1.gvrm', 12, 'ready', now());
-  UPDATE profiles SET occupation = '研究者', about = '散歩が好き', active_avatar_version_id = v_avatar
+  UPDATE profiles SET occupation = '研究者', about = '散歩が好き', gender = '回答しない',
+    birth_date = '1990-01-01', active_avatar_version_id = v_avatar
   WHERE user_id = p_id;
   INSERT INTO llm_consents (user_id, notice_version, allowed_fields_version, allowed_fields, consented_at)
-  VALUES (p_id, 'notice', 'fields', ARRAY['occupation', 'about'], now());
+  VALUES (p_id, 'notice', 'fields', ARRAY['occupation', 'about', 'gender', 'age'], now());
   INSERT INTO fortune_slots (id, user_id, slot_kind, status, avatar_version_id, pose_version_id, generation,
     publish_date, target_date, body, body_source, published_at, prerendered_image_key)
   VALUES (v_slot, p_id, 'initial', 'published', v_avatar, '99999999-0000-0000-0000-0000000006a1', 1,
@@ -146,8 +148,9 @@ SELECT throws_ok($$INSERT INTO fortune_slots (user_id, slot_kind, publish_date, 
 -- 3. Generation start window, inputs fixed at claim, publish exactly at the scheduled time
 -- ============================================================================
 
--- Edit before the claim: the new profile is used.
-UPDATE profiles SET occupation = '編集後の職業' WHERE user_id = :'a';
+-- Edit before the claim: the new profile is used. A's birthday is the target day (12/13), so the
+-- age sent is the age on the target day (34), not on the claim day (33).
+UPDATE profiles SET occupation = '編集後の職業', gender = 'その他', birth_date = '1992-12-13' WHERE user_id = :'a';
 
 SELECT ok(NOT (:'a' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users(20, '2026-12-12 17:14:59+09')))),
   'A is not claimable before 17:15');
@@ -163,6 +166,12 @@ SELECT is(:'claim_a'::jsonb->>'claimed', 'true', 'A: claimed at 17:15');
 SELECT is(:'claim_a'::jsonb->>'target_date', '2026-12-13', 'A: the target moment is on 12/13');
 SELECT is(:'claim_a'::jsonb->'profile_snapshot'->>'occupation', '編集後の職業',
   'A: an edit saved before the claim is used');
+SELECT is(:'claim_a'::jsonb->'profile_snapshot'->>'gender', 'その他', 'A: gender is in the generation input');
+SELECT is(:'claim_a'::jsonb->'profile_snapshot'->'age', '34'::jsonb, 'A: the age on the target day is in the input');
+SELECT ok(NOT (:'claim_a'::jsonb->'profile_snapshot' ?| ARRAY['birth_date', 'birthDate', 'email']),
+  'A: the birth date is never in the generation input');
+SELECT ok((SELECT profile_snapshot::text NOT LIKE '%1992-12-13%' FROM fortune_generation_inputs
+  WHERE fortune_slot_id = (:'claim_a'::jsonb->>'slot_id')::uuid), 'A: the frozen input has no birth date');
 SELECT is(claim_daily_fortune_slot(:'a', 'notice', 'fields', 600, '2026-12-12 17:15:01+09')->>'reason', 'not_scheduled',
   'A duplicate claim (second Cron) gets no run right');
 SELECT ok(NOT (:'a' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users(20, '2026-12-12 17:15:01+09')))),
@@ -364,6 +373,35 @@ SELECT is((SELECT count(*) FROM fortune_generation_inputs gi JOIN fortune_slots 
   WHERE fs.user_id = :'k' AND fs.slot_kind = 'daily'), 0::bigint, 'K: no input is frozen');
 SELECT run_daily_fortune_maintenance(500, '2026-12-13 17:31+09');
 SELECT is(pg_temp.daily_count(:'k'), 0::bigint, 'K: the slot is discarded after the start deadline');
+
+-- Incomplete profile (no gender / birth date, e.g. registered before 0006): nothing is fixed or sent.
+\set l '00000000-0000-0000-0000-000000000616'
+SELECT pg_temp.completed_user(:'l', '2026-12-11');
+UPDATE profiles SET gender = NULL, birth_date = NULL WHERE user_id = :'l';
+SELECT reserve_daily_fortune_slot(:'l', '2026-12-13 00:05+09', :r1800);
+SELECT is(claim_daily_fortune_slot(:'l', 'notice', 'fields', 600, '2026-12-13 17:15+09')->>'reason',
+  'missing_requirements', 'L: no claim with an incomplete profile');
+SELECT is((SELECT count(*) FROM fortune_generation_inputs WHERE user_id = :'l'
+  AND fortune_slot_id = (pg_temp.daily(:'l')).id), 0::bigint, 'L: no input is frozen');
+SELECT is((pg_temp.daily(:'l')).status, 'scheduled',
+  'L: the slot stays scheduled without a run token (discarded after the start deadline)');
+
+-- gender '回答しない': complete profile, but gender is not sent (age is).
+\set m '00000000-0000-0000-0000-000000000617'
+SELECT pg_temp.completed_user(:'m', '2026-12-11');
+SELECT reserve_daily_fortune_slot(:'m', '2026-12-13 00:05+09', :r1800);
+SELECT claim_daily_fortune_slot(:'m', 'notice', 'fields', 600, '2026-12-13 17:15+09') AS claim_m \gset
+SELECT ok(NOT (:'claim_m'::jsonb->'profile_snapshot' ? 'gender'), 'M: gender 回答しない is not sent');
+SELECT is(:'claim_m'::jsonb->'profile_snapshot'->'age', '36'::jsonb, 'M: the age is sent');
+
+-- A consent row saved for the old field list (occupation/about only) freezes only those items.
+\set n '00000000-0000-0000-0000-000000000618'
+SELECT pg_temp.completed_user(:'n', '2026-12-11');
+UPDATE llm_consents SET allowed_fields = ARRAY['occupation', 'about'] WHERE user_id = :'n';
+SELECT reserve_daily_fortune_slot(:'n', '2026-12-13 00:05+09', :r1800);
+SELECT claim_daily_fortune_slot(:'n', 'notice', 'fields', 600, '2026-12-13 17:15+09') AS claim_n \gset
+SELECT is((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(:'claim_n'::jsonb->'profile_snapshot') AS k),
+  ARRAY['about', 'occupation'], 'N: only the consented items are frozen');
 
 -- ============================================================================
 -- 9. Retention of avatars and uploads

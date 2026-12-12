@@ -1,6 +1,6 @@
 -- otuge-dispatch を1分ごとに userId なしで呼ぶ Cron を有効化する（作成・再設定どちらにも使える）。
--- 実行場所: クラウドの Supabase Dashboard > SQL Editor。前提: 1_vault_secrets.sql 済み、0006 適用済み、
--- otuge-dispatch をデプロイ済み、手動の1回呼び出し（docs/dispatch-cron.md の手順4）が成功していること。
+-- 実行場所: クラウドの Supabase Dashboard > SQL Editor。前提: 1_vault_secrets.sql 済み、0007 適用済み、
+-- otuge-dispatch をデプロイ済み、手動の1回呼び出し（docs/dispatch-cron.md の手順5）が成功していること。
 -- トークンは毎回 Vault から読み出すので、このSQLにもジョブ定義にも秘密値は残らない。
 
 create extension if not exists pg_cron;

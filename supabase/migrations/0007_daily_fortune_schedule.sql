@@ -23,7 +23,11 @@
 --    by any remaining slot or frozen input are deleted, and abandoned uploads (uploading > 24 h).
 --    Storage objects cannot be deleted from SQL; their keys are queued in otuge_storage_deletions and
 --    otuge-dispatch removes them through the Storage API.
--- 0001-0005 are already applied or reviewed; this file only adds functions and one internal table.
+--  * Generation inputs follow 0006 (profile x LLM consent): the claim requires the complete profile
+--    (otuge_profile_is_complete) and the current consent version, and freezes only the items listed
+--    in the stored consent: gender (not '回答しない') and the age (満年齢) on the target day. The birth
+--    date itself is never copied.
+-- 0001-0006 are not modified; this file only adds functions and one internal table.
 
 -- ============================================================================
 -- 1. Constants and time helpers
@@ -477,6 +481,7 @@ DECLARE
   v_expires_at timestamptz;
   v_snapshot jsonb;
   v_target_at timestamptz;
+  v_allowed text[];
 BEGIN
   SELECT * INTO v_delivery
   FROM public.user_delivery_states
@@ -525,7 +530,8 @@ BEGIN
 
   -- Inputs are read now (generation start), so edits saved before this moment are used.
   SELECT * INTO v_profile FROM public.profiles WHERE user_id = p_user_id;
-  IF COALESCE(btrim(v_profile.occupation), '') = '' OR COALESCE(btrim(v_profile.about), '') = '' THEN
+  -- Same registration requirements as the initial run (0006: all four profile items).
+  IF NOT public.otuge_profile_is_complete(v_profile) THEN
     RETURN jsonb_build_object('claimed', false, 'reason', 'missing_requirements');
   END IF;
 
@@ -557,11 +563,18 @@ BEGIN
   v_run_token := gen_random_uuid();
   v_expires_at := p_now + make_interval(secs => GREATEST(COALESCE(p_lease_seconds, 120), 10));
 
-  -- Only permitted (consented) fields; never gender, birth_date, email, or GVRM.
-  v_snapshot := jsonb_build_object(
-    'occupation', btrim(v_profile.occupation),
-    'about', btrim(v_profile.about)
-  );
+  -- Same snapshot rule as claim_initial_fortune_slot (0006): only the items the stored consent
+  -- allows; the age (満年齢) on the target day instead of the birth date; gender '回答しない' is not
+  -- sent. Email, auth data and GVRM are never part of the snapshot.
+  SELECT c.allowed_fields INTO v_allowed FROM public.llm_consents c WHERE c.user_id = p_user_id;
+  v_snapshot := jsonb_strip_nulls(jsonb_build_object(
+    'occupation', CASE WHEN 'occupation' = ANY(v_allowed) THEN btrim(v_profile.occupation) END,
+    'about', CASE WHEN 'about' = ANY(v_allowed) THEN btrim(v_profile.about) END,
+    'gender', CASE WHEN 'gender' = ANY(v_allowed) AND btrim(v_profile.gender) <> '回答しない'
+      THEN btrim(v_profile.gender) END,
+    'age', CASE WHEN 'age' = ANY(v_allowed)
+      THEN public.otuge_age_on(v_profile.birth_date, (v_target_at AT TIME ZONE 'Asia/Tokyo')::date) END
+  ));
 
   UPDATE public.fortune_slots
   SET status = 'generating',

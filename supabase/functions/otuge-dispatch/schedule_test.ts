@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
+import {
+  CONSENT_FIELDS_VERSION,
+  CONSENT_NOTICE_VERSION,
+  type LlmMode,
+  type OtugeConfig,
+  parseLiveUsers,
+} from "../_shared/config.ts";
 import type { FortuneInput } from "./fortune-provider.ts";
+import { generateFortuneForUser } from "./generate-for-user.ts";
 import {
   dispatchDaily,
   type Generate,
@@ -28,7 +36,7 @@ const claim = {
   slot_id: "slot-1",
   generation: 3,
   run_token: "token-1",
-  profile_snapshot: { occupation: "架空の研究職", about: "散歩が好き" },
+  profile_snapshot: { occupation: "架空の研究職", about: "散歩が好き", gender: "その他", age: 34 },
   pose_description: "足元を見る",
   draft_body: "駅の階段で、ふと足元を見つめている。",
   target_date: "2026-12-13",
@@ -44,14 +52,16 @@ function options(
     rpc,
     generate,
     storage: { remove: () => Promise.resolve({ error: null }) },
-    consent: { noticeVersion: "notice", fieldsVersion: "fields" },
+    consent: { noticeVersion: CONSENT_NOTICE_VERSION, fieldsVersion: CONSENT_FIELDS_VERSION },
     ...extra,
   };
 }
 
 const mockLlm = () => {
   const inputs: FortuneInput[] = [];
-  const generate: Generate = (input) => {
+  const users: string[] = [];
+  const generate: Generate = (userId, input) => {
+    users.push(userId);
     inputs.push(input);
     return Promise.resolve(
       input.consentValid
@@ -59,7 +69,7 @@ const mockLlm = () => {
         : null,
     );
   };
-  return { generate, inputs };
+  return { generate, inputs, users };
 };
 
 Deno.test("daily run: claim, pre-send check, mock LLM, confirm with the simulated clock", async () => {
@@ -83,6 +93,8 @@ Deno.test("daily run: claim, pre-send check, mock LLM, confirm with the simulate
   assert.equal(llm.inputs[0].slotKind, "daily");
   assert.equal(llm.inputs[0].targetDate, "2026-12-13");
   assert.equal(llm.inputs[0].targetTime, "18:05");
+  assert.deepEqual(llm.users, ["user-1"], "the slot owner is passed to the generator");
+  assert.deepEqual(llm.inputs[0].profile, claim.profile_snapshot, "gender and age reach the generator");
   const complete = calls[2].args;
   assert.equal(complete.p_run_token, "token-1");
   assert.equal(complete.p_generation, 3);
@@ -114,7 +126,7 @@ Deno.test("pre-send check fails (stopped during the run) -> nothing is sent and 
     fail_daily_fortune_slot: () => ({ data: { failed: false, reason: "stale_run" }, error: null }),
   });
   let sent = 0;
-  const generate: Generate = (input) => {
+  const generate: Generate = (_userId, input) => {
     if (input.consentValid) sent++;
     return Promise.resolve(null);
   };
@@ -230,4 +242,115 @@ Deno.test("a failed maintenance step is counted and the later steps still run", 
     "collect_fortune_garbage",
     "list_safe_storage_deletions",
   ]);
+});
+
+// ---------------------------------------------------------------------------
+// Per-user OpenAI opt-in (OTUGE_LLM_LIVE_USER_IDS), same entry point as the initial run
+// ---------------------------------------------------------------------------
+
+// Fictional users: "listed" is in the live list, "unlisted" is not, "oldConsent" agreed only to
+// 2026-12-08.v1, "incomplete" has no gender/birth date. The fake DB follows the 0006/0007 contract:
+// the claim refuses old consent and incomplete profiles, so the adapter is never reached for them.
+const listed = "0f0e0d0c-0b0a-4908-8706-050403020100";
+const unlisted = "99999999-8888-4777-8666-555555555555";
+const oldConsent = "22222222-3333-4444-8555-666666666666";
+const incomplete = "33333333-4444-4555-8666-777777777777";
+const LIVE_BODY = "改札の前で、手を振る相手を探している。";
+
+function dailyDb() {
+  const consentOf: Record<string, string> = {
+    [listed]: CONSENT_NOTICE_VERSION,
+    [unlisted]: CONSENT_NOTICE_VERSION,
+    [oldConsent]: "2026-12-08.v1",
+    [incomplete]: CONSENT_NOTICE_VERSION,
+  };
+  const valid = (userId: string, args: Record<string, unknown>) =>
+    consentOf[userId] === args.p_required_notice_version &&
+    args.p_required_fields_version === CONSENT_FIELDS_VERSION;
+  const published: Record<string, { body: string; source: string }> = {};
+  const { rpc } = fakeRpc({
+    run_daily_fortune_maintenance: () => ({ data: { published: 0, discarded: 0, reserved: 4 }, error: null }),
+    list_claimable_daily_fortune_users: () => ({
+      data: [listed, unlisted, oldConsent, incomplete],
+      error: null,
+    }),
+    claim_daily_fortune_slot: (args) => {
+      const userId = String(args.p_user_id);
+      if (!valid(userId, args)) return { data: { claimed: false, reason: "consent_invalid" }, error: null };
+      if (userId === incomplete) {
+        return { data: { claimed: false, reason: "missing_requirements" }, error: null };
+      }
+      return { data: { ...claim, slot_id: `slot-${userId}`, run_token: `token-${userId}` }, error: null };
+    },
+    daily_fortune_can_generate: (args) => ({ data: valid(String(args.p_user_id), args), error: null }),
+    complete_daily_fortune_slot: (args) => {
+      published[String(args.p_user_id)] = { body: String(args.p_body), source: String(args.p_body_source) };
+      return { data: { completed: true, published: false }, error: null };
+    },
+    fail_daily_fortune_slot: () => ({ data: { failed: true }, error: null }),
+    collect_fortune_garbage: () => ({ data: 0, error: null }),
+    list_safe_storage_deletions: () => ({ data: [], error: null }),
+  });
+  return { rpc, published };
+}
+
+async function dailyBatch(mode: LlmMode, raw: string | undefined) {
+  const db = dailyDb();
+  const requests: Record<string, unknown>[] = [];
+  const fetcher: typeof fetch = (_url, init) => {
+    requests.push(JSON.parse(String(init?.body)));
+    return Promise.resolve(Response.json({
+      status: "completed",
+      output: [{
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: JSON.stringify({ fortune: LIVE_BODY }) }],
+      }],
+    }));
+  };
+  const llm = { mode, model: "gpt-6-luna", liveUsers: parseLiveUsers(raw) } as OtugeConfig["llm"];
+  const report = await runDailyBatch(options(db.rpc, (userId, input) =>
+    generateFortuneForUser(input, { llm, userId, apiKey: "fixture-key", fetcher })));
+  return { ...db, requests, report };
+}
+
+Deno.test("daily batch, live with one listed user: exactly one OpenAI request, unlisted users send zero", async () => {
+  const run = await dailyBatch("live", listed);
+  assert.equal(run.requests.length, 1);
+  assert.deepEqual(run.published[listed], { body: LIVE_BODY, source: "llm" });
+  // The unlisted user still gets a body, from the mock (no external request).
+  assert.equal(run.published[unlisted]?.source, "llm");
+  assert.notEqual(run.published[unlisted]?.body, LIVE_BODY);
+  // Old consent and an incomplete profile: no claim, no body, no request.
+  assert.equal(run.published[oldConsent], undefined);
+  assert.equal(run.published[incomplete], undefined);
+  assert.equal(run.report.errors, 0);
+});
+
+Deno.test("daily batch request carries gender and age but never the birth date", async () => {
+  const run = await dailyBatch("live", listed);
+  const input = JSON.parse(String(run.requests[0].input));
+  assert.equal(input.gender, "その他");
+  assert.equal(input.age, 34);
+  const raw = JSON.stringify(run.requests[0]).toLowerCase();
+  for (const word of ["birth", "1992-", "email", "gvrm"]) assert.ok(!raw.includes(word), word);
+});
+
+Deno.test("daily batch, mock mode or live without a list: zero OpenAI requests", async () => {
+  for (const [mode, raw] of [["mock", listed], ["mock", "ALL"], ["live", undefined]] as const) {
+    const run = await dailyBatch(mode, raw);
+    assert.equal(run.requests.length, 0, `${mode} ${raw}`);
+  }
+});
+
+Deno.test("daily batch, live with ALL: every eligible user, never old consent or incomplete profiles", async () => {
+  const run = await dailyBatch("live", "ALL");
+  assert.equal(run.requests.length, 2);
+  assert.deepEqual(Object.keys(run.published).sort(), [listed, unlisted].sort());
+});
+
+Deno.test("daily batch, live with a malformed list: zero requests (draft fallback)", async () => {
+  const run = await dailyBatch("live", "not-a-uuid");
+  assert.equal(run.requests.length, 0);
+  assert.equal(run.published[listed]?.source, "fallback_draft");
 });
