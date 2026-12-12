@@ -15,6 +15,34 @@ export const FORMAL_MIN_AVATARS = 2;
 const BG_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
 const ID_RE = /^[a-z0-9_]{1,64}$/;
 
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+export const RERUN_PACK = '検証記録（check-results.json）が pose-manifest.json と一致しません。納品物を作り直す必要があります。デザイナーに、pose-authoring で npm run pack をもう一度実行して正式納品を作り直すよう依頼してください（manifest を手で直した後に pack していない場合などに起こります）';
+
+/**
+ * 正式納品の1シナリオ分の描画検証結果（check-results.json の results[] の1件）を、manifest から作った行と突き合わせる。
+ * 形式は pose-authoring の pack が書くもの: { id, poseId, backgroundId, sheet, avatars: [{ gvrm, clipped, empty, ... }] }
+ * @returns {{ errors: string[], clipped: boolean }}
+ */
+export function checkFormalResult(row, cr) {
+  const at = `${row.pose_id} rev${row.revision}`;
+  const errors = [];
+  if (!cr) return { errors: [`${at}: 検証記録にこのシナリオの描画検証結果がありません`], clipped: false };
+  const ds = row.display_settings;
+  if (cr.poseId !== ds.poseId) errors.push(`${at}: 検証記録の素材（poseId: ${JSON.stringify(cr.poseId)}）が manifest の素材（${ds.poseId}）と違います`);
+  if (cr.backgroundId !== ds.backgroundId) errors.push(`${at}: 検証記録の背景（backgroundId: ${JSON.stringify(cr.backgroundId)}）が manifest の背景（${ds.backgroundId}）と違います`);
+  if (!Array.isArray(cr.avatars)) return { errors: [...errors, `${at}: 検証記録に分身ごとの結果（avatars）がありません`], clipped: false };
+  const names = new Set();
+  cr.avatars.forEach((a, i) => {
+    const where = `${at}: 検証記録の avatars[${i}]`;
+    if (!isObj(a)) { errors.push(`${where} が正しい形式ではありません`); return; }
+    if (typeof a.gvrm !== 'string' || !a.gvrm.trim()) errors.push(`${where} に分身のファイル名（gvrm）がありません`);
+    else names.add(a.gvrm);
+    for (const k of ['clipped', 'empty']) if (typeof a[k] !== 'boolean') errors.push(`${where} の ${k} が true/false ではありません（${a[k] === undefined ? '値がない' : JSON.stringify(a[k])}）`);
+  });
+  if (names.size < FORMAL_MIN_AVATARS) errors.push(`${at}: 異なる分身での描画検証結果が ${names.size} 人分しかありません（${FORMAL_MIN_AVATARS}人分以上が必要）`);
+  return { errors, clipped: !errors.length && cr.avatars.some((a) => a.clipped || a.empty) };
+}
+
 export class DeliveryError extends Error {
   constructor(errors, warnings = []) {
     super(errors.join('\n'));
@@ -102,8 +130,17 @@ export function planDelivery(manifestFile, o = {}) {
       }
     }
   }
+  // 正式納品の描画検証結果をシナリオ（scenarioId_r版）ごとに引けるようにする。形の崩れ・重複は不整合として扱う
+  const checkErrors = [];
   const resultsById = new Map();
-  if (checks && Array.isArray(checks.results)) for (const r of checks.results) if (r && typeof r.id === 'string') resultsById.set(r.id, r);
+  if (deliveryMode === 'formal') {
+    if (!Array.isArray(checks.results)) checkErrors.push('検証記録に描画検証の結果（results）がありません');
+    else checks.results.forEach((r, i) => {
+      if (!isObj(r) || typeof r.id !== 'string' || !r.id) { checkErrors.push(`検証記録の results[${i}] にシナリオの識別子（id）がありません`); return; }
+      if (resultsById.has(r.id)) { checkErrors.push(`検証記録に ${r.id} の描画検証結果が重複しています`); return; }
+      resultsById.set(r.id, r);
+    });
+  }
 
   // 3) 背景画像
   const known = new Set(o.knownBackgrounds ?? []);
@@ -134,15 +171,16 @@ export function planDelivery(manifestFile, o = {}) {
     if (deliveryMode !== 'formal') reasons.push(deliveryMode === 'provisional' ? '仮納品' : '検証記録なし');
     const bg = bgStatus(r.display_settings.backgroundId);
     if (bg.kind === 'missing') reasons.push(`背景画像なし（${r.display_settings.backgroundId}）`);
-    if (deliveryMode === 'formal') {
-      const cr = resultsById.get(`${r.pose_id}_r${r.revision}`);
-      const avatars = Array.isArray(cr?.avatars) ? cr.avatars : [];
-      if (!cr) errors.push(`${r.pose_id} rev${r.revision}: 検証記録にこのシナリオの描画結果がありません（manifest を納品後に書き換えた可能性。npm run pack をやり直してください）`);
-      else if (avatars.length < FORMAL_MIN_AVATARS) errors.push(`${r.pose_id} rev${r.revision}: 描画検証が ${avatars.length} 人分しかありません`);
-      else if (avatars.some((a) => a.clipped || a.empty)) reasons.push('描画検証で見切れ・写っていない分身がある');
+    if (deliveryMode === 'formal' && Array.isArray(checks.results)) {
+      const c = checkFormalResult(r, resultsById.get(`${r.pose_id}_r${r.revision}`));
+      checkErrors.push(...c.errors);
+      if (!c.errors.length && c.clipped) reasons.push('描画検証で見切れ・写っていない分身がある');
     }
     return { ...r, frame_seconds: Number(r.frame_seconds.toFixed(3)), requested_active: s.active, is_active: reasons.length === 0, reasons };
   });
+  if (checkErrors.length) {
+    errors.push(...checkErrors, RERUN_PACK);
+  }
   if (errors.length) throw new DeliveryError(errors, warnings);
 
   // 5) 同じシナリオの有効版は、入力の中で最も新しい1つだけ

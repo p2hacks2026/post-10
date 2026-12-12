@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { planDelivery, generateSql, sqlString, DeliveryError } from './pose-sql.mjs';
+import { planDelivery, generateSql, sqlString, DeliveryError, checkFormalResult, RERUN_PACK } from './pose-sql.mjs';
 import { makeDelivery, checksFor, otherPose, scenario, writeJson, tmpDir, HERE, REPO_ROOT } from './fixtures/delivery.mjs';
 
 const errorsOf = (fn) => {
@@ -63,7 +63,88 @@ test('検証記録に種別がない・正式なのに1人分・シナリオの�
   const m = JSON.parse(fs.readFileSync(stale.manifestFile, 'utf8'));
   m.scenarios.push(scenario(m, { scenarioId: 'scn_added_after_pack' }));
   writeJson(stale.manifestFile, m);
-  assert.match(errorsOf(() => planDelivery(stale.manifestFile)).join(), /scn_added_after_pack rev1: 検証記録にこのシナリオの描画結果がありません/);
+  assert.match(errorsOf(() => planDelivery(stale.manifestFile)).join(), /scn_added_after_pack rev1: 検証記録にこのシナリオの描画検証結果がありません.*npm run pack をもう一度実行/);
+});
+
+// ---- 正式納品の検証記録と manifest の突き合わせ ----
+// edit(checks) で、正しく作った検証記録の一部を壊して試す
+const formalWith = (t, edit, deliveryEdit) => {
+  const base = makeDelivery(t, { edit: deliveryEdit });
+  const m = JSON.parse(fs.readFileSync(base.manifestFile, 'utf8'));
+  const checks = checksFor(m);
+  edit(checks);
+  writeJson(path.join(base.dir, 'check-results.json'), checks);
+  return base.manifestFile;
+};
+const rejectsWithRerun = (file, re) => {
+  const errors = errorsOf(() => planDelivery(file));
+  assert.match(errors.join('\n'), re);
+  assert.equal(errors.at(-1), RERUN_PACK, '最後に npm run pack のやり直しを案内する');
+  return errors;
+};
+
+test('検証記録の整合: 正しい正式納品の形はそのまま通る（既存の形式と互換）', (t) => {
+  const plan = planDelivery(formalWith(t, () => {}));
+  assert.equal(plan.summary.active, 2);
+  const fixture = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures', 'check-results.formal.json'), 'utf8'));
+  const d = makeDelivery(t, { checks: fixture });
+  assert.equal(planDelivery(d.manifestFile).summary.active, 2, 'pack が書く形（fixtures/check-results.formal.json）で通る');
+});
+
+test('検証記録の整合: poseId が manifest の素材と違えばエラー', (t) => {
+  rejectsWithRerun(formalWith(t, (c) => { c.results[0].poseId = 'pose_other'; }), /scn_dev_apose_station rev1: 検証記録の素材（poseId: "pose_other"）が manifest の素材（pose_dev_apose）と違います/);
+  rejectsWithRerun(formalWith(t, (c) => { delete c.results[1].poseId; }), /scn_dev_apose_evening rev1: 検証記録の素材（poseId: undefined）/);
+});
+
+test('検証記録の整合: backgroundId が manifest の背景と違えばエラー', (t) => {
+  rejectsWithRerun(formalWith(t, (c) => { c.results[0].backgroundId = 'bg_test_old'; }), /検証記録の背景（backgroundId: "bg_test_old"）が manifest の背景（bg_dev_gradient）と違います/);
+  // manifest 側だけ背景を変えた（pack の後に manifest を書き換えた）場合
+  const m = makeDelivery(t);
+  const manifest = JSON.parse(fs.readFileSync(m.manifestFile, 'utf8'));
+  manifest.scenarios[1].backgroundId = 'bg_test_park';
+  writeJson(m.manifestFile, manifest);
+  rejectsWithRerun(m.manifestFile, /scn_dev_apose_evening rev1: 検証記録の背景（backgroundId: "bg_dev_gradient"）が manifest の背景（bg_test_park）と違います/);
+});
+
+test('検証記録の整合: 異なるGVRM名の結果が2件以上ないとエラー（同じ名前の2件・名前なしは数えない）', (t) => {
+  rejectsWithRerun(formalWith(t, (c) => { c.results[0].avatars[1].gvrm = c.results[0].avatars[0].gvrm; }), /scn_dev_apose_station rev1: 異なる分身での描画検証結果が 1 人分しかありません/);
+  rejectsWithRerun(formalWith(t, (c) => { c.results[0].avatars.pop(); }), /異なる分身での描画検証結果が 1 人分しかありません/);
+  rejectsWithRerun(formalWith(t, (c) => { c.results[0].avatars[1].gvrm = ''; }), /avatars\[1\] に分身のファイル名（gvrm）がありません/);
+  rejectsWithRerun(formalWith(t, (c) => { delete c.results[0].avatars; }), /分身ごとの結果（avatars）がありません/);
+  const three = planDelivery(formalWith(t, (c) => { c.results[0].avatars.push({ ...c.results[0].avatars[0], gvrm: 'fixture_avatar_c.gvrm' }); }));
+  assert.equal(three.rows[0].is_active, true, '3人分でも通る');
+});
+
+test('検証記録の整合: avatars の各要素の形式と、clipped・empty が true/false であること', (t) => {
+  rejectsWithRerun(formalWith(t, (c) => { delete c.results[0].avatars[0].clipped; }), /avatars\[0\] の clipped が true\/false ではありません（値がない）/);
+  rejectsWithRerun(formalWith(t, (c) => { c.results[1].avatars[1].empty = 'false'; }), /scn_dev_apose_evening rev1: 検証記録の avatars\[1\] の empty が true\/false ではありません（"false"）/);
+  rejectsWithRerun(formalWith(t, (c) => { c.results[0].avatars[0].clipped = null; }), /clipped が true\/false ではありません（null）/);
+  rejectsWithRerun(formalWith(t, (c) => { c.results[0].avatars[0] = 'fixture_avatar_a.gvrm'; }), /avatars\[0\] が正しい形式ではありません/);
+  const emptyTrue = planDelivery(formalWith(t, (c) => { c.results[0].avatars[1].empty = true; }));
+  assert.deepEqual(emptyTrue.rows.map((r) => r.is_active), [false, true], 'empty: true は形式どおりなので、配信対象外（エラーではない）');
+});
+
+test('検証記録の整合: 同じシナリオID・版の結果が重複すればエラー。results が無い・id が無い場合もエラー', (t) => {
+  rejectsWithRerun(formalWith(t, (c) => { c.results.push(structuredClone(c.results[0])); }), /検証記録に scn_dev_apose_station_r1 の描画検証結果が重複しています/);
+  rejectsWithRerun(formalWith(t, (c) => { delete c.results; }), /描画検証の結果（results）がありません/);
+  rejectsWithRerun(formalWith(t, (c) => { delete c.results[1].id; }), /results\[1\] にシナリオの識別子（id）がありません/);
+});
+
+test('検証記録の整合: 不整合があればCLIはSQLを作らず、npm run pack のやり直しを案内する', (t) => {
+  const file = formalWith(t, (c) => { c.results[0].poseId = 'pose_other'; });
+  const out = path.join(tmpDir(t), 'register-poses.sql');
+  const r = spawnSync(process.execPath, [path.join(HERE, 'build-pose-sql.mjs'), '--manifest', file, '--out', out], { encoding: 'utf8', cwd: REPO_ROOT });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /SQLは作っていません/);
+  assert.match(r.stderr, /npm run pack をもう一度実行/);
+  assert.ok(!fs.existsSync(out));
+});
+
+test('checkFormalResult: 単体でも、正しい結果は問題なし・見切れは clipped として返す', () => {
+  const row = { pose_id: 'scn_a', revision: 1, display_settings: { poseId: 'pose_a', backgroundId: 'bg_a' } };
+  const ok = { id: 'scn_a_r1', poseId: 'pose_a', backgroundId: 'bg_a', avatars: [{ gvrm: 'a.gvrm', clipped: false, empty: false }, { gvrm: 'b.gvrm', clipped: true, empty: false }] };
+  assert.deepEqual(checkFormalResult(row, ok), { errors: [], clipped: true });
+  assert.equal(checkFormalResult(row, undefined).errors.length, 1);
 });
 
 test('不正なJSON（manifest・静止ポーズ・検証記録）は拒否する', (t) => {

@@ -66,7 +66,7 @@ SQLを保存しました: /home/…/pose-delivery_20261213.register.sql
 | 静止ポーズJSONが無い・JSONとして壊れている | エラー |
 | 検証記録 `check-results.json` が無い／種別が無い | エラー（`--allow-provisional` なら全件を配信対象外で受け付ける） |
 | 仮納品（`deliveryMode: provisional`） | エラー（`--allow-provisional` なら全件を配信対象外で受け付ける） |
-| 正式納品なのに検証した分身が2人分未満／検証記録にないシナリオがある | エラー（納品後に manifest を書き換えた可能性） |
+| 正式納品の検証記録が manifest と合わない: 検証記録にないシナリオ、同じシナリオ・版の結果の重複、素材（`poseId`）・背景（`backgroundId`）の不一致、異なるGVRM名の結果が2件未満、`avatars` の形式の崩れ（`gvrm` が無い、`clipped`・`empty` が true/false でない・値が無い） | エラー。デザイナーに `npm run pack` のやり直しを依頼する（納品後に manifest を書き換えた場合などに起こる）。GVRM本体は不要で、内容の重複の検査は制作ツール側で行う |
 | 描画検証で見切れ・写っていない分身がある | そのシナリオを配信対象外にする |
 | 背景画像が納品物に無い（既定の `bg_dev_gradient` を除く） | そのシナリオを配信対象外にする（FEに組み込み済みなら `--known-backgrounds bg_a,bg_b`） |
 | `licenseStatus` が `confirmed` ではない | その素材のシナリオをすべて配信対象外にする |
