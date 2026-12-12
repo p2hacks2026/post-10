@@ -1,6 +1,6 @@
 # ポーズの登録（納品物 → SQL → DB）
 
-デザイナーの納品物（pose-authoring の `npm run pack` が作るzip）を、`public.pose_versions` に登録する手順です。BE担当（`issy-088`）向け。仕様の正本は [ポーズの描画データ契約](../../specs/002-oracle-web-mvp/contracts/pose-render.md#正式なポーズの一括登録スクリプトは別pr)。
+デザイナーの納品物（pose-authoring の `npm run pack` が作るzip）を、`public.pose_versions` に登録する手順です。BE担当（`issy-088`）向け。仕様の正本は [ポーズの描画データ契約](../../specs/002-oracle-web-mvp/contracts/pose-render.md#正式なポーズの一括登録)。
 
 - `build-pose-sql.mjs` は **SQLを作るだけ** で、DBには接続しません。適用は人が行います（ローカルDB → 共有環境）。
 - 必要なもの: Node.js 22 以上（追加のインストールは不要）。ローカルDBでの確認には、起動済みのローカル Supabase（`supabase_db_otuge`）。
@@ -30,13 +30,54 @@ ls pose-delivery_20261213                           # pose-manifest.json poses/ 
 - `DELIVERY.md`（納品書）の「種別」が **正式納品** であることを確認します。仮納品は登録の対象外です（確認用に入れる場合は後述）。
 - `previews/` には分身（個人の素材）の画像が入っています。共有・公開しないでください。AIツールにも見せないでください。
 
+## ポーズとシナリオの記入例
+
+[架空の完全なJSON例](../../spikes/pose-authoring/examples/delivery-sample/pose-manifest.json) では、`poses[]` の素材を `scenarios[]` の2件から参照しています。次は各定義の最小構成を示す、配信対象外の例です。
+
+```json
+{
+  "manifestVersion": 1,
+  "poses": [{
+    "poseId": "pose_fixture_standing",
+    "staticPoseFile": "poses/standing.json",
+    "sourceLabel": "synthetic-fixture:standing",
+    "frameSeconds": 0,
+    "licenseStatus": "pending",
+    "licenseNote": "架空の記入例。配信対象外。",
+    "creditText": "OTUGE test fixture"
+  }],
+  "scenarios": [{
+    "scenarioId": "scn_fixture_standing_evening",
+    "poseId": "pose_fixture_standing",
+    "revision": 1,
+    "description": "正面を向いて立つ。",
+    "draftBody": "立っている。",
+    "backgroundId": "bg_dev_gradient",
+    "cameraId": "cheki_fullbody_angle",
+    "camera": {
+      "width": 672, "height": 928, "fov": 34, "near": 0.01, "far": 100,
+      "position": [1.38, 0.88, 3.45], "lookAt": [0, 0.8, 0], "scaleWithAvatar": false
+    },
+    "windowStart": "17:00",
+    "windowEnd": "19:55",
+    "active": false
+  }]
+}
+```
+
+- 素材を追加する場合は `poses[]` に新しい `poseId` と骨格ファイルを追加します。骨格ファイルには `format`・`coordinateSystem`・`hipsPosition`・`bones` を記入し、`staticPoseFile` の相対パスに置きます。[静止ポーズJSONの例](../../spikes/pose-authoring/examples/delivery-sample/poses/pose_dev_apose.json)
+- シナリオを追加する場合は新しい `scenarioId` と `revision: 1` を割り当てます。既存の `poseId` を参照できます。時間帯はJSTで両端を含む5分刻みです。両方 `null` なら終日、開始が終了より後なら日付をまたぐ時間帯です。
+- 原案は1〜120字の平文1行です。日時は表示時に付くため、原案には書きません。短い原案も使えます。
+- Gitにはツール、契約、手順、架空fixtureを入れます。正式マニフェストと生成SQLはアクセスを限定した共有先に置き、適用履歴と入力の指紋を残す方針を提案します。本人GVRM・PLY・FBX・本人画像や未確認素材もGit管理外です。
+
 ## 2. 納品物を検査してSQLを作る
 
-リポジトリ直下で:
+リポジトリ直下で、先に `--validate-only` で件数・有効化予定のIDを確認します。次に `--out` でSQLを生成します。
 
 ```bash
-node scripts/poses/build-pose-sql.mjs \
-  --manifest ~/otuge-deliveries/pose-delivery_20261213/pose-manifest.json \
+manifest=~/otuge-deliveries/pose-delivery_20261213/pose-manifest.json
+node scripts/poses/build-pose-sql.mjs --manifest "$manifest" --validate-only
+node scripts/poses/build-pose-sql.mjs --manifest "$manifest" \
   --out ~/otuge-deliveries/pose-delivery_20261213.register.sql
 ```
 
@@ -58,7 +99,7 @@ SQLを保存しました: /home/…/pose-delivery_20261213.register.sql
 
 ### 検査の内容
 
-検査の規則（形式・原案の字数・時間帯・カメラ・骨格データなど、DBの制約と同じもの）は pose-authoring の `validateManifest`（`spikes/pose-authoring/src/manifest.mjs`）を共有しています。デザイナーの `npm run validate` と同じ結果になります。このツールが追加で確かめること:
+検査の規則（形式・原案の字数・時間帯・カメラ・骨格データなど、DBの制約と同じもの）は pose-authoring の `validateManifest`（`spikes/pose-authoring/src/manifest.mjs`）を共有しています。登録時は共通検査に加えて、入力サイズ、正規化前の骨格、原案の日時・禁止形式・未置換プレースホルダーを検査します。このツールが追加で確かめること:
 
 | 項目 | 結果 |
 | --- | --- |
@@ -78,6 +119,8 @@ SQLを保存しました: /home/…/pose-delivery_20261213.register.sql
 
 | オプション | 意味 |
 | --- | --- |
+| `--validate-only` | ファイルを書かず、件数・有効化予定ID・警告を表示する |
+| `--manifest-only` | 検証記録のないJSON一式を扱う。担当者が事前に描画を確認した場合に使う。既存の検証記録があれば通常どおり検査する |
 | `--allow-provisional` | 仮納品・検証記録なしの納品物も受け付ける。すべて `is_active = false` で登録し、配信中の旧版には影響しない |
 | `--known-backgrounds a,b` | FEに組み込み済みの背景ID。納品物に画像が無くても不足として扱わない |
 | `--force` | 出力先のファイルがすでにあっても上書きする |
@@ -87,7 +130,7 @@ SQLを保存しました: /home/…/pose-delivery_20261213.register.sql
 ### SQLがすること（1つのトランザクション）
 
 1. 同じ素材ID（`display_settings.poseId`）の登録済みの行と骨格データが違えば、エラーで中止する
-2. 同じシナリオID・版の登録済みの行と内容（不変項目と時間帯）が違えば、エラーで中止する。同じ内容なら何もしない（**何度実行しても同じ結果**）。出典・クレジットだけが違う場合は、登録済みの値を残して通知する
+2. 同じシナリオID・版の登録済みの行と内容（不変項目、時間帯、利用条件、クレジット）が違えば、エラーで中止する。同じ内容なら何もしない（**何度実行しても同じ結果**）
 3. 新しい行を登録する。同じシナリオの、より新しい配信中の版がすでにある場合は配信対象外で入れる（**古い版のSQLを後から実行しても、配信中の最新版を壊さない**）
 4. 配信対象で登録された最新版があるシナリオだけ、古い版を `is_active = false` にする（**出典未確認・仮納品の新しい版を入れただけでは、配信中の旧版はそのまま**）
 5. 1つのシナリオに配信対象の版が2つ以上残っていれば、エラーで中止する
@@ -124,7 +167,7 @@ docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1
 共有の Supabase には、`issy-088` が SQL Editor で適用します（このツールもCIも共有環境には接続しません）。
 
 1. 事前に確認する
-   - 共有環境にマイグレーション `0005_static_pose_render.sql` 以降が適用済みであること（[引き継ぎ資料](../../specs/002-oracle-web-mvp/implementation-handoff.md#開発環境の状況)）
+   - 共有環境にマイグレーション `0008_pose_selection.sql` までが適用済みであること（[引き継ぎ資料](../../specs/002-oracle-web-mvp/implementation-handoff.md#開発環境の状況)）
    - 手順3のローカルDBで成功していること
    - 背景がFEに組み込まれ、FEが配信されていること（手順4）
 2. 適用前の状態を控える（SQL Editor で実行し、結果をCSVで保存）:
@@ -142,6 +185,8 @@ docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1
 
 描画情報のない旧ポーズ（`pose_001` など）が有効なままだと、抽選されたときに静止画が描けません。描画情報つきのポーズが有効になった後で、[`supabase/seeds/dev/dev_disable_legacy_poses.sql`](../../supabase/seeds/dev/dev_disable_legacy_poses.sql) と同じ操作をします（描画できるポーズが1件も無い場合は、何もせずに中止する作りです）。
 
+開発用Aポーズも、正式素材が有効で、共有環境で新規生成・最新オツゲの表示を確認した後に抽選から外します。対象は `display_settings->>'poseId' = 'pose_dev_apose'` の有効行です。更新する列は `is_active` です。
+
 ## 新しい版への差し替え
 
 内容（原案・説明・時間帯・カメラ・背景・骨格）を変えるときは、**同じ scenarioId で revision を上げた行** を追加します。登録済みの版は書き換えられません（DBの不変トリガー）。
@@ -152,7 +197,7 @@ docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1
    - 版2が出典未確認・仮納品の場合は、版1が配信されたままです
 3. 骨格（ポーズの姿勢）を変える場合は、新しい `poseId` にします（同じ `poseId` で骨格が違うとエラー）
 
-シナリオを配信からやめる場合は、`active: false` の新しい版を追加するか、下の「誤登録時の復旧」の方法で `is_active = false` にします。
+配信を止める場合は、下の「誤登録時の復旧」の方法で配信中の版を `is_active = false` にします。無効な新版の登録だけでは、旧版の配信は継続します。
 
 ## 誤登録時の復旧
 
@@ -182,46 +227,11 @@ COMMIT;
   SELECT count(*) FROM public.fortune_generation_inputs WHERE pose_version_id IN (SELECT id FROM public.pose_versions WHERE pose_id = 'scn_xxx');
   ```
 
-## 出典確認後の有効化
+## 利用条件の確認と有効化
 
-`licenseStatus: "pending"` の素材を使うシナリオは、配信対象外で登録されています。利用条件の確認が済んだら、次のどちらかで有効にします。
+素材の制作者と登録担当者が、骨格の抽出元・背景の権利者・アプリ内での公開と加工・再配布の可否・必要なクレジットを確認し、根拠と確認者をチームの限定共有先に記録します。確認者が `licenseStatus: "confirmed"` とし、`licenseNote` と `creditText` を記入します。確認前は `pending` を使います。
 
-**A. 新しい版として登録する（推奨。記録が残る）**
-
-1. デザイナー（またはBE担当）が manifest の `poses[]` の `licenseStatus` を `"confirmed"` にし、`licenseNote`・`creditText` を確認結果で更新する
-2. その素材を使うシナリオに、内容は同じで `revision` を上げた行を追記する
-3. 正式納品を作り直し、手順2〜5で登録する（新しい版が配信対象で入り、古い版は配信対象外のまま）
-
-古い版の行が manifest に残っていても問題ありません（出典・クレジットの違いは、登録済みの値を残して通知されるだけ）。
-
-**B. 登録済みの版をそのまま有効にする（急ぐとき）**
-
-```sql
-BEGIN;
--- 出典・クレジットを確認結果に更新する（license_note・credit_text は不変項目ではない）
-UPDATE public.pose_versions
-SET license_note = '（確認した利用条件）', credit_text = '（クレジット表記）'
-WHERE display_settings->>'poseId' = 'pose_xxx';
-
--- 各シナリオの最新版だけを有効にし、それ以外の版を外す
-WITH latest AS (
-  SELECT DISTINCT ON (pose_id) pose_id, revision
-  FROM public.pose_versions
-  WHERE display_settings->>'poseId' = 'pose_xxx'
-  ORDER BY pose_id, revision DESC
-)
-UPDATE public.pose_versions p
-SET is_active = (p.revision = l.revision)
-FROM latest l
-WHERE p.pose_id = l.pose_id;
-
-SELECT pose_id, revision, is_active, license_note FROM public.pose_versions
-WHERE pose_id IN (SELECT pose_id FROM public.pose_versions WHERE display_settings->>'poseId' = 'pose_xxx')
-ORDER BY pose_id, revision;
-COMMIT;
-```
-
-B は、背景・見切れの問題がないことを納品書（`DELIVERY.md`）で確認してから行ってください。
+未確認の版が既に登録済みの場合は、対象シナリオの `revision` を上げ、今回の入力には新しい版だけを含めて検証・登録します。旧版はDBに保持します。同じID・版で利用条件やクレジットを変更すると登録は中止します。
 
 ## 仮納品を確認用に入れる
 
@@ -242,7 +252,7 @@ OTUGE_POSE_SQL_DB_CONTAINER=supabase_db_otuge node --test scripts/poses/pose-sql
 
 - 試験データは架空のポーズだけです（`spikes/pose-authoring/examples/delivery-sample` と `fixtures/`）。
 - DBテストは、ローカル Supabase のコンテナの中に一時的なデータベース `otuge_pose_sql_test_<番号>` を作り、全マイグレーションを適用して試験し、最後に削除します。普段の開発データ（`postgres` データベース）には触れません。
-- BE CI（GitHub Actions）はこのフォルダのテストを実行しません。変更したら手元で両方を実行してください。
+- BE CI はこの登録ツールの単体・DBテストと、生成SQLの適用後に最新オツゲを取得するHTTPテストを実行します。
 
 ## ファイル
 

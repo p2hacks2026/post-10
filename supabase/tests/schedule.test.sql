@@ -5,7 +5,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
 SET LOCAL search_path TO public, extensions;
 SET LOCAL timezone TO 'UTC';
-SELECT plan(176);
+SELECT plan(177);
 
 \set a '00000000-0000-0000-0000-0000000006a1'
 \set b '00000000-0000-0000-0000-0000000006b1'
@@ -162,6 +162,8 @@ SELECT ok(:'a' = ANY(ARRAY(SELECT list_claimable_daily_fortune_users('notice', '
 SELECT claim_daily_fortune_slot(:'a', 'notice', 'fields', 600, '2026-12-12 17:15+09') AS claim_a \gset
 SELECT :'claim_a'::jsonb->>'slot_id' AS slot_a, :'claim_a'::jsonb->>'run_token' AS token_a,
        (:'claim_a'::jsonb->>'generation')::bigint AS gen_a \gset
+SELECT is((SELECT pose_version_id FROM fortune_slots WHERE id = :'slot_a'),
+  (public.otuge_pick_pose_version(:'slot_a')).id, 'Daily claim uses the two-stage picker');
 SELECT is(:'claim_a'::jsonb->>'claimed', 'true', 'A: claimed at 17:15');
 SELECT is(:'claim_a'::jsonb->>'target_date', '2026-12-13', 'A: the target moment is on 12/13');
 SELECT is(:'claim_a'::jsonb->'profile_snapshot'->>'occupation', '編集後の職業',
