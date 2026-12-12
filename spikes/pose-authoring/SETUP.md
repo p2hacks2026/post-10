@@ -52,14 +52,14 @@ Windows と WSL の注意:
 ```
 spikes/pose-authoring/local-data/
 ├── fbx/          ← FBX（モーション）。例: otuge-all-motions.fbx
-├── gvrm/         ← 分身 2人分。例: issy-cc0.gvrm, olive.gvrm（ファイル名順で先頭が作業用）
+├── gvrm/         ← 分身（1人分から作業可。正式納品には2人分）。例: issy-cc0.gvrm, olive.gvrm（ファイル名順で先頭が作業用）
 └── backgrounds/  ← 自分で作った背景画像。ファイル名 = 背景ID（例: bg_gym_morning.png）
 ```
 
 | 素材 | 受け取るもの | 注意 |
 | --- | --- | --- |
 | FBX | `otuge-all-motions.fbx` など | FBX制作者の作品。出典・利用条件を制作者に確認して記録する（[DELIVERY.md](DELIVERY.md#出典と利用条件)） |
-| 分身（GVRM）2人分 | 本人の同意を得た `.gvrm` | **個人の素材。** 作業以外に使わない・他人に渡さない・作業後は削除する |
+| 分身（GVRM）2人分（正式納品に必要。作業は1人分から可） | 本人の同意を得た `.gvrm` | **個人の素材。** 作業以外に使わない・他人に渡さない・作業後は削除する |
 | 背景画像 | （自作） | 672×928px 以上、縦横比 21:29。PNG/JPG/WebP。自作か利用許諾済みのもの |
 
 Windowsのエクスプローラーで置く場合、WSLのフォルダは `\\wsl$\Ubuntu\home\<ユーザー名>\...` から開けます。

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, VENDOR_DIR, TOOL_DIR, listFiles, openLab, rel } from '../src/common.mjs';
+import { distinctAvatars } from '../src/avatars.mjs';
 
 const ok = (m) => console.log(`  OK   ${m}`);
 const ng = (m) => { console.log(`  要対応 ${m}`); problems++; };
@@ -17,9 +18,13 @@ console.log(`\n[2] 素材（${rel(DATA_DIR) || DATA_DIR}）`);
 const fbx = listFiles('fbx', ['.fbx']);
 fbx.length ? ok(`FBX ${fbx.length}件: ${fbx.join(', ')}`) : ng('local-data/fbx/ に FBX がありません');
 const gvrm = listFiles('gvrm', ['.gvrm']);
-if (gvrm.length >= 2) ok(`GVRM ${gvrm.length}件: ${gvrm.join(', ')}（作業用は先頭の ${gvrm[0]}）`);
-else if (gvrm.length === 1) ng(`GVRM が1件だけです（${gvrm[0]}）。描画検証には2人分を置いてください`);
-else ng('local-data/gvrm/ に GVRM がありません');
+if (!gvrm.length) ng('local-data/gvrm/ に GVRM がありません');
+else {
+  const d = distinctAvatars(gvrm.map((g) => path.join(DATA_DIR, 'gvrm', g)));
+  ok(`GVRM ${gvrm.length}件・内容の異なる分身 ${d.unique.length}人分: ${gvrm.join(', ')}（作業用は先頭の ${gvrm[0]}）`);
+  d.duplicates.forEach((x) => console.log(`  情報 ${x.name} は ${x.sameAs} と同じ内容です（1人分として数えます）`));
+  if (d.unique.length < 2) console.log('  情報 候補抽出・カメラ調整・描画の確認は1人分でできます。正式な納品（npm run pack）には内容の異なる2人分が必要です（1人分のままなら --provisional で仮納品）');
+}
 const bgs = listFiles('backgrounds', ['.png', '.jpg', '.jpeg', '.webp']);
 console.log(`  情報 背景画像 ${bgs.length}件${bgs.length ? ': ' + bgs.join(', ') : '（なくても作業できます。未作成の背景は本番の既定グラデーションで表示）'}`);
 

@@ -11,6 +11,7 @@
 | `poses/<poseId>.source.json` | 抽出元の記録（FBX名・クリップ・秒・フレーム・抽出確認の結果）。**DBには入れない**（`sourceLabel`・`frameSeconds` はすでに manifest にある） |
 | `backgrounds/*.png` | FEの背景の解決表へ。DBには入れない |
 | `previews/`・`check-results.json`・`DELIVERY.md`・`notes.md` | 確認用。DBには入れない。previews は分身の画像なので共有しない |
+| `check-results.json` の `deliveryMode`・`avatarsVerified` | `formal`（内容の異なる分身2人分以上で検証）か `provisional`（仮納品、検証不足）。登録スクリプトは `provisional` を拒否するか、明示オプションがあるときだけ受け付けるのがよい |
 
 ## 項目とDB列の対応（シチュエーション1件 = `pose_versions` 1行）
 

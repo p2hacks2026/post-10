@@ -5,7 +5,7 @@
 ## 納品物（`npm run pack` が作るzip）
 
 ```
-pose-delivery_YYYYMMDD/
+pose-delivery_YYYYMMDD/       ← 同じ日の2回目以降は pose-delivery_YYYYMMDD_2/ …。仮納品は pose-delivery-provisional_YYYYMMDD/
 ├── pose-manifest.json       ← ポーズ定義JSON（本体）
 ├── poses/
 │   ├── <poseId>.json        ← 静止ポーズJSON（DBに入る形に正規化済み）
@@ -13,13 +13,22 @@ pose-delivery_YYYYMMDD/
 ├── backgrounds/<backgroundId>.png  ← 背景画像（FEで組み込む）
 ├── previews/
 │   ├── <scenarioId>_r<版>__<分身>.png  ← 背景と合成したチェキ画像（正しい姿勢）。分身ごと
-│   └── <scenarioId>_r<版>__sheet.png  ← 2人分と「現在の本番方式」を並べた一覧
-├── check-results.json       ← 描画検証の数値（見切れ・余白・本番方式との一致度）
-├── DELIVERY.md              ← 納品書（件数・一覧・検査と描画検証の結果）
+│   └── <scenarioId>_r<版>__sheet.png  ← 検証した分身と「現在の本番方式」を並べた一覧
+├── check-results.json       ← 描画検証の数値（納品の種別・検証した分身の数・見切れ・余白・本番方式との一致度）
+├── DELIVERY.md              ← 納品書（種別・件数・一覧・検査と描画検証の結果・検証した分身の数）
 └── notes.md                 ← デザイナーのメモ（任意。背景の出典など）
 ```
 
 **previews/ には分身（個人の素材）が写っています。** BE担当以外に渡さない・公開しないでください。
+
+### 正式納品と仮納品
+
+| 種別 | 作り方 | 描画検証 | BE担当の扱い |
+| --- | --- | --- | --- |
+| 正式納品 | `npm run pack -- <JSON>` | 内容の異なる分身2人分以上（足りなければエラー） | 登録の対象 |
+| 仮納品 | `npm run pack -- <JSON> --provisional` | 1人分から可。納品書に「仮納品（検証不足）」と人数を明記 | 確認用。登録・配信は正式納品の後 |
+
+どちらの場合も、利用条件が `confirmed` でないポーズは配信対象外（`is_active = false`）として扱います。
 
 ## ポーズとシチュエーションの関係
 

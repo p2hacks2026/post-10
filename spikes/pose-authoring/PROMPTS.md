@@ -111,6 +111,7 @@ local-data/delivery-draft/pose-manifest.json で描画検証をしてくださ�
 local-data/delivery-draft/pose-manifest.json から納品物を作ってください（npm run pack、--name pose-delivery_〈20261213〉）。
 できたzipの場所とサイズ、DELIVERY.md の要点（件数・注意・描画検証の結果）を教えてください。
 zip はGitに入れず、私が手で渡します。
+分身が1人分しかなくてエラーになった場合は、勝手に --provisional を付けず、私に確認してください。
 ```
 
 ## 困ったとき

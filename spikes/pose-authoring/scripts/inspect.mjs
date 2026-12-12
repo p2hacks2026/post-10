@@ -3,7 +3,9 @@
 // 同じFBX・同じ設定の結果があれば再利用して終わる（作り直すなら --force）。範囲や設定を変えた結果は別のフォルダに保存し、前の結果を消さない。
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, requireFbx, referenceGvrm, openLab, savePng, writeJson, slug, WORK_DIR, dataUrlOf, rel, fail } from '../src/common.mjs';
+import { parseArgs, requireFbx, referenceGvrm, openLab, savePng, writeJson, slug, WORK_DIR, DATA_DIR, dataUrlOf, rel, fail } from '../src/common.mjs';
+import { fileStamp, sameStamp } from '../src/avatars.mjs';
+import { safeRemove } from '../src/fs-safe.mjs';
 
 const args = parseArgs();
 const fbx = requireFbx(args.fbx);
@@ -13,21 +15,22 @@ const similarDeg = Number(args.similar ?? 12);
 const custom = ['from', 'to', 'max', 'similar', 'clip'].filter((k) => args[k] !== undefined);
 const tag = custom.length ? '_' + custom.map((k) => `${k}${String(args[k]).replace(/[^A-Za-z0-9.]+/g, '')}`).join('_') : '';
 const outDir = path.join(WORK_DIR, slug(fbx.name), `candidates${tag}`);
-const stat = fs.statSync(fbx.file);
-const fbxStamp = { size: stat.size, mtimeMs: Math.round(stat.mtimeMs) };
+// 再利用の条件: FBXと作業用の分身が、名前・サイズ・更新日時とも前回と同じ（同名ファイルの差し替えも検出する）
+const fbxStamp = fileStamp(fbx.file);
+const gvrmStamp = fileStamp(path.join(DATA_DIR, 'gvrm', gvrm.name));
 const prevFile = path.join(outDir, 'candidates.json');
 if (fs.existsSync(prevFile) && !args.force) {
   const prev = JSON.parse(fs.readFileSync(prevFile, 'utf8'));
-  if (prev.fbxStamp?.size === fbxStamp.size && prev.fbxStamp?.mtimeMs === fbxStamp.mtimeMs && prev.gvrm === gvrm.name) {
+  if (sameStamp(prev.fbxStamp, fbxStamp) && sameStamp(prev.gvrmStamp, gvrmStamp)) {
     const sheets = fs.readdirSync(outDir).filter((f) => /^candidates_\d+\.png$/.test(f)).map((f) => rel(path.join(outDir, f)));
     console.log(`前回の結果を再利用します（${prev.createdAt ?? ''}、候補 ${prev.candidates.length}件・グループ ${prev.groups.length}件）。作り直すなら --force。`);
     console.log(`  一覧画像: ${sheets.join(', ')}`);
     console.log(`  一覧表:   ${rel(path.join(outDir, 'candidates.md'))}`);
     process.exit(0);
   }
-  console.log('FBXか作業用の分身が前回と違うため、作り直します。');
+  console.log('FBXか作業用の分身（名前・サイズ・更新日時）が前回と違うため、作り直します。');
 }
-fs.rmSync(outDir, { recursive: true, force: true });
+safeRemove(outDir, WORK_DIR);
 
 const pct = (arr, p) => { const s = [...arr].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };
 
@@ -115,7 +118,7 @@ try {
     sheets.push(savePng(png, path.join(outDir, `candidates_${String(p + 1).padStart(2, '0')}.png`)));
   }
 
-  writeJson(path.join(outDir, 'candidates.json'), { fbx: fbx.name, fbxStamp, gvrm: gvrm.name, createdAt: new Date().toISOString(), clip: prof.clipName, duration: prof.duration, fps: Number(fps.toFixed(3)),
+  writeJson(path.join(outDir, 'candidates.json'), { fbx: fbx.name, fbxStamp, gvrm: gvrm.name, gvrmStamp, createdAt: new Date().toISOString(), clip: prof.clipName, duration: prof.duration, fps: Number(fps.toFixed(3)),
     settings: { maxCount, similarDeg, from, to }, groups: groups.map((g) => ({ id: g.id, representative: list[g.rep].id, members: g.members.map((m) => list[m].id) })),
     candidates: list.map(({ thumb, ...c }) => ({ ...c, thumb: rel(thumb) })) });
   writeJson(path.join(WORK_DIR, slug(fbx.name), 'motion.json'), { fbx: fbx.name, clip: prof.clipName, fps, times, motion: smooth.map((v) => Number(v.toFixed(3))), hipsYRatio: prof.hipsYRatio });

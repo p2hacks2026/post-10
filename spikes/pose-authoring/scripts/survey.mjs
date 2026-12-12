@@ -2,7 +2,8 @@
 // 使い方: npm run survey -- --fbx <ファイル名> [--step 2] [--from 秒] [--to 秒] [--clip <名前>]
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, requireFbx, referenceGvrm, openLab, savePng, slug, WORK_DIR, dataUrlOf, rel } from '../src/common.mjs';
+import { parseArgs, requireFbx, referenceGvrm, openLab, savePng, slug, WORK_DIR, dataUrlOf, rel, fail } from '../src/common.mjs';
+import { safeRemove } from '../src/fs-safe.mjs';
 
 const args = parseArgs();
 const fbx = requireFbx(args.fbx);
@@ -14,7 +15,8 @@ try {
   const from = Number(args.from ?? 0), to = Math.min(Number(args.to ?? prof.duration), prof.duration);
   const tag = `${from.toFixed(1)}-${to.toFixed(1)}s_step${step}`;
   const outDir = path.join(WORK_DIR, slug(fbx.name), 'survey', tag);
-  fs.rmSync(outDir, { recursive: true, force: true });
+  if (![from, to, step].every(Number.isFinite) || step <= 0) fail('--from・--to・--step は数値（--step は0より大きい）');
+  safeRemove(outDir, WORK_DIR);
   await lab.call('loadGvrm', { gvrmUrl: gvrm.url, width: 336, height: 464 });
   const shots = [];
   console.log(`${from}〜${to}秒を${step}秒刻みで撮影します`);

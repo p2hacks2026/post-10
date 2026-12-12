@@ -33,7 +33,7 @@ npm run inspect -- --fbx otuge-all-motions.fbx
 
 - 同じFBX・同じ設定でもう一度 `npm run inspect` を実行すると、作り直さずに前回の結果の場所を表示して終わります（1秒未満）。
 - 一覧画像（`candidates_01.png`…）と一覧表（`candidates.md`）は、そのまま何日でも使えます。採用（③以降）に inspect の再実行は不要です。
-- 作り直されるのは、FBXのファイルが差し替わったとき・作業用の分身（`local-data/gvrm/` の先頭）が変わったときだけです。わざと作り直すなら `--force`。
+- 作り直されるのは、FBXか作業用の分身（`local-data/gvrm/` の先頭）が変わったときだけです。ファイル名・サイズ・更新日時を前回と比べるので、同じ名前のファイルに差し替えた場合も作り直されます。わざと作り直すなら `--force`。
 - `--from`・`--to`・`--max`・`--similar` を付けた結果は、別のフォルダ（例: `candidates_from50_to70/`）に保存され、全体の結果を消しません。
 
 **自動の候補は取りこぼしがあります。** 全体を一定間隔で見るには:
@@ -102,16 +102,17 @@ npm run validate -- local-data/delivery-draft/pose-manifest.json
 
 「合格」と出るまで直します。エラーの文に直し方が書いてあります。
 
-## ⑥ 2人分の分身で描画検証する
+## ⑥ 分身で描画検証する
 
 ```bash
 npm run check -- --manifest local-data/delivery-draft/pose-manifest.json
 ```
 
-- すべてのシチュエーション × すべての分身（`local-data/gvrm/` の全員）でチェキ画像を作ります。
+- すべてのシチュエーション × すべての分身（`local-data/gvrm/` の全員）でチェキ画像を作ります。確認だけなら1人分でもできます。
+- 同じ内容のGVRMを別名で置いた場合は、1人分として数えます。
 - `local-data/work/checks/<scenarioId>_r<版>/_sheet.png` を見て確認します。
   - **見切れ**（手足や頭が写真の端で切れる）・**写っていない** は赤枠。カメラを選び直します。
-  - 体型が違う2人でも全身が収まり、背景と合っていること。
+  - 体型が違う2人でも全身が収まり、背景と合っていること（正式納品の前に、必ず2人分で確認します）。
   - 「現在の本番方式」の列は参考です（[README の既知の課題](README.md#既知の課題デザイナーの作業には影響しない)）。
 - 1ポーズだけ先に試す: `npm run check -- --pose-id pose_plank_6077 --background bg_gym_morning`
 
@@ -122,9 +123,16 @@ npm run pack -- local-data/delivery-draft/pose-manifest.json --name pose-deliver
 ```
 
 - 検査 → 描画検証 → `local-data/delivery/pose-delivery_20261213/` と `.zip` を作ります。
+- **正式納品には、内容の異なる分身2人分での描画検証が必要です。** 1人分しかないとエラーになり、何も作りません。
+- 2人目がまだいない段階で途中経過を渡すときは、**仮納品**にします。納品書に「仮納品（検証不足）」と、検証した人数が書かれます。
+  ```bash
+  npm run pack -- local-data/delivery-draft/pose-manifest.json --provisional
+  ```
+- 同じ名前の納品物がすでにある場合（同じ日の再納品など）は、`_2`・`_3` を付けた名前で作ります。**前回の納品物は消しません。** 途中で失敗した場合も、前回の納品物はそのまま残ります。
+- `--name` に使えるのは英数字・`_`・`-` だけです（英数字で始まり、64字以内）。
 - `DELIVERY.md`（納品書）を開いて、件数・注意・描画検証の結果を確認します。
 - zip を **Git以外の方法**（チームで決めたファイル共有）でBE担当へ渡します。Gitにコミットしない・Issueに添付しない（分身の画像が入っているため）。
-- 追加・修正の納品は、manifest に追記して同じ手順で新しい日付の zip を作ります。
+- 追加・修正の納品は、manifest に追記して同じ手順で zip を作ります。古い納品物が不要になったら、自分で `local-data/delivery/` から削除します（ツールは削除しません）。
 
 ## 作業が終わったら
 
