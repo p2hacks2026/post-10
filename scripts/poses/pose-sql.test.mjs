@@ -281,13 +281,43 @@ test('CLI: リポジトリの中でGitの管理対象になる場所には出力
   assert.ok(!fs.existsSync(path.join(REPO_ROOT, 'docs', 'register-poses.sql')));
 });
 
-test('CLI: マニフェストのみの検証で配信対象を表示する', (t) => {
+test('CLI: --manifest-only は廃止。検証記録なしでは --validate-only でも --out でも受け付けない', (t) => {
   const d = makeDelivery(t, { checks: false });
-  const result = cli('--manifest', d.manifestFile, '--manifest-only', '--validate-only');
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /scn_dev_apose_station rev1 \/ pose_dev_apose/);
-  assert.doesNotMatch(result.stdout, /SQLを保存/);
+  const out = path.join(tmpDir(t), 'register-poses.sql');
+  for (const args of [['--manifest-only', '--validate-only'], ['--manifest-only', '--out', out], ['--manifest-only', '--allow-provisional', '--out', out]]) {
+    const r = cli('--manifest', d.manifestFile, ...args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, /--manifest-only は廃止/);
+    assert.doesNotMatch(r.stdout, /配信対象の予定/);
+  }
+  assert.ok(!fs.existsSync(out), 'SQLを作らない');
+});
+
+test('CLI: 検証記録なしは配信対象にできない（--validate-only はエラー、--allow-provisional は全件配信対象外）', (t) => {
+  const d = makeDelivery(t, { checks: false });
+  const v = cli('--manifest', d.manifestFile, '--validate-only');
+  assert.equal(v.status, 1);
+  assert.match(v.stderr, /検証記録（check-results.json）がありません/);
+  assert.doesNotMatch(v.stdout, /正式納品/);
+  const out = path.join(tmpDir(t), 'register-poses.sql');
+  const p = cli('--manifest', d.manifestFile, '--allow-provisional', '--out', out);
+  assert.equal(p.status, 0, p.stderr);
+  assert.match(p.stdout, /納品の種別: 検証記録なし（すべて配信対象外）/);
+  assert.match(p.stdout, /配信対象の予定: 0件/);
+  const sql = fs.readFileSync(out, 'utf8');
+  assert.match(sql, /納品の種別: unverified/);
+  assert.doesNotMatch(sql.slice(sql.indexOf('INSERT INTO otuge_pose_import'), sql.indexOf('-- 1. ')), /, true, /, 'SQLの入力行はすべて is_active = false');
+});
+
+test('CLI: 仮納品は --validate-only でも配信対象として表示しない', (t) => {
+  const d = makeDelivery(t, { checksOpts: { mode: 'provisional', avatars: 1 } });
+  const r = cli('--manifest', d.manifestFile, '--validate-only');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /仮納品.*登録しません/);
+  const ok = cli('--manifest', d.manifestFile, '--validate-only', '--allow-provisional');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /納品の種別: 仮納品（すべて配信対象外）/);
+  assert.match(ok.stdout, /配信対象の予定: 0件/);
 });
 
 test('原案の日時、マークアップ、未置換テンプレートを拒否し、短い原案は許容する', (t) => {

@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(7);
+SELECT plan(10);
 
 UPDATE pose_versions SET is_active = false;
 SELECT is((public.otuge_pick_pose_version('00000000-0000-0000-0000-000000000001')).id,
@@ -33,6 +33,16 @@ SELECT is((SELECT count(DISTINCT id) FROM picks), 8::bigint, 'Only enabled scena
 SELECT ok(NOT EXISTS (SELECT 1 FROM picks WHERE id IN (
   '99100000-0000-0000-0000-000000000009', '99100000-0000-0000-0000-000000000010'
 )), 'Inactive old revision and inactive material are excluded');
+
+SELECT ok(NOT EXISTS (SELECT 1 FROM picks p JOIN pose_versions v USING (id) WHERE v.display_settings = '{}'::jsonb),
+  'Inactive legacy rows with display_settings = {} are never drawn');
+
+SELECT throws_ok($$UPDATE pose_versions SET is_active = true WHERE id = '99100000-0000-0000-0000-000000000009'$$,
+  '23505', NULL, 'A scenario cannot have two active revisions');
+SELECT throws_ok($$INSERT INTO pose_versions (pose_id, revision, asset_url, frame_seconds, description, draft_body,
+    license_note, credit_text, is_active) VALUES ('scn_test_1', 3, 'synthetic-test', 0, 'テスト用', '立っている。',
+    'synthetic-test', 'synthetic-test', true)$$,
+  '23505', NULL, 'A new active revision is rejected while the old one is still active');
 
 CREATE TEMP TABLE before_removal AS SELECT * FROM picks;
 UPDATE pose_versions SET is_active = false WHERE id = '99100000-0000-0000-0000-000000000001';

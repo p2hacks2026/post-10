@@ -1,7 +1,8 @@
 """GET /fortunes/latest with the dev static pose over HTTP (0005_static_pose_render.sql).
 
-Run against a local Supabase stack in mock mode. Register the fictional development sample
-using the manifest CLI, verify its HTTP contract and switch the active revision after publication.
+Run against a local Supabase stack in mock mode. Apply the dev seed (fictional A-pose), check that
+the registration CLI refuses the unverified sample and that its --allow-provisional SQL keeps the
+delivered rows active, verify the HTTP contract and switch the active revision after publication.
 Restore the original active flags at the end.
 """
 
@@ -62,16 +63,21 @@ def main():
     snapshot = psql(container, "SELECT coalesce(json_agg(json_build_object('id', id, 'active', is_active)), '[]') "
                                "FROM public.pose_versions")
     try:
-        # Register the fictional scenarios via the same CLI a maintainer uses.
+        # The dev seed makes the fictional A-pose scenarios active (idempotent).
+        psql(container, file=SEED_DIR / "static_pose_dev.sql")
+        psql(container, file=SEED_DIR / "static_pose_dev.sql")
+        # The sample has no verification record, so the CLI refuses it unless --allow-provisional is given,
+        # and then every row is inactive. Applying that SQL must match the seed rows and must not turn
+        # the delivered (active) revisions off.
         with tempfile.TemporaryDirectory(prefix="otuge-static-pose-") as tmp:
             sql_file = Path(tmp) / "register.sql"
-            subprocess.run(["node", str(ROOT / "scripts/poses/build-pose-sql.mjs"),
-                            "--manifest", str(MANIFEST), "--manifest-only", "--out", str(sql_file)],
+            cli = ["node", str(ROOT / "scripts/poses/build-pose-sql.mjs"), "--manifest", str(MANIFEST)]
+            refused = subprocess.run([*cli, "--out", str(sql_file)], capture_output=True, text=True)
+            assert refused.returncode == 1 and not sql_file.exists(), refused.stderr
+            subprocess.run([*cli, "--allow-provisional", "--out", str(sql_file)],
                            check=True, capture_output=True, text=True)
             psql(container, file=sql_file)
             psql(container, file=sql_file)
-        # Confirm the existing dev seed remains compatible with the generated data.
-        psql(container, file=SEED_DIR / "static_pose_dev.sql")
         psql(container, file=SEED_DIR / "dev_disable_legacy_poses.sql")
         active = psql(container, "SELECT string_agg(pose_id, ',' ORDER BY pose_id) FROM public.pose_versions "
                                  "WHERE is_active").strip()

@@ -120,9 +120,7 @@ export function planDelivery(manifestFile, o = {}) {
   let deliveryMode = null;
   let checks = null;
   const crFile = path.join(dir, 'check-results.json');
-  if (o.manifestOnly && !fs.existsSync(crFile)) {
-    deliveryMode = 'manifest';
-  } else if (!fs.existsSync(crFile)) {
+  if (!fs.existsSync(crFile)) {
     if (o.allowProvisional) { deliveryMode = 'unverified'; warnings.push('検証記録（check-results.json）がありません。--allow-provisional のため、すべて配信対象外で登録します'); }
     else errors.push('検証記録（check-results.json）がありません。正式納品として扱えません（npm run pack で作った納品フォルダを指定してください。確認用に登録するだけなら --allow-provisional）');
   } else {
@@ -184,7 +182,7 @@ export function planDelivery(manifestFile, o = {}) {
     const s = manifest.scenarios[i];
     if (!s.active) reasons.push('manifest で active: false');
     if (licenseOf.get(r.display_settings.poseId) !== 'confirmed') reasons.push('出典未確認（licenseStatus が confirmed ではない）');
-    if (deliveryMode !== 'formal' && deliveryMode !== 'manifest') reasons.push(deliveryMode === 'provisional' ? '仮納品' : '検証記録なし');
+    if (deliveryMode !== 'formal') reasons.push(deliveryMode === 'provisional' ? '仮納品' : '検証記録なし');
     const bg = bgStatus(r.display_settings.backgroundId);
     if (bg.kind === 'missing') reasons.push(`背景画像なし（${r.display_settings.backgroundId}）`);
     if (deliveryMode === 'formal' && Array.isArray(checks.results)) {
@@ -283,7 +281,7 @@ export function generateSql(plan, { options = {} } = {}) {
     r.is_active ? 'true' : 'false', sqlTime(r.window_start), sqlTime(r.window_end),
   ].join(', ')})`).join(',\n');
   const scenarioList = [...new Set(rows.map((r) => r.pose_id))].sort().map(sqlString).join(', ');
-  const opt = [options.manifestOnly ? '--manifest-only' : null, options.allowProvisional ? '--allow-provisional' : null, options.knownBackgrounds?.length ? `--known-backgrounds ${[...options.knownBackgrounds].sort().join(',')}` : null].filter(Boolean).join(' ') || 'なし';
+  const opt = [options.allowProvisional ? '--allow-provisional' : null, options.knownBackgrounds?.length ? `--known-backgrounds ${[...options.knownBackgrounds].sort().join(',')}` : null].filter(Boolean).join(' ') || 'なし';
   const rowNotes = rows.map((r) => `--   ${r.pose_id} rev${r.revision}（素材 ${r.display_settings.poseId}・背景 ${r.display_settings.backgroundId}）: ${r.is_active ? '配信対象' : `配信対象外（${r.reasons.join('、')}）`}`).join('\n');
 
   return `-- オツゲ ポーズ登録SQL（scripts/poses/build-pose-sql.mjs で生成。手で編集しない）
@@ -302,11 +300,12 @@ ${rowNotes}
 --   1. 同じ素材IDの既存行と骨格データ（staticPose）が違えばエラーで中止する
 --   2. 同じシナリオID・版の既存行と内容（不変項目と時間帯）が違えばエラーで中止する
 --      （出典とクレジットを含む。同じ内容なら何度実行しても同じ結果）
---   3. 新しい行を登録する。同じシナリオの、より新しい有効な版がDBにすでにある場合は配信対象外で入れる
---      （古い版のSQLを後から実行しても、配信中の最新版を壊さない）
---   4. 配信対象で登録された（または登録済みで配信中の）最新版があるシナリオだけ、古い版を配信対象外にする
+--   3. 各行が登録後に配信対象になるかを決める。同じシナリオの、より新しい有効な版がDBにすでにある場合は
+--      配信対象外で入れる（古い版のSQLを後から実行しても、配信中の最新版を壊さない）
+--   4. 配信対象になる最新版があるシナリオだけ、古い版を配信対象外にする
 --      （出典未確認・仮納品の新しい版を入れただけでは、配信中の旧版はそのまま）
---   5. 1つのシナリオに配信対象の版が2つ以上残っていればエラーで中止する
+--   5. 新しい行を登録する
+--   6. 1つのシナリオに配信対象の版が2つ以上残っていればエラーで中止する
 --   既存の行は削除しない。既存の行で変えるのは is_active だけ（4.）。
 
 BEGIN ISOLATION LEVEL READ COMMITTED;
@@ -397,33 +396,42 @@ BEGIN
 END
 $otuge$;
 
--- 3. 新しい行の登録（登録済みの版は何もしない）
-INSERT INTO public.pose_versions (${COLS.join(', ')})
-SELECT i.pose_id, i.revision, i.asset_url, i.frame_seconds, i.description, i.draft_body, i.camera_id,
-  i.display_settings, i.license_note, i.credit_text,
-  i.is_active
-    AND NOT EXISTS (SELECT 1 FROM public.pose_versions p WHERE p.pose_id = i.pose_id AND p.revision > i.revision AND p.is_active)
-    AND NOT EXISTS (SELECT 1 FROM otuge_pose_import j WHERE j.pose_id = i.pose_id AND j.revision > i.revision AND j.is_active),
-  i.window_start, i.window_end
+-- 3. 登録後に配信対象になる版を決める（まだ書き込まない）
+--    登録済みの版はDBの状態のまま。新しい版は、同じシナリオのより新しい有効版がDBか入力にあれば配信対象外
+CREATE TEMP TABLE otuge_pose_effect ON COMMIT DROP AS
+SELECT i.pose_id, i.revision, i.is_active AS requested_active,
+  CASE WHEN p.id IS NOT NULL THEN p.is_active
+       ELSE i.is_active
+         AND NOT EXISTS (SELECT 1 FROM public.pose_versions q WHERE q.pose_id = i.pose_id AND q.revision > i.revision AND q.is_active)
+         AND NOT EXISTS (SELECT 1 FROM otuge_pose_import j WHERE j.pose_id = i.pose_id AND j.revision > i.revision AND j.is_active)
+  END AS active_after
 FROM otuge_pose_import i
-ORDER BY i.ord
-ON CONFLICT (pose_id, revision) DO NOTHING;
+LEFT JOIN public.pose_versions p USING (pose_id, revision);
 
--- 4. 版の切り替え（配信中の最新版があるシナリオだけ、古い版を配信対象外にする。is_active は不変項目ではない）
+-- 4. 版の切り替え（配信対象になる最新版があるシナリオだけ、古い版を配信対象外にする。is_active は不変項目ではない）
+--    1シナリオ1有効版の一意制約（0008）を満たすため、新しい版の登録より先に行う
 UPDATE public.pose_versions p
 SET is_active = false
 FROM (
-  SELECT i.pose_id, max(i.revision) AS revision
-  FROM otuge_pose_import i
-  JOIN public.pose_versions v ON v.pose_id = i.pose_id AND v.revision = i.revision AND v.is_active
-  WHERE i.is_active
-  GROUP BY i.pose_id
+  SELECT e.pose_id, max(e.revision) AS revision
+  FROM otuge_pose_effect e
+  WHERE e.requested_active AND e.active_after
+  GROUP BY e.pose_id
 ) w
 WHERE p.pose_id = w.pose_id
   AND p.revision < w.revision
   AND p.is_active;
 
--- 5. 1つのシナリオに配信対象の版は1つまで
+-- 5. 新しい行の登録（登録済みの版は何もしない）
+INSERT INTO public.pose_versions (${COLS.join(', ')})
+SELECT i.pose_id, i.revision, i.asset_url, i.frame_seconds, i.description, i.draft_body, i.camera_id,
+  i.display_settings, i.license_note, i.credit_text, e.active_after, i.window_start, i.window_end
+FROM otuge_pose_import i
+JOIN otuge_pose_effect e USING (pose_id, revision)
+ORDER BY i.ord
+ON CONFLICT (pose_id, revision) DO NOTHING;
+
+-- 6. 1つのシナリオに配信対象の版は1つまで（0008の一意制約と同じ。制約がないDBでも中止する）
 DO $otuge$
 DECLARE
   r record;

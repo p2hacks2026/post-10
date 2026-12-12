@@ -5,7 +5,6 @@
 //   node scripts/poses/build-pose-sql.mjs --manifest <納品フォルダ>/pose-manifest.json --out <出力先>/register-poses.sql
 // オプション:
 //   --validate-only                SQLを出力せず入力を検査する
-//   --manifest-only                担当者が描画を確認したマニフェストを検証記録なしで扱う
 //   --allow-provisional            仮納品・検証記録なしの納品物も受け付ける（すべて配信対象外で登録）
 //   --known-backgrounds a,b        FEに組み込み済みの背景ID（納品物に画像が無くても不足としない）
 //   --force                        出力先のファイルがすでにあっても上書きする
@@ -17,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { planDelivery, generateSql, DeliveryError } from './pose-sql.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const USAGE = '使い方: node scripts/poses/build-pose-sql.mjs --manifest <納品フォルダ>/pose-manifest.json (--validate-only | --out <出力先>.sql) [--manifest-only | --allow-provisional] [--known-backgrounds bg_a,bg_b] [--force]';
+const USAGE = '使い方: node scripts/poses/build-pose-sql.mjs --manifest <納品フォルダ>/pose-manifest.json (--validate-only | --out <出力先>.sql) [--allow-provisional] [--known-backgrounds bg_a,bg_b] [--force]';
 
 function parseArgs(argv) {
   const a = { knownBackgrounds: [] };
@@ -27,7 +26,7 @@ function parseArgs(argv) {
     if (k === '--manifest') a.manifest = val();
     else if (k === '--out') a.out = val();
     else if (k === '--validate-only') a.validateOnly = true;
-    else if (k === '--manifest-only') a.manifestOnly = true;
+    else if (k === '--manifest-only') throw new Error('--manifest-only は廃止しました。正式配信には npm run pack で作った正式納品（check-results.json）が必要です');
     else if (k === '--allow-provisional') a.allowProvisional = true;
     else if (k === '--known-backgrounds') a.knownBackgrounds.push(...val().split(',').map((s) => s.trim()).filter(Boolean));
     else if (k === '--force') a.force = true;
@@ -54,7 +53,7 @@ function main() {
   let args;
   try { args = parseArgs(process.argv.slice(2)); } catch (err) { console.error(`[エラー] ${err.message}\n${USAGE}`); return 2; }
   if (args.help) { console.log(USAGE); return 0; }
-  if (!args.manifest || Boolean(args.out) === Boolean(args.validateOnly) || (args.manifestOnly && args.allowProvisional)) {
+  if (!args.manifest || Boolean(args.out) === Boolean(args.validateOnly)) {
     console.error(USAGE);
     return 2;
   }
@@ -78,7 +77,7 @@ function main() {
   const s = plan.summary;
   const bg = Object.entries(s.backgrounds);
   const lines = [
-    `納品の種別: ${{ formal: '正式納品', manifest: 'マニフェスト（担当者が描画を確認）', provisional: '仮納品（すべて配信対象外）', unverified: '検証記録なし（すべて配信対象外）' }[s.deliveryMode]}`,
+    `納品の種別: ${{ formal: '正式納品', provisional: '仮納品（すべて配信対象外）', unverified: '検証記録なし（すべて配信対象外）' }[s.deliveryMode]}`,
     `ポーズ（素材）: ${s.poses}件`,
     `シナリオ: ${s.scenarios}件（版 ${s.rows}件）`,
     `配信対象の予定: ${s.active}件`,

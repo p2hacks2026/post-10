@@ -21,7 +21,7 @@
 - **ポーズ・シチュエーションのIDと数はコード・DBスキーマに書かない。** 追加は `pose_versions` に行を追加するだけで、APIとDBスキーマの変更は要らない。
 - 同じFBX（同じ抽出元）から複数の静止ポーズを登録できる。抽出元の記録（`asset_url`・`frame_seconds`）に一意制約はない。
 - シチュエーションごとに、カメラ・背景・説明（`description`）・原案（`draft_body`）・時間帯（`window_start`・`window_end`）を別々に設定できる。
-- 登録済みの版は変更できない（DBのトリガーで拒否）。直すときは同じ scenarioId（`pose_id` 列）で `revision` を1つ上げた行を追加し、古い版を `is_active = false` にする。**骨格データを直す場合は、素材の `poseId` も新しいものにする**（例: `pose_walk_0733` → `pose_walk_0733_fix1`）。同じ `poseId` は常に同じ骨格データを指すようにする（FEのキャッシュキーになるため）。
+- 登録済みの版は変更できない（DBのトリガーで拒否）。直すときは同じ scenarioId（`pose_id` 列）で `revision` を1つ上げた行を追加し、古い版を `is_active = false` にする。1つの scenarioId で `is_active = true` の版は1つまで（`0008` の部分一意インデックス `pose_versions_one_active_revision`。古い版を先に外してから新しい版を有効にする）。**骨格データを直す場合は、素材の `poseId` も新しいものにする**（例: `pose_walk_0733` → `pose_walk_0733_fix1`）。同じ `poseId` は常に同じ骨格データを指すようにする（FEのキャッシュキーになるため）。
 - シチュエーションは生成開始時（実行権の確保時）に `is_active = true` の行から選ばれ、オツゲ枠に固定される。初回・日次で共通の抽選関数を使う。旧ポーズは行の `pose_id` を素材IDとして扱う。対象が0件の新規生成は `no_active_pose` で失敗扱いになり、確定済みの版がある再試行ではその版を使う。公開済みのオツゲは、新しい版を追加しても**元の版の描画データ**で表示される。
 - 利用条件を確認していない素材は `is_active = true` にしない（配信対象にしない）。リポジトリにも入れない。
 
@@ -171,13 +171,13 @@ docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1
 | 抽出 | 静止ポーズJSONから `format`・`coordinateSystem`・`hipsPosition`（`yRatio`・`inPlace`・`xzRatio`）・`bones` だけを取り出す。`sourceClipName` などの抽出メタ情報は捨てる |
 | 正規化 | 四元数を正規化し、数値を小数6桁に丸める。不正なボーン名・四元数は正規化前に拒否する |
 | 検証 | DBのCHECK制約と同じ規則を先に検査する（`display_settings` の全項目、`backgroundId` の形式、原案は日時・マークアップ・未置換プレースホルダーを含まない1行の平文で1〜120字、時間帯は両方なしか両方5分刻み、`scenarioId` と `revision` の重複、16KiB以下）。入力ファイルは各1 MiB以下。`scenarios[].poseId` が `poses` にあること。規則は pose-authoring の `validateManifest`（`spikes/pose-authoring/src/manifest.mjs`）を共有する |
-| 納品の種別 | 検証記録 `check-results.json` の `deliveryMode` が `formal`（内容の異なる分身2人分以上で描画検証）の場合だけ通常どおり登録する。仮納品・検証記録なしはエラー。`--allow-provisional` を付けた場合は全行を `is_active = false` で出力する。見切れのあるシナリオは `is_active = false`。描画を担当者が別途確認したJSON一式は `--manifest-only` で扱える |
+| 納品の種別 | 検証記録 `check-results.json` の `deliveryMode` が `formal`（内容の異なる分身2人分以上で描画検証）の場合だけ通常どおり登録する。仮納品・検証記録なしはエラー。`--allow-provisional` を付けた場合は全行を `is_active = false` で出力する。見切れのあるシナリオは `is_active = false`。登録担当者の判断で検証記録を省いて配信対象にする方法はない |
 | 背景 | `bg_dev_gradient`（FEの既定）以外の `backgroundId` は、納品物の `backgrounds/` に画像があるか、`--known-backgrounds` で指定されている必要がある。どちらもなければ、そのシナリオを `is_active = false` で出力し、警告する |
 | 出力する行 | シチュエーション1件につき `pose_versions` 1行。`pose_id` 列に scenarioId、`display_settings.poseId` に素材のID、`asset_url`・`frame_seconds`・`license_note`・`credit_text` は素材から写す |
 | 骨格データの一貫性 | 同じ `poseId` の行は同じ `staticPose` になることを、DBの既存行とも突き合わせて確認する（違えばエラー。骨格を直すときは新しい `poseId` にする） |
 | 利用条件 | 素材の `licenseStatus` が `confirmed` 以外なら、その素材を使うシチュエーションをすべて `is_active = false` で出力し、警告を表示する（配信対象にしない） |
 | 出力 | 1つのトランザクションの SQL。`INSERT ... ON CONFLICT (pose_id, revision) DO NOTHING`。同じ scenarioId・revision の既存行と不変項目・時間帯・利用条件・クレジットが違えばエラーで中止する（`DO NOTHING` だけで不一致を見逃さない）。何度実行しても同じ結果。同じ入力からは同じSQL（生成日時・絶対パスを含めない）。照合から書き込み終了まで書き込みを直列化する。既存行は削除しない |
-| 版の切り替え | 配信対象の新しい版が登録された（DBで `is_active = true` になった）シナリオだけ、古い版を `is_active = false` にする。出典未確認・仮納品の新しい版では旧版を外さない。同じシナリオのより新しい配信中の版がDBにある場合、古い版は `is_active = false` で入れる（古いSQLの再適用で最新版を壊さない）。入力に複数の版があれば最新の有効版だけを配信対象にし、最後に「1シナリオに配信対象は1版まで」を検査する |
+| 版の切り替え | 配信対象の新しい版が登録された（DBで `is_active = true` になった）シナリオだけ、古い版を `is_active = false` にする。出典未確認・仮納品の新しい版では旧版を外さない。同じシナリオのより新しい配信中の版がDBにある場合、古い版は `is_active = false` で入れる（古いSQLの再適用で最新版を壊さない）。入力に複数の版があれば最新の有効版だけを配信対象にし、最後に「1シナリオに配信対象は1版まで」を検査する。DBの一意制約に合わせ、古い版を外してから新しい版を登録する |
 | 確認用 | 末尾に、有効なポーズの一覧と `octet_length(display_settings::text)` を表示する SELECT を付ける |
 | 試験 | 正常な例・不正な例の単体テスト（Node.js の `node:test`）と、全マイグレーションを適用した隔離DBでのテスト（任意実行）。試験データは架空のポーズだけを使う |
 

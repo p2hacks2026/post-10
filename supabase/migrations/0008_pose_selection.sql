@@ -1,3 +1,28 @@
+-- At most one active revision per scenario (pose_versions.pose_id). Registration SQL turns the old
+-- revision off before inserting the new one, so this never blocks a normal version switch. If the
+-- data already has two active revisions, stop with a clear message instead of picking one silently.
+DO $otuge$
+DECLARE
+  v_pose_id text;
+BEGIN
+  SELECT pose_id INTO v_pose_id
+  FROM public.pose_versions
+  WHERE is_active
+  GROUP BY pose_id
+  HAVING count(*) > 1
+  ORDER BY pose_id
+  LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'pose_versions: scenario % has more than one active revision. Keep only the revision to deliver active, then apply 0008 again', v_pose_id
+      USING ERRCODE = 'unique_violation';
+  END IF;
+END
+$otuge$;
+
+CREATE UNIQUE INDEX pose_versions_one_active_revision
+  ON public.pose_versions (pose_id)
+  WHERE is_active;
+
 -- Draw one material, then one active scenario within it. Independent hash domains
 -- give stable, uniformly ranked draws from the slot UUID without weighting by scenario count.
 -- Legacy rows use their scenario ID as the material ID, as in GET /fortunes/latest.

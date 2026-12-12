@@ -127,6 +127,26 @@ test('DB: 実際のマイグレーションを適用したDBで生成SQLを実�
     assert.deepEqual(state(), ['scn_dev_apose_evening:1:true', 'scn_dev_apose_station:1:true', 'scn_dev_apose_station:2:false', 'scn_dev_apose_station:3:false']);
   });
 
+  await t.test('検証記録なしの新版（--allow-provisional）は配信対象にならず、配信中の正式版も無効化しない', (t) => {
+    reset();
+    mustPsql(sqlFor(t));
+    const unverified = sqlFor(t, { checks: false, edit: (m) => {
+      m.scenarios = [scenario(m, { revision: 2, draftBody: '検証記録なしの版2。' }), scenario(m, { scenarioId: 'scn_dev_unverified_new' })];
+    } }, { allowProvisional: true });
+    const r = psql(unverified);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(state(), ['scn_dev_apose_evening:1:true', 'scn_dev_apose_station:1:true', 'scn_dev_apose_station:2:false', 'scn_dev_unverified_new:1:false']);
+  });
+
+  await t.test('1つのシナリオに有効な版を2つ作る手作業の更新は、DBの一意制約（0008）で拒否される', (t) => {
+    reset();
+    mustPsql(sqlFor(t, { edit: (m) => { m.scenarios.push(scenario(m, { revision: 2, draftBody: '版2。' })); } }));
+    const r = psql("UPDATE public.pose_versions SET is_active = true WHERE pose_id = 'scn_dev_apose_station' AND revision = 1");
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /pose_versions_one_active_revision/);
+    assert.deepEqual(state().filter((s) => s.startsWith('scn_dev_apose_station')), ['scn_dev_apose_station:1:false', 'scn_dev_apose_station:2:true']);
+  });
+
   await t.test('古い版のSQLを後から再適用しても、配信中の最新版は変わらない', (t) => {
     reset();
     const v1 = sqlFor(t);
