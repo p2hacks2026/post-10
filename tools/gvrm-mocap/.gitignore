@@ -1,0 +1,64 @@
+node_modules
+dist
+public/mediapipe
+public/models/*.task
+.playwright-mcp/
+
+# ---- 以下はリポジトリに入れないもの(post-10 に追加するときに追記) ----
+
+# 依存・キャッシュ・ビルド成果物
+.vite/
+.cache/
+coverage/
+*.tsbuildinfo
+*.log
+venv/
+.venv/
+__pycache__/
+
+# アバター・スキャンデータ(サンプルの sample.gvrm も含む。各自の手元に置く)
+public/assets/
+*.gvrm
+*.ply
+*.splat
+*.ksplat
+*.spz
+*.vrm
+*.fbx
+*.glb
+*.gltf
+
+# 元の動画・画像・音声と、書き出したモーション
+*.mp4
+*.mov
+*.webm
+*.avi
+*.mkv
+*.m4v
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.heic
+*.heif
+*.webp
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.ogg
+*.flac
+*.vrma
+*.bvh
+*.zip
+
+# 秘密情報
+.env
+.env.*
+*.pem
+*.key
+
+# OS・エディタ
+*:Zone.Identifier
+.DS_Store
+Thumbs.db

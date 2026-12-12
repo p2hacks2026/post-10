@@ -1,0 +1,216 @@
+@import './rocker.css';
+
+[hidden] { display: none !important; }
+
+/* ---------- テーマ(--c1〜--c5 は theme.ts がプリセットから入れる。ここは初期値 = ピンクサンド) ---------- */
+:root {
+  --c1: #1381a2; --c2: #8999a8; --c3: #d7aeb2; --c4: #ff9b99; --c5: #ff6e83;
+  --on: #1e1418;
+  --f-ui: 'Zen Kaku Gothic New', system-ui, sans-serif;
+}
+:root, [data-theme='dark'] {
+  color-scheme: dark;
+  --gap: #08080a;
+  --panel: color-mix(in oklab, var(--c1) 7%, #1b1b20);
+  --panel2: color-mix(in oklab, var(--c1) 8%, #26262d);
+  --field: color-mix(in oklab, var(--c1) 6%, #121216);
+  --vbg: #0b0b0e;
+  --ink: #e9e5e7;
+  --muted: color-mix(in oklab, var(--c2) 55%, #ffffff 10%);
+  --line: color-mix(in srgb, #ffffff 9%, transparent);
+  --grid: color-mix(in srgb, var(--c3) 22%, transparent);
+  /* テーマ色で書く文字の色(帯・線・背景は --c4 / --c5 のまま) */
+  --c4-ink: var(--c4);
+  /* 暗い背景で 4.5:1 以上にする最小の白 14%(「テキスタイル」の #C8492B が 3.5:1 のため) */
+  --c5-ink: color-mix(in oklab, var(--c5) 86%, #fff);
+}
+[data-theme='light'] {
+  color-scheme: light;
+  --gap: color-mix(in oklab, var(--c2) 30%, #d8d6d8);
+  --panel: color-mix(in oklab, var(--c3) 6%, #f4f2f3);
+  --panel2: #ffffff;
+  --field: color-mix(in oklab, var(--c2) 10%, #ffffff);
+  --vbg: #faf8f8;
+  --ink: #25202a;
+  --muted: color-mix(in oklab, var(--c2) 70%, #000000);
+  --line: color-mix(in srgb, #000000 11%, transparent);
+  --grid: color-mix(in srgb, var(--c1) 22%, transparent);
+  /* 明るい背景で 11px の文字が 4.5:1 以上になるよう暗くする(c5 は「ディザ」の #C6F7EC が 60% では 4.0:1 になるため 55%) */
+  --c4-ink: color-mix(in oklab, var(--c4) 55%, #000);
+  --c5-ink: color-mix(in oklab, var(--c5) 55%, #000);
+}
+
+/* ---------- 文字: 全部 Regular。強調は色とサイズで ---------- */
+* { box-sizing: border-box; font-weight: 400; }
+body { margin: 0; overflow: hidden; background: var(--gap); }
+button, input, select, output, summary { font: inherit; color: inherit; }
+button, input, select, label, summary { touch-action: manipulation; }
+output, .fld, .pt, .tc, #stats, .tr output, .tim { font-variant-numeric: tabular-nums; }
+
+/* ---------- 割り付け(1920×1080 基準。1280×720 まではビューポートが縮む) ---------- */
+.app {
+  height: 100vh; display: grid; gap: 2px; background: var(--gap); color: var(--ink);
+  font-family: var(--f-ui); font-size: 11.5px;
+  grid-template-rows: 30px minmax(0, 1fr) 214px 22px;
+  grid-template-columns: 264px minmax(0, 1fr) 34px 300px;
+  grid-template-areas: 'menu menu menu menu' 'left view rail insp' 'tl tl tl tl' 'status status status status';
+}
+.menu { grid-area: menu; } .left { grid-area: left; } .view { grid-area: view; } .rail { grid-area: rail; } .insp { grid-area: insp; } .tl { grid-area: tl; } .sbar { grid-area: status; }
+
+/* 上の帯 */
+.menu { display: flex; align-items: center; gap: 12px; padding: 0 10px; background: var(--panel); }
+.logo { font-size: 14px; color: var(--c5-ink); }
+.proj { color: var(--muted); font-size: 11px; }
+.sp { flex: 1; }
+.mini { display: flex; align-items: center; gap: 6px; }
+.pz { display: flex; gap: 1px; padding: 3px; border: 0; border-radius: 4px; background: var(--panel2); cursor: pointer; }
+.pz i { width: 7px; height: 12px; border-radius: 2px; }
+.pz[aria-pressed='true'] { outline: 1px solid var(--ink); outline-offset: 1px; }
+
+/* 左パネル・インスペクタ(中身だけ縦スクロール) */
+.left, .insp { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+.ph { height: 26px; display: flex; align-items: center; padding: 0 10px; font-size: 13px; border-bottom: 1px solid var(--line); flex: none; }
+.scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; flex: 1; }
+.sec { border-bottom: 1px solid var(--line); }
+.sec > summary { list-style: none; cursor: pointer; padding: 6px 10px; display: flex; align-items: center; gap: 6px; }
+.sec > summary::-webkit-details-marker { display: none; }
+.sec > summary::before { content: '▸'; font-size: 9px; color: var(--muted); transition: transform 0.15s; }
+.sec[open] > summary::before { transform: rotate(90deg); }
+.sb { padding: 2px 10px 8px; }
+.sh { padding: 6px 0 2px; color: var(--ink); }
+.pr { display: grid; grid-template-columns: 78px 1fr; align-items: center; gap: 6px; min-height: 24px; }
+.pl { color: var(--muted); font-size: 11px; text-align: right; }
+.pc { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.u { color: var(--muted); font-size: 10.5px; }
+.hint { margin: 4px 0 0; font-size: 10.5px; color: var(--muted); line-height: 1.5; }
+.files { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+
+/* 入力欄・セレクト */
+.fld, .sel, input[type='number'], input[type='text'], select {
+  height: 20px; font-size: 11px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
+}
+.fld, input[type='number'] { text-align: center; }
+input[type='text'] { text-align: left; }
+select {
+  appearance: none; padding-right: 16px; cursor: pointer; max-width: 170px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 9px) 8px, calc(100% - 5px) 8px; background-size: 4px 4px; background-repeat: no-repeat;
+}
+select option { background: var(--panel); color: var(--ink); }
+.pf { display: inline-flex; align-items: center; background: var(--field); border: 1px solid var(--line); border-radius: 4px; height: 20px; overflow: hidden; }
+.pf i { font-style: normal; font-size: 10px; color: var(--muted); padding: 0 3px 0 6px; }
+.pf .fld { border: 0; background: transparent; padding: 0 4px 0 0; text-align: right; height: 18px; }
+.fld:focus-visible, select:focus-visible, input[type='text']:focus-visible, .pf:focus-within { outline: 1px solid var(--c1); }
+.pf .fld:focus-visible { outline: 0; }
+:disabled, .off { opacity: 0.45; cursor: default !important; }
+.pf:has(:disabled) { opacity: 0.45; }
+.pf :disabled { opacity: 1; }
+
+/* ボタン */
+.b, .ib, .tb {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 22px; padding: 0 9px; font-size: 11px;
+  color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; white-space: nowrap;
+}
+.b:hover:not(:disabled), .ib:hover:not(:disabled), .tb:hover:not(:disabled) { background: color-mix(in srgb, var(--panel2) 80%, var(--ink)); }
+.b.p { background: var(--c1); border-color: var(--c1); color: #fff; }
+.b.p:hover:not(:disabled) { background: color-mix(in srgb, var(--c1) 85%, #fff); }
+.b.sm { height: 20px; font-size: 10.5px; padding: 0 7px; }
+.b.wide { width: 100%; height: 26px; margin-top: 6px; background: var(--c5); border-color: var(--c5); color: var(--on); font-size: 12px; }
+.b.wide:hover:not(:disabled) { background: color-mix(in srgb, var(--c5) 85%, #fff); }
+.file-button.disabled { opacity: 0.45; pointer-events: none; }
+.ib { width: 22px; height: 20px; padding: 0; }
+.x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; padding: 0 2px; }
+
+/* トグル(チェックボックスを 24×13 のスイッチに見せる) */
+.tg { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-size: 11px; position: relative; }
+.tg input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.tk { position: relative; width: 24px; height: 13px; border-radius: 7px; background: var(--field); border: 1px solid var(--line); transition: background 0.15s; flex: none; }
+.tk::after { content: ''; position: absolute; left: 1px; top: 1px; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); transition: transform 0.15s; }
+.tg input:checked + .tk { background: var(--c1); border-color: var(--c1); }
+.tg input:checked + .tk::after { transform: translateX(11px); background: #fff; }
+.tg input:focus-visible + .tk { outline: 1px solid var(--c5); outline-offset: 1px; }
+.tg:has(input:disabled) { opacity: 0.45; cursor: default; }
+.ck { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; color: var(--muted); cursor: pointer; }
+.ck input { accent-color: var(--c1); margin: 0; }
+
+/* 連結ボタン(segmented.ts が select から作る) */
+.sg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--field); }
+.sg label { position: relative; padding: 0 7px; height: 20px; display: flex; align-items: center; font-size: 10.5px; cursor: pointer; border-right: 1px solid var(--line); }
+.sg label:last-child { border-right: 0; }
+.sg input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.sg label:has(input:checked) { background: var(--c1); color: #fff; }
+.sg label:has(input:focus-visible) { outline: 1px solid var(--c5); outline-offset: -1px; }
+
+/* 進捗(progress を 4px のバーにする) */
+.prog { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+progress { flex: 1; min-width: 60px; height: 4px; border: 0; border-radius: 2px; background: var(--field); overflow: hidden; appearance: none; }
+progress::-webkit-progress-bar { background: var(--field); }
+progress::-webkit-progress-value { background: linear-gradient(90deg, var(--c1), var(--c5)); }
+progress::-moz-progress-bar { background: linear-gradient(90deg, var(--c1), var(--c5)); }
+.pt { font-size: 10px; color: var(--muted); }
+
+/* ---------- ビューポート ---------- */
+.view { background: var(--vbg); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.vh { height: 26px; display: flex; align-items: center; gap: 10px; padding: 0 8px; background: var(--panel); flex: none; }
+.tab { font-size: 12px; padding: 0 6px; height: 100%; display: flex; align-items: center; box-shadow: inset 0 -2px 0 var(--c5); }
+.live { font-size: 10px; color: var(--on); background: var(--c4); padding: 1px 7px; border-radius: 3px; white-space: nowrap; }
+.vname { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#resetCamera { margin-left: auto; flex: none; }
+.stage { position: relative; flex: 1; overflow: hidden; min-height: 0; }
+#avatarCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: var(--vbg); }
+.snap-frame { position: absolute; border: 1px dashed color-mix(in srgb, var(--ink) 55%, transparent); box-shadow: 0 0 0 1px #0006; pointer-events: none; }
+.countdown { position: absolute; inset: 0; display: grid; place-items: center; font-size: 96px; color: var(--c5-ink); text-shadow: 0 2px 12px #000; pointer-events: none; }
+.pip { position: absolute; right: 10px; top: 10px; width: clamp(160px, 24%, 240px); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--panel); }
+.piph { display: flex; justify-content: space-between; padding: 2px 6px; font-size: 10px; color: var(--muted); }
+.rec { color: var(--c5-ink); }
+.pipv { position: relative; aspect-ratio: 16 / 9; background: #000; }
+.pipv video { display: none; }
+#overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.chint { position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; color: #fff; opacity: 0.8; pointer-events: none; }
+.axes { position: absolute; left: 10px; bottom: 8px; opacity: 0.9; pointer-events: none; }
+
+/* ---------- 縦アイコン・インスペクタ ---------- */
+.rail { background: var(--panel); display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 4px; }
+.rt { width: 28px; height: 28px; border: 0; border-radius: 4px; cursor: pointer; font-size: 13px; background: transparent; color: var(--muted); }
+.rt:hover { color: var(--ink); background: var(--panel2); }
+.rt[aria-selected='true'] { background: var(--c1); color: #fff; }
+.flat > .sb + .sb { border-top: 1px solid var(--line); }
+.tim { display: flex; gap: 10px; align-items: baseline; margin: 6px 0 0; padding: 6px 8px; background: var(--field); border-radius: 4px; font-size: 12px; }
+.exp { display: grid; gap: 5px; margin-top: 6px; }
+.b.big { height: 40px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding: 4px 10px; font-size: 13px; line-height: 1.15; }
+.b.big small { font-size: 10px; opacity: 0.8; }
+.sw { width: 30px; height: 20px; border: 1px solid var(--line); border-radius: 4px; padding: 0; background: none; cursor: pointer; }
+.facing-graph { width: 100%; height: 280px; display: block; margin-top: 6px; background: var(--field); border-radius: 4px; }
+.facing-stats { white-space: pre-wrap; font-family: ui-monospace, monospace; }
+
+/* ---------- タイムライン(行の高さは main.ts の RULER_H・ROW_H と同じ) ---------- */
+.tl { --ruler: 20px; --row: 24px; background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+.th { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; }
+.tb { width: 24px; padding: 0; font-size: 10px; }
+.tb.rec { color: #fff; background: var(--c5); border-color: var(--c5); font-size: 11px; }
+.tb[aria-pressed='true'] { background: var(--c4); border-color: var(--c4); color: var(--on); }
+.tb.rec.active { box-shadow: 0 0 0 2px color-mix(in srgb, var(--c5) 45%, transparent); }
+.tc { font-size: 15px; color: var(--c4-ink); margin-left: 8px; }
+.tr { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--muted); }
+.tr input { width: 110px; accent-color: var(--c4); }
+.tr output { font-size: 10.5px; color: var(--ink); min-width: 30px; text-align: right; }
+.tbody { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+.names { width: 150px; flex: none; border-right: 1px solid var(--line); }
+.ln { height: var(--row); display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: 1px solid var(--line); font-size: 11px; }
+.ln.hd { height: var(--ruler); color: var(--muted); font-size: 10px; }
+.ln i { width: 8px; height: 8px; border-radius: 2px; }
+.tracks { position: relative; flex: 1; min-width: 0; }
+.timeline { position: absolute; left: 0; top: 0; width: 100%; height: calc(var(--ruler) + 6 * var(--row)); display: block; }
+
+/* ---------- ステータスバー ---------- */
+.sbar { background: var(--panel); display: flex; align-items: center; gap: 14px; padding: 0 10px; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.status { color: var(--ink); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.status.error { color: var(--c5-ink); }
+.cr { opacity: 0.6; }
+
+/* フォーカスはすべての操作要素で見えるように */
+:focus-visible { outline: 1px solid var(--c5); outline-offset: 1px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

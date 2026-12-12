@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="ja" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1b1b20" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23ff6e83%22/%3E%3C/svg%3E" />
+    <title>GVRM Mocap — 動画からGVRMモーションを作る</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="menu">
+        <span class="logo" translate="no">GVRM Mocap</span>
+        <span id="projectName" class="proj">untitled</span>
+        <span class="sp"></span>
+        <span class="mini" data-lock>
+          <span id="themePresets" class="mini" role="group" aria-label="配色プリセット"></span>
+          <button id="themeMode" type="button" class="ib"></button>
+        </span>
+      </header>
+
+      <!-- 左: ソース -->
+      <aside class="left">
+        <div class="ph">ソース</div>
+        <div class="scroll" data-lock>
+          <details class="sec" open>
+            <summary>カメラ</summary>
+            <div class="sb">
+              <div class="pr">
+                <label class="pl" for="cameraSelect">デバイス</label>
+                <span class="pc">
+                  <select id="cameraSelect" class="sel" title="使うカメラ"><option value="">カメラ(既定)</option></select>
+                  <label class="rocker" style="--s: 0.2" title="カメラの電源(開始 / 停止)"><input type="checkbox" id="cameraPower" aria-label="カメラの電源" /><span class="box"><span class="btn"><span class="light"></span><span class="dots"></span><span class="chars"></span><span class="shine"></span><span class="shadow"></span></span></span></label>
+                  <button id="startCamera" hidden>カメラを開始</button>
+                  <button id="stopCamera" disabled hidden>カメラを停止</button>
+                </span>
+              </div>
+              <div class="pr">
+                <span class="pl">モデル</span>
+                <span class="pc">
+                  <select id="modelSize" aria-label="推定モデル" title="姿勢の推定モデル。Heavy ほど正確で重い">
+                    <option value="lite" data-short="Lite">Lite(軽い)</option>
+                    <option value="full" data-short="Full" selected>Full(標準)</option>
+                    <option value="heavy" data-short="Heavy">Heavy(高精度)</option>
+                  </select>
+                </span>
+              </div>
+              <div class="pr">
+                <label class="pl" for="fov">画角</label>
+                <span class="pc">
+                  <input id="fov" class="fld" type="number" value="60" min="30" max="120" step="1" style="width: 44px" title="カメラの水平画角。一般的なWebカメラは 60〜70°。スマホの動画は 65〜75° が目安" /><span class="u">°</span>
+                  <label class="tg" title="自分の右手を上げるとアバターも(こちらから見て)右側の手を上げる"><input id="mirror" type="checkbox" /><span class="tk"></span>鏡写し</label>
+                </span>
+              </div>
+            </div>
+          </details>
+
+          <details class="sec" open>
+            <summary>キャリブレーション</summary>
+            <div class="sb">
+              <div class="pr">
+                <label class="pl" for="calibDistance">距離</label>
+                <span class="pc">
+                  <input id="calibDistance" class="fld" type="number" value="2.0" min="0.5" max="6" step="0.1" style="width: 44px" title="カメラから立ち位置までの距離" /><span class="u">m</span>
+                  <button id="calibrate" class="b p" title="決めた距離に全身を映して、正面を向いて立ってから押す">実行</button>
+                </span>
+              </div>
+              <p class="hint" id="calibInfo" title="決めた距離に全身を映して正面を向いて立ってください">未実施 · 前後の移動は記録されません</p>
+            </div>
+          </details>
+
+          <details class="sec" open>
+            <summary title="全フレームを 1 コマずつ解析します(カメラの録画より安定)。画角は「カメラ」の値を使います">動画</summary>
+            <div class="sb">
+              <div class="pr">
+                <span class="pl">ファイル</span>
+                <span class="pc"><label class="b p file-button" id="videoFileButton">動画を開いて解析…<input id="videoFile" type="file" accept="video/*" hidden /></label></span>
+              </div>
+              <div class="pr">
+                <label class="pl" for="analyzeFps">解析 fps</label>
+                <span class="pc">
+                  <select id="analyzeFps" class="sel" title="自動 = 元の動画と同じ。元の動画より高い値を選んでも、元の fps で解析します">
+                    <option value="auto" selected>自動</option>
+                    <option value="12">12</option>
+                    <option value="15">15</option>
+                    <option value="20">20</option>
+                    <option value="24">24</option>
+                    <option value="25">25</option>
+                    <option value="30">30</option>
+                    <option value="48">48</option>
+                    <option value="50">50</option>
+                    <option value="60">60</option>
+                    <option value="custom">指定</option>
+                  </select>
+                  <input id="analyzeFpsCustom" class="fld" type="number" value="30" min="1" max="120" step="1" style="width: 40px" title="1〜120 の整数" aria-label="解析 fps(指定)" hidden />
+                </span>
+              </div>
+              <div class="pr">
+                <span class="pl">移動</span>
+                <span class="pc"><label class="tg" title="この時刻の人物の立ち位置を基準(原点)にして、前後左右の移動を記録する"><input id="videoCalib" type="checkbox" checked /><span class="tk"></span>記録</label></span>
+              </div>
+              <div class="pr">
+                <span class="pl">基準</span>
+                <span class="pc">
+                  <span class="pf" title="動画の中で、人物がまっすぐ立っている時刻(秒)"><i>秒</i><input id="videoCalibTime" class="fld" type="number" value="0" min="0" step="0.1" style="width: 40px" aria-label="基準の時刻(秒)" /></span>
+                  <span class="pf" title="その時刻の、カメラから人物までのおおよその距離(m)"><i>m</i><input id="videoDistance" class="fld" type="number" value="3.0" min="0.5" max="20" step="0.1" style="width: 40px" aria-label="基準の距離(m)" /></span>
+                </span>
+              </div>
+              <div class="prog" id="analyzeRow" hidden>
+                <progress id="analyzeProgress" max="1" value="0"></progress>
+                <output id="analyzeText" class="pt"></output>
+                <button id="analyzeCancel" class="x" title="解析を中止" aria-label="解析を中止">×</button>
+              </div>
+            </div>
+          </details>
+
+          <details class="sec" open>
+            <summary title="写真 1 枚のポーズを、同じポーズが続くクリップにします(Heavy モデル・手と顔も推定。移動は記録しません)">写真</summary>
+            <div class="sb">
+              <div class="pr">
+                <span class="pl">ファイル</span>
+                <span class="pc"><label class="b p file-button" id="photoFileButton" title="jpg / png / webp。HEIC は JPG か PNG に変換してください">写真を開いてポーズに…<input id="photoFile" type="file" accept="image/jpeg,image/png,image/webp" hidden /></label></span>
+              </div>
+              <div class="pr">
+                <label class="pl" for="photoSeconds">長さ</label>
+                <span class="pc"><span class="pf" title="クリップの長さ(0.1〜60 秒)。読み込んだあとに変えると作り直します"><i>秒</i><input id="photoSeconds" class="fld" type="number" value="1" min="0.1" max="60" step="0.1" style="width: 40px" /></span></span>
+              </div>
+              <div class="pr">
+                <span class="pl">向き</span>
+                <span class="pc"><label class="tg" title="プレビューのアバターが写真と前後逆を向いているときにオン(左右と奥行きを反転します。後ろ姿の写真でも、正しく向いていればオフのまま。写真では向きを自動で判定しません)"><input id="photoBack" type="checkbox" /><span class="tk"></span>後ろ向きとして扱う</label></span>
+              </div>
+            </div>
+          </details>
+
+          <details class="sec" open>
+            <summary>プロジェクト</summary>
+            <div class="sb">
+              <div class="files">
+                <button id="saveProject" class="b" disabled title="録画・解析したデータと設定を JSON で保存">保存</button>
+                <label class="b file-button" title="保存したプロジェクト(.json)を開く">開く…<input id="projectFile" type="file" accept=".json" hidden /></label>
+              </div>
+              <div class="files">
+                <label class="b file-button" title="VRMA を読み込んでプレビューで再生">VRMA を再生…<input id="vrmaFile" type="file" accept=".vrma,.glb" hidden /></label>
+                <label class="b file-button" title="Mixamo 形式の FBX。GVRM は GVRM の changeFBX で、それ以外は VRMA と同じ形に変換して再生します">FBX を再生…<input id="fbxFile" type="file" accept=".fbx" hidden /></label>
+              </div>
+            </div>
+          </details>
+        </div>
+      </aside>
+
+      <!-- 中央: ビューポート -->
+      <main class="view">
+        <div class="vh">
+          <span class="tab on">プレビュー</span>
+          <div id="modeBadge" class="live">● LIVE</div>
+          <span id="avatarName" class="vname">(棒人間)</span>
+          <button id="resetCamera" class="ib" title="プレビューのカメラ(位置・注視点・画角)を、アバターを読み込んだ直後の位置に戻します" aria-label="カメラを初期位置に戻す">⟲</button>
+        </div>
+        <div class="stage">
+          <canvas id="avatarCanvas"></canvas>
+          <div id="snapFrame" class="snap-frame" title="書き出される範囲" hidden></div>
+          <div id="countdown" class="countdown" hidden></div>
+          <div class="pip">
+            <div class="piph"><span>カメラ</span><div id="recBadge" class="rec" hidden>● REC <span id="recTime">0.0</span>s</div></div>
+            <div class="pipv" id="cameraStage">
+              <video id="video" playsinline muted></video>
+              <canvas id="overlay"></canvas>
+              <div id="cameraHint" class="chint" title="「カメラ」の電源を入れるか、「動画を開いて解析」から始めてください">カメラ停止中</div>
+            </div>
+          </div>
+          <svg class="axes" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+            <line x1="22" y1="22" x2="40" y2="22" stroke="var(--c5)" stroke-width="2" /><circle cx="40" cy="22" r="4" fill="var(--c5)" />
+            <line x1="22" y1="22" x2="22" y2="4" stroke="var(--c4)" stroke-width="2" /><circle cx="22" cy="4" r="4" fill="var(--c4)" />
+            <line x1="22" y1="22" x2="10" y2="32" stroke="var(--c1)" stroke-width="2" /><circle cx="10" cy="32" r="4" fill="var(--c1)" />
+          </svg>
+        </div>
+      </main>
+
+      <!-- 右端: インスペクタのタブ -->
+      <div id="inspTabs" class="rail" role="tablist" aria-label="プロパティ" aria-orientation="vertical" data-lock>
+        <button role="tab" class="rt" id="tab-avatar" data-tab="avatar" aria-controls="panel-avatar" title="アバター" aria-label="アバター">人</button>
+        <button role="tab" class="rt" id="tab-fix" data-tab="fix" aria-controls="panel-fix" title="補正" aria-label="補正">補</button>
+        <button role="tab" class="rt" id="tab-hand" data-tab="hand" aria-controls="panel-hand" title="手・顔" aria-label="手・顔">手</button>
+        <button role="tab" class="rt" id="tab-export" data-tab="export" aria-controls="panel-export" title="書き出し" aria-label="書き出し">出</button>
+        <button role="tab" class="rt" id="tab-snap" data-tab="snap" aria-controls="panel-snap" title="画像・動画" aria-label="画像・動画">画</button>
+        <button role="tab" class="rt" id="tab-lab" data-tab="lab" aria-controls="panel-lab" title="後ろ向きの調査" aria-label="後ろ向きの調査">調</button>
+      </div>
+
+      <!-- 右: インスペクタ -->
+      <aside class="insp">
+        <div class="ph" id="inspTitle"></div>
+        <div class="scroll">
+          <div role="tabpanel" id="panel-avatar" aria-labelledby="tab-avatar" data-lock hidden>
+            <details class="sec" open>
+              <summary title=".gvrm / .vrm / .fbx(人型のボーン入り)に対応。FBX のテクスチャが別ファイルなら、FBX と一緒に選んでください。GVRM は読み込みに数秒〜数十秒かかります">アバター</summary>
+              <div class="sb">
+                <div class="files">
+                  <button id="loadSample" class="b" title="サンプルの GVRM を読み込む">サンプル</button>
+                  <label class="b file-button" title=".gvrm / .vrm / .fbx(テクスチャも一緒に選べます)">開く…<input id="avatarFile" type="file" accept=".gvrm,.vrm,.fbx,.png,.jpg,.jpeg,.tga,.bmp,.psd" multiple hidden /></label>
+                  <button id="useStick" class="b">棒人間</button>
+                </div>
+              </div>
+            </details>
+            <details class="sec" open>
+              <summary title="校正は、範囲の再生とプレビューにだけ効きます(書き出しには影響しません)。接地中の足を固定するには、「補正」の「フットロック」もオンにしてください">校正</summary>
+              <div class="sb">
+                <div class="pr">
+                  <span class="pl">有効</span>
+                  <span class="pc"><label class="tg" title="OFF にすると、校正なしの今までの動きとまったく同じになります。値はアバターごとに覚えます(ファイル名とサイズで見分けます)"><input id="avatarCalib" type="checkbox" aria-label="アバターに合わせて校正" /><span class="tk"></span></label></span>
+                </div>
+                <div class="pr">
+                  <span class="pl">回転</span>
+                  <span class="pc">
+                    <span class="pf" title="ヨー: 全身の向きを回す(度)。上から見た向き"><i>Y</i><input id="calibYaw" class="fld" type="number" value="0" min="-180" max="180" step="5" style="width: 44px" aria-label="ヨー(度)" /></span>
+                    <span class="pf" title="ピッチ: 全身を前後に傾ける(度)。傾けると、足の高さの床合わせはしません"><i>P</i><input id="calibPitch" class="fld" type="number" value="0" min="-90" max="90" step="1" style="width: 44px" aria-label="ピッチ(度)" /></span>
+                    <span class="pf" title="ロール: 全身を左右に傾ける(度)"><i>R</i><input id="calibRoll" class="fld" type="number" value="0" min="-90" max="90" step="1" style="width: 44px" aria-label="ロール(度)" /></span>
+                  </span>
+                </div>
+                <div class="pr">
+                  <span class="pl">移動</span>
+                  <span class="pc"><span class="pf" title="腰の前後左右の移動量の倍率(上下には掛かりません)"><i>×</i><input id="calibMove" class="fld" type="number" value="1" min="0.1" max="5" step="0.1" style="width: 44px" aria-label="移動の倍率" /></span></span>
+                </div>
+                <p class="hint">再生とプレビューだけに効きます</p>
+              </div>
+            </details>
+          </div>
+
+          <div role="tabpanel" id="panel-fix" aria-labelledby="tab-fix" data-lock hidden>
+            <details class="sec" open>
+              <summary>補正</summary>
+              <div class="sb">
+                <div class="pr">
+                  <span class="pl">頭の後ろの手</span>
+                  <span class="pc"><label class="tg" title="頭の後ろで組んだ手が顔の前にあると推定されるのを、隠れ方から直す。録画・解析済みのデータにも反映されるので、あり・なしを見比べられます"><input id="fixHands" type="checkbox" checked aria-label="頭の後ろの手を補正" /><span class="tk"></span></label></span>
+                </div>
+                <div class="pr">
+                  <span class="pl">後ろ向き *</span>
+                  <span class="pc"><label class="tg" title="MediaPipe は後ろ向きの人の左右と奥行きを一緒に間違えるので、顔が見つからず手の左右のラベルが逆の区間を後ろ向きと判定して、左右の入れ替えと奥行きの反転で直す。前後のコマを使うので、録画・解析済みのデータだけに効きます(ライブには効きません)。「手」「顔」をオンにして解析・録画したデータが必要です。後ろ向きの区間では「頭の後ろの手の補正」はかけません"><input id="backFacing" type="checkbox" aria-label="後ろ向きを判定" /><span class="tk"></span></label></span>
+                </div>
+                <p class="hint" id="backNote" hidden></p>
+              </div>
+            </details>
+            <details class="sec" open>
+              <summary>平滑化</summary>
+              <div class="sb">
+                <div class="pr">
+                  <span class="pl">有効</span>
+                  <span class="pc"><label class="tg" title="関節の震えを抑える(One Euro Filter)。録画・解析済みのデータにも反映されるので、強さを見比べられます"><input id="smoothing" type="checkbox" checked aria-label="平滑化" /><span class="tk"></span></label></span>
+                </div>
+                <div class="pr">
+                  <span class="pl">強さ</span>
+                  <span class="pc">
+                    <select id="smoothPreset" aria-label="平滑化の強さ" title="弱 = 震えが残るが遅れにくい / 強 = 滑らかだが速い動きが少し遅れる。「中」が従来の固定値">
+                      <option value="weak">弱</option>
+                      <option value="mid" selected>中</option>
+                      <option value="strong">強</option>
+                      <option value="custom">カスタム</option>
+                    </select>
+                  </span>
+                </div>
+                <span class="pr" id="smoothCustom" hidden>
+                  <span class="pl">カスタム</span>
+                  <span class="pc">
+                    <span class="pf" title="minCutoff: 小さいほど、止まっているときの震えが消える(0.05〜10)"><i>min</i><input id="smoothMinCutoff" class="fld" type="number" value="1.2" min="0.05" max="10" step="0.05" style="width: 44px" aria-label="minCutoff" /></span>
+                    <span class="pf" title="beta: 大きいほど、速い動きに遅れずについてくる(0〜20)"><i>β</i><input id="smoothBeta" class="fld" type="number" value="1.5" min="0" max="20" step="0.1" style="width: 44px" aria-label="beta" /></span>
+                  </span>
+                </span>
+                <div class="pr">
+                  <span class="pl">遅れなし *</span>
+                  <span class="pc">
+                    <label class="tg" title="時間を順方向と逆方向の 2 回にわけてかけて、平滑化による遅れを消す。先のフレームを使うので、録画・解析済みのデータと書き出しだけに効きます(ライブには効きません)。2 回かかるぶん、少し強めに効きます"><input id="smoothZeroLag" type="checkbox" aria-label="遅れなし" /><span class="tk"></span></label>
+                    <label class="ck" title="タイムラインで選んだ範囲の中だけ平滑化する。境目の前後 0.2 秒ずつは、なし→ありを混ぜてつなぎます"><input id="smoothRangeOnly" type="checkbox" />範囲のみ</label>
+                  </span>
+                </div>
+              </div>
+            </details>
+            <details class="sec" open>
+              <summary>フットロック</summary>
+              <div class="sb">
+                <div class="pr">
+                  <span class="pl">有効 *</span>
+                  <span class="pc">
+                    <label class="tg" title="接地している足が滑らないように、足を固定して脚の曲げ方と腰の高さを直す。録画・解析済みのデータと書き出しだけに効きます(ライブには効きません)。書き出しの移動が In Place のときは、上下だけを直します"><input id="footLock" type="checkbox" aria-label="フットロック" /><span class="tk"></span></label>
+                    <label class="ck" title="タイムラインで選んだ範囲の中だけフットロックする。境目の前後 0.2 秒ずつは、なし→ありを混ぜてつなぎます"><input id="footLockRangeOnly" type="checkbox" />範囲のみ</label>
+                  </span>
+                </div>
+                <p class="hint">* 録画・解析済みのデータだけ</p>
+              </div>
+            </details>
+          </div>
+
+          <div role="tabpanel" id="panel-hand" aria-labelledby="tab-hand" data-lock hidden>
+            <details class="sec" open>
+              <summary title="ライブは、手と顔を両方オンにすると交互のコマで推定します(動画の解析は全コマ)">手・顔</summary>
+              <div class="sb">
+                <div class="pr">
+                  <span class="pl">手(指)</span>
+                  <span class="pc"><label class="tg" title="体の推定の手首のまわりを切り出して拡大し、指の関節の回転を求める。手首の向きも手のひらから求めます。オンにしてから、カメラ・録画・動画の解析をしたデータだけに入ります。あとでオフにしても保存済みの観測は残り、出力に使わないだけです"><input id="handsOn" type="checkbox" aria-label="手(指)" /><span class="tk"></span></label></span>
+                </div>
+                <div class="pr">
+                  <span class="pl">顔</span>
+                  <span class="pc"><label class="tg" title="体の推定の頭のまわりを切り出して拡大し、表情(口・まばたき・驚き・怒り)と視線を求める。オンにしてから、カメラ・録画・動画の解析をしたデータだけに入ります。あとでオフにしても保存済みの観測は残り、出力に使わないだけです"><input id="faceOn" type="checkbox" aria-label="顔(表情・視線)" /><span class="tk"></span></label></span>
+                </div>
+                <p class="tim" id="hfTiming" title="1 コマの処理時間">体 — · 手 — · 顔 — ms</p>
+                <p class="hint" id="hfNote" hidden></p>
+              </div>
+            </details>
+          </div>
+
+          <div role="tabpanel" id="panel-export" aria-labelledby="tab-export" data-lock hidden>
+            <details class="sec" open>
+              <summary>書き出し</summary>
+              <div class="sb">
+                <div class="pr">
+                  <span class="pl">fps</span>
+                  <span class="pc"><select id="fps" aria-label="書き出しの fps"><option>30</option><option selected>60</option></select></span>
+                </div>
+                <div class="pr">
+                  <span class="pl">移動</span>
+                  <span class="pc">
+                    <select id="rootMode" aria-label="腰の移動">
+                      <option value="move">含める</option>
+                      <option value="inplace" data-short="In Place">In Place(その場)</option>
+                    </select>
+                  </span>
+                </div>
+                <div class="exp">
+                  <button id="exportFBX" class="b big" disabled title="Mixamo からダウンロードした FBX と同じ形式(cm)。GVRM の changeFBX・Blender・Unity で使えます">FBX<small>体 · 指</small></button>
+                  <button id="exportVRMA" class="b big p" disabled>VRMA<small>体 · 指 · 表情 · 視線</small></button>
+                  <button id="exportBVH" class="b big" disabled>BVH<small>体 · 指</small></button>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div role="tabpanel" id="panel-snap" aria-labelledby="tab-snap" hidden>
+            <details id="snapBox" class="flat" open>
+              <summary hidden>プレビューのアバターを画像・動画にする</summary>
+              <div class="sb">
+                <div class="sh" title="アバターだけを書き出します(床・グリッド・骨の表示は写しません)。カメラの位置と縦の画角はプレビューのままで、縦横比だけ書き出しサイズに合わせます。動画・GIF・連番 PNG は「範囲」の動きを、アバターの校正も含めて範囲の再生と同じ内容で書き出します">出力</div>
+                <div class="pr">
+                  <span class="pl">形式</span>
+                  <span class="pc"><select id="animKind" aria-label="形式"></select></span>
+                </div>
+                <label class="pr" id="animFpsLabel"><span class="pl">fps</span><span class="pc"><select id="animFps" class="sel"></select></span></label>
+                <label class="pr" id="animQualityLabel"><span class="pl">画質</span><span class="pc"><select id="animQuality" class="sel"></select></span></label>
+                <label class="pr" id="animLoopLabel"><span class="pl">繰り返す</span><span class="pc"><span class="tg"><input id="animLoop" type="checkbox" checked /><span class="tk"></span></span></span></label>
+                <div class="pr" id="clipRangeRow" title="読み込んで再生しているクリップの時間で指定します(録画データの範囲とは別です)" hidden>
+                  <span class="pl">範囲(秒)</span>
+                  <span class="pc">
+                    <span class="pf"><i>in</i><input id="clipStart" class="fld" type="number" min="0" step="any" value="0" style="width: 52px" aria-label="クリップの開始(秒)" /></span>
+                    <span class="pf"><i>out</i><input id="clipEnd" class="fld" type="number" min="0" step="any" value="0" style="width: 52px" aria-label="クリップの終了(秒)" /></span>
+                  </span>
+                </div>
+              </div>
+              <div class="sb">
+                <div class="sh">サイズ</div>
+                <div class="pr">
+                  <label class="pl" for="snapPreset">プリセット</label>
+                  <span class="pc"><select id="snapPreset" class="sel"></select></span>
+                </div>
+                <span class="pr" id="snapCustom" hidden>
+                  <span class="pl">カスタム</span>
+                  <span class="pc">
+                    <span class="pf"><i>W</i><input id="snapW" class="fld" type="number" min="1" step="1" value="1920" style="width: 52px" aria-label="幅(px)" /></span>
+                    <span class="pf"><i>H</i><input id="snapH" class="fld" type="number" min="1" step="1" value="1080" style="width: 52px" aria-label="高さ(px)" /></span>
+                  </span>
+                </span>
+              </div>
+              <div class="sb">
+                <div class="sh">背景</div>
+                <div class="pr">
+                  <span class="pl">透過</span>
+                  <span class="pc"><label class="tg"><input id="snapTransparent" type="checkbox" checked aria-label="背景を透過にする" /><span class="tk"></span></label></span>
+                </div>
+                <div class="pr">
+                  <label class="pl" for="snapBg"><span id="snapBgLabel">背景色</span></label>
+                  <span class="pc"><input id="snapBg" type="color" value="#1b1d22" class="sw" disabled /></span>
+                </div>
+                <div class="pr" id="snapTrimRow">
+                  <span class="pl">余白を詰める</span>
+                  <span class="pc">
+                    <label class="ck"><input id="snapTrim" type="checkbox" aria-label="余白を詰める" /></label>
+                    <span class="pf"><i>px</i><input id="snapMargin" class="fld" type="number" min="0" step="1" value="16" style="width: 40px" aria-label="余白(px)" /></span>
+                  </span>
+                </div>
+              </div>
+              <div class="sb"><button id="snapExport" class="b wide">PNG を書き出す</button></div>
+              <div class="sb prog" id="animRow" hidden>
+                <progress id="animProgress" max="1" value="0"></progress>
+                <output id="animText" class="pt"></output>
+                <button id="animCancel" class="x" title="書き出しを中止" aria-label="書き出しを中止">×</button>
+              </div>
+              <p id="snapNote" class="hint sb"></p>
+            </details>
+          </div>
+
+          <div role="tabpanel" id="panel-lab" aria-labelledby="tab-lab" data-lock hidden>
+            <details id="facingBox" class="flat" open>
+              <summary hidden>解析・録画済みのデータから、後ろ向きの手がかりを計算する</summary>
+              <div class="sb">
+                <div class="sh" title="生データ(鏡写しの前)から、コマごとに手がかりを計算してグラフにします。まだ判定も補正もしません。「手」「顔」をオンにして解析・録画したデータだけ、手のラベルと顔の検出も出ます。手のラベルは Hand Landmarker 自身の左右で、正面では体のラベルと同じ側(左手首の手に 'Left')が付きます(緑 = 同じ、赤 = 逆。鏡写しのオン・オフで変わりません)。青い帯は、判定した後ろ向きの区間です">後ろ向きの手がかり(開発用)</div>
+                <div class="pr">
+                  <label class="pl" for="facingRanges">区間(秒)</label>
+                  <span class="pc"><input id="facingRanges" class="fld" type="text" size="24" placeholder="例: 3.0-7.5, 12-15" style="width: 150px" /></span>
+                </div>
+                <div class="files">
+                  <button id="facingRun" class="b p" disabled>手がかりを計算</button>
+                  <button id="facingCsv" class="b" disabled>CSV</button>
+                </div>
+                <canvas id="facingGraph" class="facing-graph" hidden></canvas>
+                <pre id="facingStats" class="hint facing-stats"></pre>
+              </div>
+            </details>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 下: タイムライン -->
+      <section class="tl" data-lock>
+        <div class="th">
+          <button id="record" class="tb rec" title="録画(Space)" aria-label="録画">●</button>
+          <button id="playRange" class="tb" disabled title="範囲を再生" aria-label="範囲を再生">▶</button>
+          <button id="pausePlayback" class="tb" disabled aria-pressed="false" title="一時停止 / 再開(K)。一時停止中は ← → で 1 コマ送り、タイムラインのクリックで移動" aria-label="一時停止">❚❚</button>
+          <button id="backToLive" class="b sm" disabled>ライブに戻る</button>
+          <output id="playbackTime" class="tc"></output>
+          <span class="sp"></span>
+          <label class="tr" title="範囲の開始(秒)">イン <input id="trimStart" type="range" min="0" max="0" step="0.01" value="0" disabled /> <output id="trimStartOut">0.00</output></label>
+          <label class="tr" title="範囲の終了(秒)">アウト <input id="trimEnd" type="range" min="0" max="0" step="0.01" value="0" disabled /> <output id="trimEndOut">0.00</output></label>
+        </div>
+        <div class="tbody">
+          <div class="names" aria-hidden="true">
+            <div class="ln hd">秒</div>
+            <div class="ln"><i style="background: var(--c1)"></i>体</div>
+            <div class="ln"><i style="background: var(--c3)"></i>手 L</div>
+            <div class="ln"><i style="background: var(--c3)"></i>手 R</div>
+            <div class="ln"><i style="background: var(--c2)"></i>顔</div>
+            <div class="ln"><i style="background: var(--c5)"></i>後ろ向き</div>
+            <div class="ln"><i style="background: var(--c4)"></i>ルート</div>
+          </div>
+          <div class="tracks"><canvas id="timeline" class="timeline" aria-label="タイムライン(一時停止中はクリック・ドラッグで移動)"></canvas></div>
+        </div>
+      </section>
+
+      <footer class="sbar">
+        <span id="status" class="status" aria-live="polite">準備中…</span>
+        <span class="sp"></span>
+        <span id="stats" class="stats"></span>
+        <span class="cr">UI: Uiverse.io (MIT) · Zen Kaku Gothic New (OFL)</span>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
