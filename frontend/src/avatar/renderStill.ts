@@ -10,17 +10,21 @@ const humanoidBones = new Set<string>(VRMHumanBoneList)
 function applyPose(avatar: GVRM, pose: StaticPose) {
   const vrm = avatar.character.currentVrm
   const { humanoid, hipPos0 } = vrm
+  // rotateVRM0 がシーンを半回転する場合だけ、VRM 1.0 基準の値をボーンのローカル軸に合わせる。
+  const xzSign = vrm.meta?.metaVersion === '0' ? -1 : 1
   for (const [name, rotation] of Object.entries(pose.bones)) {
     if (!humanoidBones.has(name)) continue
-    humanoid.getNormalizedBoneNode(name as VRMHumanBoneName)?.quaternion.fromArray(rotation).normalize()
+    const [x, y, z, w] = rotation
+    humanoid.getNormalizedBoneNode(name as VRMHumanBoneName)?.quaternion.set(xzSign * x, y, xzSign * z, w).normalize()
   }
   const hips = humanoid.getNormalizedBoneNode('hips')
   if (hips && pose.hipsPosition) {
     const { yRatio, inPlace, xzRatio } = pose.hipsPosition
     hips.position.y = hipPos0.y * yRatio
     if (inPlace || xzRatio) {
-      hips.position.x = hipPos0.x + (inPlace ? 0 : (xzRatio?.[0] ?? 0) * hipPos0.y)
-      hips.position.z = hipPos0.z + (inPlace ? 0 : (xzRatio?.[1] ?? 0) * hipPos0.y)
+      const xzScale = inPlace ? 0 : xzSign * hipPos0.y
+      hips.position.x = hipPos0.x + (xzRatio?.[0] ?? 0) * xzScale
+      hips.position.z = hipPos0.z + (xzRatio?.[1] ?? 0) * xzScale
     }
   }
   // 正規化ボーンを実ボーンへ反映してからスプラットの変換を更新する。
