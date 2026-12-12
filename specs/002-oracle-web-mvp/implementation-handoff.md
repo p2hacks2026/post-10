@@ -62,7 +62,8 @@
 - FEの PR #58 は登録・差し替えのGVRMを DEFLATE（JSZip、level 3、`streamFiles` のデータディスクリプター付き）で保存する。BEの確定API（`otuge-api` の `gvrm-validator.ts`）を STORE・DEFLATE の両方に対応させた。形式・上限・根拠は [API契約](contracts/api.md#gvrmの形式と確定時の検証)。DBの変更はない。
 - **反映の順序**: BE（`otuge-api`）をクラウドに反映してから、PR #58 をマージ・配信する。逆にすると、PR #58 の登録・差し替えがすべて `422 invalid_gvrm` になる。BEだけ先に反映しても、従来の STORE 版の登録は変わらない。
 - 検証: Deno単体テスト（合成ZIP）、ローカルEdge Runtime経由の結合テスト（`avatar_gvrm_smoke.py`）、PR #58 の実際の保存処理（`GVRM.save`）で合成PLYとCC0素体から作ったGVRMの登録（ローカルのみ、Gitには含めない）。
-- 確定時に `[otuge-api] gvrm_validated:methods=… bytes=… uncompressed=… ms=…` を記録する（IDやパスは出さない）。クラウドでの所要時間とCPU時間の上限（Edge Functionsの2秒）に対する余裕は未確認で、反映後にこのログで確かめる。
+- ログ: 確定時に `[otuge-api] gvrm_validated:methods=… bytes=… uncompressed=… ms=…` を記録する（`ms` は経過時間でCPU時間ではない）。拒否時の `gvrm_validation_rejected:` は既知のコードと `model.vrm`・`model.ply`・`data.json`・`other` だけを出し、利用者が付けたファイル名・パス・ID・Storageの応答本文は出さない。
+- 資源使用（ローカルのEdge Runtime v1.81、CPU上限を変えたワーカーで計測）: 50 MiB近い最悪ケース（展開後194 MiB）でワーカーのCPU時間は450〜500 ms、ヒープ増分は約1 MiB。PR #58 の20万点（47 MB）は200〜300 ms。展開はファイルを1つずつ行い、失敗時はStorageからの読み取りを途中で打ち切る。クラウドのCPU時間（上限2秒）は未計測。
 
 ### 実装と仕様の食い違い（要対応）
 
