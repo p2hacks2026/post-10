@@ -1,0 +1,5 @@
+# 生成したSQL・納品物はGitに入れない（scripts/poses/README.md）
+out/
+*.sql
+*.zip
+!/fixtures/supabase-stubs.sql

@@ -1,0 +1,28 @@
+{
+  "deliveryMode": "formal",
+  "avatarsVerified": 2,
+  "avatarsRequiredForFormal": 2,
+  "duplicateAvatars": [],
+  "results": [
+    {
+      "id": "scn_dev_apose_station_r1",
+      "poseId": "pose_dev_apose",
+      "backgroundId": "bg_dev_gradient",
+      "sheet": "previews/scn_dev_apose_station_r1__sheet.png",
+      "avatars": [
+        { "gvrm": "fixture_avatar_a.gvrm", "margins": { "top": 40, "bottom": 30, "left": 120, "right": 120 }, "clipped": false, "empty": false, "appParity": { "alphaIoU": 0.99 } },
+        { "gvrm": "fixture_avatar_b.gvrm", "margins": { "top": 30, "bottom": 30, "left": 110, "right": 110 }, "clipped": false, "empty": false, "appParity": { "alphaIoU": 0.99 } }
+      ]
+    },
+    {
+      "id": "scn_dev_apose_evening_r1",
+      "poseId": "pose_dev_apose",
+      "backgroundId": "bg_dev_gradient",
+      "sheet": "previews/scn_dev_apose_evening_r1__sheet.png",
+      "avatars": [
+        { "gvrm": "fixture_avatar_a.gvrm", "margins": { "top": 40, "bottom": 30, "left": 120, "right": 120 }, "clipped": false, "empty": false, "appParity": { "alphaIoU": 0.99 } },
+        { "gvrm": "fixture_avatar_b.gvrm", "margins": { "top": 30, "bottom": 30, "left": 110, "right": 110 }, "clipped": false, "empty": false, "appParity": { "alphaIoU": 0.99 } }
+      ]
+    }
+  ]
+}

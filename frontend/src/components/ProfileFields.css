@@ -7,7 +7,7 @@
 }
 .setup__row {
   display: grid;
-  grid-template-columns: 111px 1fr;
+  grid-template-columns: 111px minmax(0, 1fr);
   align-items: start;
 }
 .setup__row label {
@@ -43,6 +43,15 @@
   font-size: 13px;
   letter-spacing: var(--tracking-body);
 }
+/* iPhone Safari: drop the native date control's own size and centred text (Issue #55). */
+.setup__control input[type='date'] {
+  display: block;
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+}
+.setup__control input[type='date']::-webkit-date-and-time-value { text-align: left; }
 .setup__control ::placeholder { color: rgba(34, 34, 34, 0.5); opacity: 1; }
 /* Edit frame (33:723): placeholder is #ccc on the dark control. */
 [data-theme='light'] .setup__control ::placeholder { color: var(--color-paper); }

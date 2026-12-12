@@ -97,8 +97,6 @@
   position: absolute;
   top: 0;
   left: 0;
-  width: 100%;
-  height: 0.5px;
 }
 .app-menu__item a { color: inherit; text-decoration: none; }
 .app-menu__item button {
@@ -159,7 +157,6 @@
   flex-direction: column;
   gap: 10px;
 }
-.app-footer__rule { width: 100%; height: 0.5px; }
 .app-footer small {
   font-size: 8px;
   line-height: 10px;
