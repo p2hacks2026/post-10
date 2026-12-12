@@ -18,6 +18,8 @@ type Claim = { claimed: false } | {
 export interface InitialRunDeps {
   apiKey?: string;
   fetcher?: typeof fetch;
+  /** Simulated clock (local tests only); omitted in production so the DB clock is used. */
+  now?: string;
 }
 
 /**
@@ -35,9 +37,11 @@ export async function dispatchInitial(
     p_required_notice_version: config.consent.noticeVersion,
     p_required_fields_version: config.consent.fieldsVersion,
   };
+  const clock = deps.now ? { p_now: deps.now } : {};
   const { data, error } = await admin.rpc("claim_initial_fortune_slot", {
     p_user_id: userId,
     ...consent,
+    ...clock,
   });
   if (error) throw new Error("claim_failed");
 
@@ -54,6 +58,7 @@ export async function dispatchInitial(
     const gate = await admin.rpc("initial_fortune_can_generate", {
       ...run,
       ...consent,
+      ...clock,
     });
     if (gate.error) throw new Error("preflight_failed");
 
@@ -79,6 +84,7 @@ export async function dispatchInitial(
         p_body: fortune.body,
         p_body_source: fortune.bodySource,
         p_llm_error_code: fortune.llmErrorCode,
+        ...clock,
       });
       if (completed.error) throw new Error("publish_failed");
       if (completed.data.completed) return true;

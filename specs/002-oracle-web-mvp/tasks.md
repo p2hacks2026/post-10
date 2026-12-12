@@ -65,8 +65,8 @@
 
 **単独確認** 模擬時計で予約から公開まで進め、JST日付の境界、期限切れ、複数実行、未公開分の非公開を確認できる。
 
-- [ ] T017 [US5] `supabase/migrations/<次の空き番号>_fortune_cron.sql`（`0004` は T020、`0005` は静止ポーズAPI（T014a）が使用。番号はマージ順で決める） と `supabase/functions/otuge-dispatch/schedule.ts` に通常枠、生成と公開の締切、Cronを実装する。同じ処理で置き換えた結果・期限切れの枠・参照のなくなった素材を回収する。日次枠は確保・公開時に現在の配信世代（`fortune_slots.generation`）を持たせる（D-02の表示判定に使うため）。data-model.md の `オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.公開日・対象日` と `利用者の配信状態.通常枠の最終確保日` を適用。依存 T013。D-01（決定）: 通常公開は JST 08:00以上22:00未満、22:00以降に未公開の日次分は破棄、初回生成は対象外。
-- [ ] T018 [US5] `supabase/tests/schedule.test.sql` で生成直前のプロフィール・分身編集、取得後の編集、日付越え、締切前後と重複防止を確認する。依存 T017。
+- [x] T017 [US5] `supabase/migrations/<次の空き番号>_fortune_cron.sql`（`0004` は T020、`0005` は静止ポーズAPI（T014a）が使用。番号はマージ順で決める） と `supabase/functions/otuge-dispatch/schedule.ts` に通常枠、生成と公開の締切、Cronを実装する。同じ処理で置き換えた結果・期限切れの枠・参照のなくなった素材を回収する。日次枠は確保・公開時に現在の配信世代（`fortune_slots.generation`）を持たせる（D-02の表示判定に使うため）。data-model.md の `オツゲ枠.生成開始予定`、`オツゲ枠.公開予定`、`オツゲ枠.公開日・対象日` と `利用者の配信状態.通常枠の最終確保日` を適用。依存 T013。D-01（決定）: 通常公開は JST 08:00以上22:00未満、22:00以降に未公開の日次分は破棄、初回生成は対象外。実装は `0007_daily_fortune_schedule.sql` と `otuge-dispatch/schedule.ts`、運用は [日次オツゲとCron](../../docs/dispatch-cron.md)。
+- [x] T018 [US5] `supabase/tests/schedule.test.sql` で生成直前のプロフィール・分身編集、取得後の編集、日付越え、締切前後と重複防止を確認する。依存 T017。HTTP経由の確認は `schedule_smoke.py`。
 
 ## Phase 9 — US-07 登録情報編集（P2・MVP必須）
 
