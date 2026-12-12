@@ -3,23 +3,10 @@
    body text add the 9px difference (48 -> 57, 68 -> 77). */
 .hero { padding-bottom: 98px; }
 
-.hero__top {
-  position: relative;
-  height: 531px;
-  overflow: hidden;
-}
 .hero__image {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-/* Figmaのフレーム（幅402px）を画面中央に置き、重ねる画像はその座標で配置する */
-.hero__top-frame {
-  position: absolute;
-  top: 0;
-  left: calc(50% - 201px);
-  width: 402px;
   height: 531px;
+  object-fit: cover;
 }
 
 .hero__intro,
@@ -121,10 +108,6 @@
   mask-repeat: no-repeat;
 }
 .hero-art__frame { position: absolute; }
-.hero-art__crop {
-  position: absolute;
-  overflow: hidden;
-}
 .hero-art__cropped {
   position: absolute;
   max-width: none;
