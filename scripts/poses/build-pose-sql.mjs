@@ -84,7 +84,7 @@ function main() {
     `配信対象外: ${s.inactive}件${s.inactive ? '' : '（なし）'}`,
     ...Object.entries(s.inactiveReasons).map(([r, n]) => `  - ${r}: ${n}件`),
     `出典未確認の素材: ${s.licensePending.length}件${s.licensePending.length ? `（${s.licensePending.join(', ')}）` : ''}`,
-    `背景: FEの抽象背景（チェキの合成ごとにランダム）。backgroundId は互換のため記録: ${bg.map(([id, st]) => `${id}（${{ common: '共通ID', builtin: '以前の既定値', scenario: 'シナリオ固有のID。FEでは使わない' }[st.kind]}）`).join('、')}`,
+    `背景: FEの抽象背景（オツゲIDで背景と切り出し位置が決まる）。backgroundId は互換のため記録: ${bg.map(([id, st]) => `${id}（${{ common: '共通ID', builtin: '以前の既定値', scenario: 'シナリオ固有のID。FEでは使わない' }[st.kind]}）`).join('、')}`,
   ];
   for (const row of plan.rows.filter((r) => r.is_active)) {
     lines.push('  - ' + row.pose_id + ' rev' + row.revision + ' / ' + row.display_settings.poseId);

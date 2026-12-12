@@ -91,7 +91,7 @@ node scripts/poses/build-pose-sql.mjs --manifest "$manifest" \
 配信対象外: 1件
   - 出典未確認（licenseStatus が confirmed ではない）: 1件
 出典未確認の素材: 1件（pose_plank_6077）
-背景: FEの抽象背景（チェキの合成ごとにランダム）。backgroundId は互換のため記録: bg_cheki_random（共通ID）
+背景: FEの抽象背景（オツゲIDで背景と切り出し位置が決まる）。backgroundId は互換のため記録: bg_cheki_abstract（共通ID）
 SQLを保存しました: /home/…/pose-delivery_20261213.register.sql
 ```
 
@@ -158,9 +158,9 @@ docker exec -i supabase_db_otuge psql -U postgres -d postgres -v ON_ERROR_STOP=1
 
 ## 4. 背景の確認（背景画像の受け渡しは不要）
 
-2026-12-12 のPO決定で、チェキの背景はFEに組み込んだ6種類の抽象背景から合成ごとにランダムに選ぶ方式になりました（PR #72。[ポーズの描画データ契約「背景」](../../specs/002-oracle-web-mvp/contracts/pose-render.md#背景)）。
+2026-12-12 のPO決定で、チェキの背景はFEに組み込んだ6種類の抽象背景を使い、オツゲIDから背景画像と切り出し位置を決める方式になりました（同じオツゲは別端末でも同じ背景。選んだ結果はDBに保存しない。PR #72。[ポーズの描画データ契約「背景」](../../specs/002-oracle-web-mvp/contracts/pose-render.md#背景)）。
 
-- デザイナーから背景画像を受け取ってFEへ渡す作業はありません。`backgroundId` はDB・APIの互換のために記録されるだけで、FEは背景の選択に使いません。新しい納品は共通ID `bg_cheki_random` を推奨します（ほかのIDでもエラーにはなりません）。
+- デザイナーから背景画像を受け取ってFEへ渡す作業はありません。`backgroundId` はDB・APIの互換のために記録されるだけで、FEは背景の選択に使いません。新しい納品は共通ID `bg_cheki_abstract` を推奨します（ほかのIDでもエラーにはなりません）。
 - 登録ツールは、個別の背景画像が無いことを理由に配信対象外にしません。納品物に `backgrounds/` が入っていても使いません（警告が出ます）。
 - 以前の `--known-backgrounds` は指定しても結果が変わりません（警告だけ）。
 - 抽象背景の素材の出典・利用条件は、FE側の背景素材の管理（`frontend/src/assets/avatar-backgrounds/`）で確認します。ポーズの登録の条件ではありません。

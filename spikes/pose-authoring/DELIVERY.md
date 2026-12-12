@@ -11,7 +11,7 @@ pose-delivery_YYYYMMDD/       ← 同じ日の2回目以降は pose-delivery_YYY
 │   ├── <poseId>.json        ← 静止ポーズJSON（DBに入る形に正規化済み）
 │   └── <poseId>.source.json ← 抽出元の記録（FBX名・クリップ・秒・フレーム・抽出確認の結果）。DBには入れない
 ├── previews/
-│   ├── <scenarioId>_r<版>__<分身>.png  ← チェキ画像（正しい姿勢）。分身ごと。背景は仮のグラデーション（アプリでは抽象背景からランダム）
+│   ├── <scenarioId>_r<版>__<分身>.png  ← チェキ画像（正しい姿勢）。分身ごと。背景は仮のグラデーション（アプリではオツゲごとに決まる抽象背景）
 │   └── <scenarioId>_r<版>__sheet.png  ← 検証した分身と「現在の本番方式」を並べた一覧
 ├── check-results.json       ← 描画検証の数値（納品の種別・検証した分身の数・見切れ・余白・本番方式との一致度）
 ├── DELIVERY.md              ← 納品書（種別・件数・一覧・検査と描画検証の結果・検証した分身の数）
@@ -31,10 +31,10 @@ pose-delivery_YYYYMMDD/       ← 同じ日の2回目以降は pose-delivery_YYY
 
 ## 背景
 
-2026-12-12 のPO決定で、チェキの背景はアプリ（FE）に組み込んだ6種類の抽象背景から、合成のたびにランダムに選ぶ方式になりました。
+2026-12-12 のPO決定で、チェキの背景はアプリ（FE）に組み込んだ6種類の抽象背景を使う方式になりました。どの背景のどこを切り出すかは、オツゲごと（オツゲID）にアプリが決めます。同じオツゲは何度開いても同じ背景で、オツゲが違えば背景も変わり得ます。
 
 - **シチュエーションごとの背景画像は作らない・納品しない**でください。`local-data/backgrounds/` も不要です。
-- `backgroundId` は、DB・APIの形を変えないために残している項目です。**すべて共通ID `bg_cheki_random`** にしてください（アプリは背景の選択に使いません）。
+- `backgroundId` は、DB・APIの形を変えないために残している項目です。**すべて共通ID `bg_cheki_abstract`** にしてください（アプリは背景の選択に使いません）。
 - 原案は、どの背景が出ても不自然にならないよう、背景の場所に頼らない書き方にします（場所は原案の文章で表します）。
 - このツールのプレビュー画像は、背景画像が無いので仮のグラデーションで合成されます。アプリの見え方とは背景が違いますが、問題ありません。
 
@@ -77,7 +77,7 @@ pose_wave_0193   ─────────────┬──  scn_wave_stat
 | `poseId` | ○ | `poses[]` にある poseId | （`display_settings.poseId`） |
 | `cameraId` | ○ | カメラの呼び名（例 `cheki_left30`） | `camera_id` |
 | `camera` | ○ | `npm run cameras -- --pick` で保存したJSONをそのまま貼る。672×928（21:29） | `display_settings.camera` |
-| `backgroundId` | ○ | **共通ID `bg_cheki_random` を書く**（英小文字・数字・`_` の64字以内、`bg_` で始める形式）。背景画像は作らない（上の「背景」） | `display_settings.backgroundId` |
+| `backgroundId` | ○ | **共通ID `bg_cheki_abstract` を書く**（英小文字・数字・`_` の64字以内、`bg_` で始める形式）。背景画像は作らない（上の「背景」） | `display_settings.backgroundId` |
 | `description` | ○ | LLMに渡す「ポーズの説明」。体の形と状況を具体的に（下の書き方） | `description` |
 | `draftBody` | ○ | オツゲ原案。**120字以内**。日付・時刻は書かない | `draft_body` |
 | `windowStart`・`windowEnd` | ○ | 予言の時刻の範囲 `"HH:MM"`。**5分刻み**。両方 `null` で終日。`"22:00"`〜`"02:00"` のように日付をまたいでもよい | `window_start`・`window_end` |

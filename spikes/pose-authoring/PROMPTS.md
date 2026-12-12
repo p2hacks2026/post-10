@@ -81,7 +81,7 @@ sourceLabel・frameSeconds は .source.json から写してください。静止
 出典: 〈FBX制作者の名前・元素材（例: Mixamo）・確認日〉。確認済みなら licenseStatus は confirmed、未確認なら pending。
 
 シチュエーションは次のとおりです（原案は私の文章をそのまま使ってください。120字を超えたら教えてください）:
-- 〈pose_plank_6077〉 / scenarioId 〈scn_plank_morning_gym〉 / 背景 bg_cheki_random（共通） / 時間帯 〈06:00〜09:55〉 / カメラ 〈採用済みのもの〉
+- 〈pose_plank_6077〉 / scenarioId 〈scn_plank_morning_gym〉 / 背景 bg_cheki_abstract（共通） / 時間帯 〈06:00〜09:55〉 / カメラ 〈採用済みのもの〉
   説明: 〈両手を床について体をまっすぐ伸ばし、腕立て伏せの姿勢で静止しているポーズ〉
   原案: 〈……〉
 - 〈同じポーズの別シチュエーション〉 …

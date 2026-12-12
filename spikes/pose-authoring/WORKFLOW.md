@@ -92,7 +92,7 @@ npm run cameras -- --pose-id pose_plank_6077 --pick left90
 3. `pose-manifest.json` を書きます（記入済みの例: `examples/delivery-sample/pose-manifest.json`、項目の意味: [DELIVERY.md](DELIVERY.md)）。
    - `poses[]`: ポーズ1つにつき1件。`sourceLabel`・`frameSeconds` は `<poseId>.source.json` から写す。
    - `scenarios[]`: 原案1つにつき1件。**1つのポーズに何件でも**。`camera` には `local-data/work/cameras/<poseId>.json` の中身を貼る。
-4. `backgroundId` はすべて共通ID `bg_cheki_random` にします。**背景画像は作らなくてよい**です（チェキの背景はアプリが6種類の抽象背景からランダムに選びます。2026-12-12 決定）。
+4. `backgroundId` はすべて共通ID `bg_cheki_abstract` にします。**背景画像は作らなくてよい**です（チェキの背景は、アプリが6種類の抽象背景からオツゲごとに決めます。2026-12-12 決定）。
 5. 伝えたいメモがあれば `local-data/delivery-draft/notes.md` に書きます（納品zipに入ります）。
 6. 検査します:
 

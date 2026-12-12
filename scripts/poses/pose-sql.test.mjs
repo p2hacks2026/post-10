@@ -220,7 +220,7 @@ test('出典未確認（pending）の素材のシナリオは必ず配信対象�
 });
 
 test('背景: 個別の背景画像が無いことだけでは配信対象外にしない（FEの抽象背景。共通ID・以前の既定値・シナリオ固有のIDのどれでも）', (t) => {
-  for (const id of ['bg_cheki_random', 'bg_dev_gradient', 'bg_test_park']) {
+  for (const id of ['bg_cheki_abstract', 'bg_dev_gradient', 'bg_test_park']) {
     const d = makeDelivery(t, { edit: (m) => { m.scenarios[0].backgroundId = id; } });
     const p = planDelivery(d.manifestFile);
     assert.deepEqual(p.rows.map((r) => r.is_active), [true, true], id);
@@ -244,7 +244,7 @@ test('背景: 個別の背景画像が無いことだけでは配信対象外に
 });
 
 test('背景が抽象背景になっても、ほかの配信条件（出典・見切れ・正式納品・確認用の登録）は維持する', (t) => {
-  const edit = (m) => { for (const s of m.scenarios) s.backgroundId = 'bg_cheki_random'; };
+  const edit = (m) => { for (const s of m.scenarios) s.backgroundId = 'bg_cheki_abstract'; };
   assert.equal(planDelivery(makeDelivery(t, { edit }).manifestFile).summary.active, 2);
   assert.equal(planDelivery(makeDelivery(t, { edit: (m) => { edit(m); m.poses[0].licenseStatus = 'pending'; } }).manifestFile).summary.active, 0, '出典未確認');
   assert.deepEqual(planDelivery(makeDelivery(t, { edit, checksOpts: { clipped: ['scn_dev_apose_evening'] } }).manifestFile).rows.map((r) => r.is_active), [true, false], '見切れ');
@@ -312,7 +312,7 @@ test('CLI: 実行結果に件数・配信対象外の理由・背景・保存先
   const out = path.join(tmpDir(t), 'register-poses.sql');
   const r = cli('--manifest', d.manifestFile, '--out', out);
   assert.equal(r.status, 0, r.stderr);
-  for (const s of ['ポーズ（素材）: 1件', 'シナリオ: 2件', '配信対象の予定: 0件', '配信対象外: 2件', '出典未確認（licenseStatus が confirmed ではない）: 2件', '出典未確認の素材: 1件', '背景: FEの抽象背景（チェキの合成ごとにランダム）。backgroundId は互換のため記録: bg_dev_gradient（以前の既定値）', `SQLを保存しました: ${out}`]) assert.ok(r.stdout.includes(s), s);
+  for (const s of ['ポーズ（素材）: 1件', 'シナリオ: 2件', '配信対象の予定: 0件', '配信対象外: 2件', '出典未確認（licenseStatus が confirmed ではない）: 2件', '出典未確認の素材: 1件', '背景: FEの抽象背景（オツゲIDで背景と切り出し位置が決まる）。backgroundId は互換のため記録: bg_dev_gradient（以前の既定値）', `SQLを保存しました: ${out}`]) assert.ok(r.stdout.includes(s), s);
   assert.equal(cli('--manifest', d.manifestFile, '--out', out).status, 2);
   assert.equal(cli('--manifest', d.manifestFile, '--out', out, '--force').status, 0);
 });

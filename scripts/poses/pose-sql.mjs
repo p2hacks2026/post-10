@@ -4,7 +4,7 @@
 // 仕様: specs/002-oracle-web-mvp/contracts/pose-render.md「正式なポーズの一括登録」
 // 検査の規則は spikes/pose-authoring/src/manifest.mjs（validateManifest）を共有し、ここでは二重に持たない。
 // ここで追加するのは、納品フォルダの扱い（外のファイルを読まない・検証記録）と、SQLの生成だけ。
-// 背景はFEの抽象背景（チェキの合成ごとにランダム。2026-12-12 PO決定、PR #72）。個別の背景画像は登録の条件にしない。
+// 背景はFEの抽象背景（オツゲIDで背景と切り出し位置が決まる。2026-12-12 PO決定、PR #72）。個別の背景画像は登録の条件にしない。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -12,10 +12,10 @@ import { checkDisplaySettings, checkStaticPose, validateManifest } from '../../s
 
 /**
  * 背景ID（display_settings.backgroundId）はDB・APIの互換のために残す。FEは背景の選択に使わず、組み込みの抽象背景から
- * 合成ごとにランダムに選ぶ（contracts/pose-render.md「背景」）。新しい納品は共通ID COMMON_BACKGROUND_ID を推奨する。
+ * オツゲIDから選ぶ（contracts/pose-render.md「背景」）。新しい納品は共通ID COMMON_BACKGROUND_ID を推奨する。
  * bg_dev_gradient は開発用seedで使っている以前の既定値。
  */
-export const COMMON_BACKGROUND_ID = 'bg_cheki_random';
+export const COMMON_BACKGROUND_ID = 'bg_cheki_abstract';
 export const BUILTIN_BACKGROUNDS = new Set(['bg_dev_gradient', COMMON_BACKGROUND_ID]);
 export const FORMAL_MIN_AVATARS = 2;
 const BG_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];

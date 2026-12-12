@@ -61,8 +61,8 @@ export async function buildDelivery(o) {
     }
     writeJson(path.join(staging, 'pose-manifest.json'), manifest);
 
-    // 2) 背景: FEの抽象背景（チェキの合成ごとにランダム。2026-12-12 PO決定）。個別の背景画像は納品しない。
-    //    backgroundId は DB・API の互換のために記録するだけ（新しい納品は共通ID bg_cheki_random を推奨）
+    // 2) 背景: FEの抽象背景（オツゲIDで決まる。2026-12-12 PO決定）。個別の背景画像は納品しない。
+    //    backgroundId は DB・API の互換のために記録するだけ（新しい納品は共通ID bg_cheki_abstract を推奨）
     const bgIds = [...new Set(v.rows.map((r) => r.display_settings.backgroundId))];
 
     // 3) 描画検証とプレビュー
@@ -92,7 +92,7 @@ export async function buildDelivery(o) {
     const report = [`# ポーズ納品書 ${name}`, '', `- 種別: **${mode.label}**`, `- 作成: ${new Date().toISOString()}（pose-authoring の npm run pack）`, '', ...provisionalNote,
       '## 内容', '', `- ポーズ（素材） ${manifest.poses.length}件、シチュエーション ${v.rows.length}件（配信対象 ${v.rows.filter((r) => r.is_active).length}件）`,
       '- 形式: contracts/pose-render.md の「ポーズ定義JSON」（pose-manifest.json）。静止ポーズは poses/<poseId>.json（DBに入る形に正規化済み）',
-      `- 背景: FEの抽象背景（チェキの合成ごとにランダム。個別の背景画像は納品しない）。backgroundId は互換のため記録: ${bgIds.join(', ')}`, '',
+      `- 背景: FEの抽象背景（オツゲIDで決まる。個別の背景画像は納品しない）。backgroundId は互換のため記録: ${bgIds.join(', ')}`, '',
       '| scenarioId | 版 | poseId | 背景 | カメラ | 時間帯 | 配信 | 原案の字数 |', '| --- | --- | --- | --- | --- | --- | --- | --- |', ...rows, '',
       '## 検査', '', '- `npm run validate` 相当の検査に合格（DBの制約と同じ規則）', ...v.warnings.map((w) => `- 注意: ${w}`), '',
       `## 描画検証（分身 ${verified}人分）`, '',
