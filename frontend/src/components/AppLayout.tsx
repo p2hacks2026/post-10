@@ -76,12 +76,20 @@ function SiteHeader({ overlay, light, links, pathname, showSignOut }: {
   const { signOut } = useRuntime()
   const [open, setOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [signOutFailed, setSignOutFailed] = useState(false)
   const rule = `hairline app-menu__rule${light ? ' hairline--on-dark' : ''}`
 
   async function handleSignOut() {
     if (!signOut) return
     setSigningOut(true)
-    try { await signOut() } finally { setSigningOut(false) }
+    setSignOutFailed(false)
+    try {
+      await signOut()
+    } catch {
+      setSignOutFailed(true)
+    } finally {
+      setSigningOut(false)
+    }
   }
 
   const headerRef = useRef<HTMLElement>(null)
@@ -128,11 +136,13 @@ function SiteHeader({ overlay, light, links, pathname, showSignOut }: {
         {showSignOut && (
           <div className="app-menu__item">
             <span className={rule} aria-hidden="true" />
-            {/* Disabled until the live logout is wired (signOut is supplied by the auth issue). */}
             <button type="button" disabled={!signOut || signingOut} onClick={() => void handleSignOut()}>
               ログアウト
             </button>
           </div>
+        )}
+        {showSignOut && signOutFailed && (
+          <p className="app-menu__error" role="alert">ログアウトできませんでした。もう一度お試しください。</p>
         )}
       </nav>
     </header>

@@ -71,6 +71,17 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
     if (error) throw error
   }
 
+  // Ends the Supabase session and starts again from the top page (Issue #62).
+  async function signOut() {
+    const { error } = await supabase.auth.signOut({ scope: 'local' })
+    if (error) {
+      // The SDK can clear this device's session before the revocation request fails.
+      const { data, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError || data.session) throw error
+    }
+    window.location.replace('/')
+  }
+
   return {
     observeRuntime(onChange: (runtime: Runtime) => void) {
       let activeAccount: { userId: string | null } | undefined
@@ -88,7 +99,7 @@ export function createLiveClient(url: string, anonKey: string, configuredBase?: 
           }
           return `Bearer ${data.session.access_token}`
         })
-        onChange({ api, signIn, isAuthenticated: userId !== null })
+        onChange({ api, signIn, signOut, isAuthenticated: userId !== null })
       })
     }
   }

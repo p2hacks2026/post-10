@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import type { FormEvent } from 'react'
 import { useRuntime } from '../api/runtime'
 import { ApiError, isProfileComplete } from '../api/types'
@@ -14,19 +15,21 @@ import { SubHeader } from '../components/SubHeader'
 import './EditProfile.css'
 
 const saveLabel = 'プロフィール・配信設定を保存'
-const saveSuccess = 'プロフィール・配信設定の変更を保存しました。'
 
 /**
  * Figma: edit (33:723). Light page.
  * - Delivery: "配信を停止" (102:816) / "配信を再開" (102:818). Resume starts from the next day (FR-007).
  * Profile and delivery share a save action.
  * - Profile: the shared ProfileFields, with the AI assist panel (not in the frame; kept for Issue #22).
+ * When everything saved, the fortune screen opens (Issue #62); it reads the account again.
  * Each API call has its own result. Only changed items are sent, so saving again after a partial failure
  * retries just the part that failed.
  * - Avatar replacement has its own confirmation and result.
  */
 export function EditProfile({ me }: { me: Me }) {
   const { api, isMock = false } = useRuntime()
+  const navigate = useNavigate()
+  const { search } = useLocation()
   // Last state known to be on the server. The form below is compared with it to find what changed.
   const [saved, setSaved] = useState(me)
   const [values, setValues] = useState(() => profileValues(me.profile))
@@ -54,12 +57,6 @@ export function EditProfile({ me }: { me: Me }) {
   function toggleDelivery() {
     setDeliveryEnabled(value => !value)
     clearSuccess()
-  }
-
-  function show(latest: Me) {
-    setSaved(latest)
-    setValues(profileValues(latest.profile))
-    setDeliveryEnabled(latest.delivery.enabled)
   }
 
   async function submit(event: FormEvent) {
@@ -110,16 +107,11 @@ export function EditProfile({ me }: { me: Me }) {
             ? 'プロフィールは保存しました。配信設定を更新できませんでした。'
             : '配信設定は更新しました。プロフィールを保存できませんでした。'
       })
+      setPending(false)
     } else {
-      try {
-        show(await api.getMe())
-        setResult({ failed: false, text: saveSuccess })
-      } catch {
-        show(current)
-        setResult({ failed: false, text: `${saveSuccess}最新情報を取得できませんでした。` })
-      }
+      // Keeps ?scenario= in the mock, like AppLink.
+      navigate({ pathname: '/fortune', search })
     }
-    setPending(false)
   }
 
   return (

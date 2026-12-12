@@ -82,6 +82,12 @@
   color: var(--menu-fg);
 }
 .app-menu[hidden] { display: none; }
+.app-menu__error {
+  margin: 0;
+  padding: 0 var(--gutter) 16px;
+  font-size: 14px;
+  text-align: right;
+}
 .app-menu__item {
   position: relative;
   box-sizing: border-box;
@@ -117,6 +123,8 @@
 
 /* Main. Screens other than the entry pages keep the scaffold spacing. */
 .app-main { flex: 1; }
+/* Fortune screen: let it fill the rest of the screen (see FortunePage.css). */
+.app-main:has(> .fortune) { display: flex; flex-direction: column; }
 .app-main:not(.app-main--bleed) {
   box-sizing: border-box;
   width: 100%;
