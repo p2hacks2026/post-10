@@ -17,17 +17,21 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly fieldErrors?: Record<string, string>;
+  /** Extra response headers (for example Retry-After on 429). */
+  readonly headers?: Record<string, string>;
 
   constructor(
     status: number,
     code: string,
     fieldErrors?: Record<string, string>,
+    headers?: Record<string, string>,
   ) {
     super(code);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.fieldErrors = fieldErrors;
+    this.headers = headers;
   }
 }
 
@@ -92,7 +96,7 @@ export function errorResponse(
   if (error.fieldErrors && Object.keys(error.fieldErrors).length > 0) {
     payload.fieldErrors = error.fieldErrors;
   }
-  return jsonResponse(error.status, payload, corsHeaders);
+  return jsonResponse(error.status, payload, { ...corsHeaders, ...error.headers });
 }
 
 export function normalizeRoutePath(url: URL): string {

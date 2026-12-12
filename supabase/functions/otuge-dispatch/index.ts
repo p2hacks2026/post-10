@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { bearerMatchesAny } from "../_shared/internal-auth.ts";
 import { loadConfig, type OtugeConfig } from "../_shared/config.ts";
 import { createStatelessClient } from "../otuge-api/http.ts";
 import { generateFortuneForUser } from "./generate-for-user.ts";
@@ -8,28 +8,13 @@ import { runDailyBatch } from "./schedule.ts";
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function authorized(req: Request, config: OtugeConfig): Promise<boolean> {
-  const token = req.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
-  if (!token) return false;
-
-  const encoder = new TextEncoder();
-  const digest = (secret: string) =>
-    crypto.subtle.digest("SHA-256", encoder.encode(secret));
+// Unchanged behaviour: the service role key, or OTUGE_INTERNAL_DISPATCH_TOKEN when it is set.
+function authorized(req: Request, config: OtugeConfig): Promise<boolean> {
   const internalToken = Deno.env.get("OTUGE_INTERNAL_DISPATCH_TOKEN")?.trim();
-  const [provided, serviceRole, internal] = await Promise.all([
-    digest(token),
-    digest(config.supabaseServiceRoleKey),
-    digest(internalToken || config.supabaseServiceRoleKey),
+  return bearerMatchesAny(req, [
+    config.supabaseServiceRoleKey,
+    internalToken || config.supabaseServiceRoleKey,
   ]);
-  const matchesRole = timingSafeEqual(
-    new Uint8Array(provided),
-    new Uint8Array(serviceRole),
-  );
-  const matchesInternal = timingSafeEqual(
-    new Uint8Array(provided),
-    new Uint8Array(internal),
-  );
-  return matchesRole || matchesInternal;
 }
 
 // A simulated clock is accepted only when the local test runner enables it (never in the cloud).
