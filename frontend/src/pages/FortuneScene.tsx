@@ -19,10 +19,10 @@ function photoTexture(texture: THREE.Texture) {
   const canvas = document.createElement('canvas')
   canvas.width = photoSize.width * pixelsPerMm
   canvas.height = photoSize.height * pixelsPerMm
-  const ctx = canvas.getContext('2d')!
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D is unavailable')
   ctx.scale(pixelsPerMm, pixelsPerMm)
   drawStoredPhoto(ctx, image)
-  texture.dispose()
   return new THREE.CanvasTexture(canvas)
 }
 
@@ -205,10 +205,18 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
   useEffect(() => {
     if (!photo) return
     let cancelled = false
-    new THREE.TextureLoader().load(photo, texture => {
+    new THREE.TextureLoader().load(photo, source => {
       const material = photoMaterial.current
-      if (cancelled || !material) return texture.dispose()
-      texture = photoTexture(texture)
+      if (cancelled || !material) return source.dispose()
+      let texture: THREE.Texture
+      try {
+        texture = photoTexture(source)
+      } catch {
+        source.dispose()
+        callbacks.current.onPhotoError(photo)
+        return
+      }
+      if (texture !== source) source.dispose()
       texture.colorSpace = THREE.SRGBColorSpace
       photoMap.current?.dispose()
       photoMap.current = texture
