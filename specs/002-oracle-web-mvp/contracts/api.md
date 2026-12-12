@@ -66,6 +66,22 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 
 `render.pose` は `{ scenarioId, poseId, cameraId, backgroundId, camera, staticPose }`（`0005_static_pose_render.sql`）。`scenarioId` はシチュエーション（原案・背景・時間帯の組）、`poseId` は素材（骨格データ）のIDで、同じ `poseId` を複数のシチュエーションが使う。各項目の形・検証規則・FEでの扱いは[ポーズの描画データ契約](pose-render.md)に定める。旧ポーズ（描画データなし、例: 仮ポーズ `pose_001`）の結果は `backgroundId`・`camera`・`staticPose` が `null`、`poseId` は `scenarioId` と同じ値で、本文は通常どおり返す。旧APIの `assetUrl`・`frameSeconds` は返さない。fixtureにそのまま使える完全な応答例（架空の値）: [新方式](fixtures/fortune-latest-static-pose.json)・[旧ポーズ](fixtures/fortune-latest-legacy-pose.json)。`image` がある場合は認証付きで取得する `{ bucket, objectKey }`。事前描画がなければ `null` で同じ描画入力を使う。未ログイン・認証切れは `401 { code: "unauthenticated" }`、入力不足は `422 { code: "invalid_input", fieldErrors: { occupation: "required" } }` をfixtureに含める。URL・Bucket名・素材キーの例は実環境の値ではない。
 
+### GVRMの形式と確定時の検証
+
+`POST /avatars/uploads/{uploadId}/finish` は、Storageに置かれたGVRMを次の条件で検証してから分身を切り替える。検証に失敗した場合は `422 { code: "invalid_input", fieldErrors: { file: "invalid_gvrm" } }` を返し、登録済みの分身はそのまま使われる。
+
+| 項目 | 条件 |
+| --- | --- |
+| 形式 | ZIP。`model.vrm`（glTF 2.0バイナリ）・`model.ply`（`ply` で始まる）・`data.json`（JSONオブジェクト）の3ファイルが必須 |
+| 圧縮方式 | 各ファイルは STORE（無圧縮、従来版）または DEFLATE（PR #58 の軽量版）。混在も可。データディスクリプター（JSZip の `streamFiles`）にも対応する。それ以外の方式・暗号化・ZIP64・分割ZIPは拒否 |
+| 圧縮後（GVRM全体） | 50 MiB（52,428,800バイト）以下。予約時の `byteSize` とStorageの実サイズが一致すること（従来どおり） |
+| 展開後（ファイルごと） | `model.vrm` 32 MiB、`model.ply` 160 MiB、`data.json` 64 MiB、その他のファイル各1 MiB以下 |
+| 展開後（合計） | 200 MiB以下 |
+
+- 展開後の上限は、ZIPに書かれた申告サイズと、実際に展開したサイズの両方で確認する。DEFLATE はファイルごとにストリーミングで展開し、申告サイズを超えた時点で中断する。展開後のサイズとCRC-32が申告と一致しなければ拒否する。
+- 上限の根拠: 同梱のCC0素体は軽量版4.65 MB・旧版19.59 MB。PR #58 の保存処理で作った合成データでは、展開後÷圧縮後の比は1.3〜3.6倍だった（球面調和係数が0の点群で最大）。最大比のまま圧縮後50 MiBまで増やすと、展開後はPLY約137 MiB・JSON約40 MiB・合計約181 MiBになる。これを収める値として、合計を圧縮後上限の4倍（200 MiB）とした。
+- STORE は従来どおり、HTTP Rangeで末尾・各ファイルの先頭部分だけを読む（全体は取得しない）。DEFLATE は圧縮データ全体を読むが、展開結果はファイルの先頭64バイトとCRC以外を保持しない。
+
 ### モック独立動作と実API切替（FE・BE境界）
 
 FEはBEの完成やSupabase構築を待たず、以下の切替境界で完全に独立して開発できる。

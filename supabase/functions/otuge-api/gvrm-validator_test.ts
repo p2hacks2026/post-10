@@ -194,7 +194,9 @@ Deno.test("rejects ZIP missing required entries", async () => {
   }
 });
 
-Deno.test("rejects compressed (non-STORE) ZIP entry", async () => {
+// DEFLATE is accepted since #54 / PR #58. An entry labelled DEFLATE whose bytes are not a valid DEFLATE stream
+// (here: raw GLB bytes with method 8) must still be rejected, and so must methods other than STORE/DEFLATE.
+Deno.test("rejects DEFLATE-labelled ZIP entry whose data is not DEFLATE", async () => {
   const enc = new TextEncoder();
   const compressedZip = buildStoredZip([
     { name: "model.vrm", data: buildMinimalGlb(), compressionMethod: 8 },
@@ -206,7 +208,25 @@ Deno.test("rejects compressed (non-STORE) ZIP entry", async () => {
     makeMemoryRangeFetcher(compressedZip),
   );
   assertEquals(result.ok, false);
-  if (!result.ok) assertEquals(result.kind, "invalid_gvrm");
+  if (!result.ok) {
+    assertEquals(result.kind, "invalid_gvrm");
+    assertEquals(result.reason, "inflate_failed:model.vrm");
+  }
+});
+
+Deno.test("rejects ZIP entry with an unsupported compression method (LZMA)", async () => {
+  const enc = new TextEncoder();
+  const lzmaZip = buildStoredZip([
+    { name: "model.vrm", data: buildMinimalGlb(), compressionMethod: 14 },
+    { name: "model.ply", data: enc.encode("ply\nend_header\n") },
+    { name: "data.json", data: enc.encode("{}") },
+  ]);
+  const result = await validateGvrmArchive(lzmaZip.length, makeMemoryRangeFetcher(lzmaZip));
+  assertEquals(result.ok, false);
+  if (!result.ok) {
+    assertEquals(result.kind, "invalid_gvrm");
+    assertEquals(result.reason, "unsupported_entry_mode:model.vrm");
+  }
 });
 
 Deno.test("rejects truncated GVRM archive (missing tail/EOCD)", async () => {

@@ -2,7 +2,9 @@ import type { OtugeConfig } from "../_shared/config.ts";
 import { triggerInitial } from "./dispatch-trigger.ts";
 import {
   createStorageRangeFetcher,
-  GvrmStorageFetchError,
+  createStorageStreamFetcher,
+  gvrmFetchErrorForLog,
+  gvrmReasonForLog,
   validateGvrmArchive,
 } from "./gvrm-validator.ts";
 import { ApiError, createStatelessClient, parseJsonObject } from "./http.ts";
@@ -205,6 +207,7 @@ export async function handlePostAvatarUploadFinish(
 
   if (avatarRes.data.status !== "ready") {
     let validation;
+    const startedAt = performance.now();
     try {
       validation = await validateGvrmArchive(
         avatarRes.data.byte_size,
@@ -213,12 +216,16 @@ export async function handlePostAvatarUploadFinish(
           avatarRes.data.bucket_id,
           avatarRes.data.object_key,
         ),
+        {
+          fetchStream: createStorageStreamFetcher(
+            config,
+            avatarRes.data.bucket_id,
+            avatarRes.data.object_key,
+          ),
+        },
       );
     } catch (err) {
-      const reason = err instanceof GvrmStorageFetchError
-        ? err.message
-        : "unexpected";
-      console.error(`[otuge-api] gvrm_validation_io_failed:${reason}`);
+      console.error(`[otuge-api] gvrm_validation_io_failed:${gvrmFetchErrorForLog(err)}`);
       throw new ApiError(503, "service_unavailable");
     }
 
@@ -229,9 +236,16 @@ export async function handlePostAvatarUploadFinish(
       if (validation.kind === "size_mismatch") {
         throw new ApiError(422, "invalid_input", { byteSize: "size_mismatch" });
       }
-      console.warn(`[otuge-api] gvrm_validation_rejected:${validation.reason}`);
+      // Known codes only; entry names other than the required three become "other".
+      console.warn(`[otuge-api] gvrm_validation_rejected:${gvrmReasonForLog(validation.reason)}`);
       throw new ApiError(422, "invalid_input", { file: "invalid_gvrm" });
     }
+    // Sizes and timing only (no ids or paths), to compare STORE and DEFLATE costs in the cloud logs.
+    console.info(
+      `[otuge-api] gvrm_validated:methods=${validation.summary.methods.join("+")}` +
+        ` bytes=${avatarRes.data.byte_size} uncompressed=${validation.summary.uncompressedBytes}` +
+        ` ms=${Math.round(performance.now() - startedAt)}`,
+    );
   }
 
   const { data, error } = await adminClient.rpc("finish_avatar_upload", {
