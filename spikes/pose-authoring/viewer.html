@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>OTUGE ポーズビューアー（ローカル）</title>
+<script src="/node_modules/jszip/dist/jszip.min.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.min.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@pixiv/three-vrm": "/node_modules/@pixiv/three-vrm/lib/three-vrm.module.min.js",
+    "jszip": "/src/jszip-esm.js",
+    "gaussian-splats-3d": "/vendor/gaussian-splats-3d.module.js"
+  }
+}
+</script>
+<style>
+  body { margin: 0; font: 14px sans-serif; display: flex; gap: 16px; padding: 12px; background: #f4f4f6; color: #222; }
+  #stage { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 24px 24px; height: calc(100vh - 24px); aspect-ratio: 21 / 29; position: relative; }
+  #stage canvas { width: 100% !important; height: 100% !important; display: block; }
+  #panel { width: 420px; display: flex; flex-direction: column; gap: 10px; }
+  fieldset { border: 1px solid #ccc; border-radius: 6px; background: #fff; }
+  label { display: block; margin: 4px 0; }
+  input[type=range] { width: 100%; }
+  textarea { width: 100%; height: 150px; font: 12px monospace; }
+  #status { color: #a33; min-height: 1.2em; }
+  .big { font-size: 22px; font-weight: bold; }
+  button { margin: 2px; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view" width="672" height="928"></canvas></div>
+<div id="panel">
+  <div class="big">ポーズビューアー</div>
+  <div id="status">読み込み中…</div>
+  <fieldset><legend>素材</legend>
+    <label>分身 <select id="gvrm"></select></label>
+    <label>表示するもの <select id="mode"><option value="fbx">FBXのモーション（時刻を選ぶ）</option><option value="pose">抽出済みの静止ポーズ（カメラを決める）</option></select></label>
+    <label id="fbxRow">FBX <select id="fbx"></select></label>
+    <label id="poseRow" style="display:none">静止ポーズ <select id="pose"></select></label>
+  </fieldset>
+  <fieldset id="timeBox"><legend>時刻</legend>
+    <div class="big"><span id="tval">0.000</span> 秒（<span id="fval">0</span> フレーム目）</div>
+    <input id="t" type="range" min="0" max="1" step="0.001" value="0">
+    <div>
+      <button data-step="-30">−1秒</button><button data-step="-5">−5f</button><button data-step="-1">−1f</button>
+      <button id="play">再生/停止</button>
+      <button data-step="1">+1f</button><button data-step="5">+5f</button><button data-step="30">+1秒</button>
+    </div>
+    <label>秒を直接入力 <input id="tin" type="number" step="0.001" style="width:120px"> <button id="go">移動</button></label>
+    <button id="copyT">抽出コマンドをコピー</button>
+  </fieldset>
+  <fieldset><legend>カメラ（ドラッグで回転、ホイールで拡大、右ドラッグで移動）</legend>
+    <label>画角 fov <input id="fov" type="number" value="34" min="10" max="90" style="width:70px"> 度</label>
+    <button id="fit0">正面に合わせる</button><button id="fitL">左30°</button><button id="fitR">右30°</button><button id="fitSide">真横</button>
+    <button id="camJson">今のカメラをJSONにする</button>
+    <textarea id="out" placeholder="ここにカメラJSONやコマンドが出ます"></textarea>
+    <div style="color:#666">カメラJSONは「静止ポーズ」表示で作ってください（FBX表示は腰が移動するため位置がずれます）。保存先の例: local-data/work/cameras/&lt;poseId&gt;.json</div>
+  </fieldset>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { fbxInfo, loadGvrm, applySourceMotion, applyPose, fitCamera, getView } from '/src/lab.js';
+
+const $ = (id) => document.getElementById(id);
+const status = (m) => { $('status').textContent = m; };
+let controls = null, fps = 30, duration = 1, playing = false, busy = false, info = null;
+const list = await (await fetch('/api/list')).json();
+for (const [sel, items] of [[$('gvrm'), list.gvrm], [$('fbx'), list.fbx], [$('pose'), list.poses]]) for (const n of items) sel.add(new Option(n, n));
+if (!list.gvrm.length) status('local-data/gvrm/ に GVRM がありません');
+
+async function loadAvatar() {
+  status('分身を読み込み中…');
+  info = await loadGvrm({ gvrmUrl: `/data/gvrm/${encodeURIComponent($('gvrm').value)}` });
+  const { camera, renderer } = getView();
+  controls?.dispose();
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, 0.8, 0); controls.update();
+  await refresh();
+  fit(30);
+  status('');
+}
+async function loadFbxInfo() {
+  if (!$('fbx').value) return;
+  const i = await fbxInfo({ fbxUrl: fbxUrl() });
+  fps = i.clips[0]?.fps || 30; duration = i.clips[0]?.duration || 1;
+  $('t').max = duration; $('t').step = 1 / fps;
+}
+const fbxUrl = () => `/data/fbx/${encodeURIComponent($('fbx').value)}`;
+async function refresh() {
+  if (busy || !info) return;
+  busy = true;
+  try {
+    if ($('mode').value === 'fbx' && $('fbx').value) {
+      const t = Number($('t').value);
+      await applySourceMotion({ fbxUrl: fbxUrl(), t });
+      $('tval').textContent = t.toFixed(3); $('fval').textContent = Math.round(t * fps);
+    } else if ($('mode').value === 'pose' && $('pose').value) {
+      const pose = await (await fetch(`/data/work/poses/${encodeURIComponent($('pose').value)}`)).json();
+      applyPose({ pose, mode: 'reference' });
+    }
+  } catch (e) { status(String(e.message || e)); } finally { busy = false; }
+}
+function fit(az, el = 8) {
+  if (!info) return;
+  const cam = fitCamera({ azimuthDeg: az, elevationDeg: el, fov: Number($('fov').value) });
+  const { camera } = getView();
+  camera.fov = cam.fov; camera.updateProjectionMatrix();
+  camera.position.fromArray(cam.position); controls.target.fromArray(cam.lookAt); controls.update();
+}
+function setT(t) { $('t').value = Math.max(0, Math.min(duration, Math.round(t * fps) / fps)); refresh(); }
+
+$('gvrm').onchange = loadAvatar;
+$('fbx').onchange = async () => { await loadFbxInfo(); setT(0); };
+$('pose').onchange = refresh;
+$('mode').onchange = () => { const f = $('mode').value === 'fbx'; $('fbxRow').style.display = f ? '' : 'none'; $('timeBox').style.display = f ? '' : 'none'; $('poseRow').style.display = f ? 'none' : ''; refresh(); };
+$('t').oninput = refresh;
+document.querySelectorAll('[data-step]').forEach((b) => { b.onclick = () => setT(Number($('t').value) + Number(b.dataset.step) / fps); });
+$('go').onclick = () => setT(Number($('tin').value));
+$('play').onclick = () => { playing = !playing; };
+$('fit0').onclick = () => fit(0, 5); $('fitL').onclick = () => fit(30); $('fitR').onclick = () => fit(-30); $('fitSide').onclick = () => fit(90, 5);
+$('fov').onchange = () => { const { camera } = getView(); camera.fov = Number($('fov').value); camera.updateProjectionMatrix(); };
+$('copyT').onclick = async () => {
+  const cmd = `npm run extract -- --fbx ${$('fbx').value} --t ${Number($('t').value).toFixed(3)} --pose-id pose_名前_${String(Math.round(Number($('t').value) * 100)).padStart(4, '0')}`;
+  $('out').value = cmd; try { await navigator.clipboard.writeText(cmd); status('コピーしました'); } catch { status('下の欄からコピーしてください'); }
+};
+$('camJson').onclick = () => {
+  const { camera } = getView(); const r3 = (v) => Number(v.toFixed(3));
+  $('out').value = JSON.stringify({ width: 672, height: 928, fov: camera.fov, near: 0.01, far: 100, position: camera.position.toArray().map(r3),
+    lookAt: controls.target.toArray().map(r3), scaleWithAvatar: true, referenceModelScale: info.modelScale }, null, 2);
+};
+
+let last = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const { renderer, scene, camera, avatar } = getView();
+  if (!renderer || !avatar) return;
+  if (playing && !busy && now - last > 1000 / fps) { last = now; setT((Number($('t').value) + 1 / fps) % duration); }
+  avatar.update(); renderer.render(scene, camera);
+}
+await loadFbxInfo();
+await loadAvatar();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

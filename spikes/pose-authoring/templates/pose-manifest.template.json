@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 1,
+  "poses": [
+    {
+      "poseId": "pose_xxx_0000",
+      "staticPoseFile": "poses/pose_xxx_0000.json",
+      "sourceLabel": "static-pose:<FBXの名前>@<秒>",
+      "frameSeconds": 0,
+      "licenseStatus": "pending",
+      "licenseNote": "（素材の出典と利用条件。例: FBX制作者○○がMixamoのモーションをBlenderで編集。Mixamo利用規約の範囲で利用。確認日・確認者）",
+      "creditText": "（クレジット表記。例: Motion: Mixamo / Edit: ○○）"
+    }
+  ],
+  "scenarios": [
+    {
+      "scenarioId": "scn_xxx_situation",
+      "revision": 1,
+      "poseId": "pose_xxx_0000",
+      "cameraId": "（カメラの呼び名。例: cheki_side_left）",
+      "camera": { "width": 672, "height": 928, "fov": 34, "near": 0.01, "far": 100,
+                  "position": [0, 0.9, 3.4], "lookAt": [0, 0.8, 0],
+                  "scaleWithAvatar": true, "referenceModelScale": 0.894 },
+      "backgroundId": "bg_xxx",
+      "description": "（LLMに渡すポーズの説明。体の形と状況を具体的に）",
+      "draftBody": "（120字以内の原案。日付・時刻は書かない）",
+      "windowStart": null,
+      "windowEnd": null,
+      "active": true
+    }
+  ]
+}
