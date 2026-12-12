@@ -12,9 +12,17 @@
 --    moves it ("conflict"); the browser must create a new subscription instead.
 --  * a repeated registration by the same user updates the keys/expiration and keeps the same id.
 --  * user_id and endpoint never change after insert (trigger), so no update can transfer a row.
---  * at most p_max_per_user rows per user: registering a new endpoint beyond the limit drops that
---    user's least recently registered rows (stale browsers leave rows behind when they reinstall).
+--  * at most p_max_per_user rows per user (3, PO decision 2026-12-12): registering a new endpoint
+--    beyond the limit drops that user's least recently registered/refreshed rows (stale browsers
+--    leave rows behind when they reinstall). A refresh of an existing row never drops anything.
+--    Ties are broken by id, so the dropped row is always determined.
 --  * deleting the auth user deletes the rows (ON DELETE CASCADE).
+--
+-- Registration rate limit (consume_push_registration_attempt): at most p_max_attempts registration
+-- requests per user in p_window (10 per 60 s). Counted in the DB under a per-user lock, so it holds
+-- across concurrent requests and Edge Runtime instances. Only allowed attempts are recorded, and each
+-- call deletes that user's rows older than the window, so a user never has more than p_max_attempts
+-- rows. push_registration_attempts holds the user and the time only.
 -- No existing table, function or row changes. 0001-0009 are not edited.
 
 CREATE TABLE public.push_subscriptions (
@@ -77,7 +85,7 @@ CREATE FUNCTION public.register_push_subscription(
   p_p256dh text,
   p_auth text,
   p_expiration_time timestamptz DEFAULT NULL,
-  p_max_per_user integer DEFAULT 5
+  p_max_per_user integer DEFAULT 3
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -115,7 +123,10 @@ BEGIN
 
   IF v_created THEN
     WITH ranked AS (
-      SELECT id, row_number() OVER (ORDER BY updated_at DESC, created_at DESC, id DESC) AS rn
+      -- The row just inserted always ranks first, so it is never the one dropped even on a time tie.
+      SELECT id, row_number() OVER (
+        ORDER BY (id = v_id) DESC, updated_at DESC, created_at DESC, id DESC
+      ) AS rn
       FROM public.push_subscriptions
       WHERE user_id = p_user_id
     ), dropped AS (
@@ -140,4 +151,76 @@ REVOKE ALL ON FUNCTION public.push_subscriptions_enforce_owner() FROM PUBLIC, an
 REVOKE ALL ON FUNCTION public.register_push_subscription(uuid, text, text, text, timestamptz, integer)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.register_push_subscription(uuid, text, text, text, timestamptz, integer)
+  TO service_role;
+
+-- ============================================================================
+-- Registration rate limit
+-- ============================================================================
+
+CREATE TABLE public.push_registration_attempts (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+COMMENT ON TABLE public.push_registration_attempts IS
+  'POST /push/subscriptions attempts in the current window, for the per-user rate limit. service_role only.';
+
+CREATE INDEX push_registration_attempts_user_created_idx
+  ON public.push_registration_attempts (user_id, created_at);
+
+ALTER TABLE public.push_registration_attempts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.push_registration_attempts FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, DELETE ON TABLE public.push_registration_attempts TO service_role;
+
+-- Returns {"allowed": true, "retry_after_seconds": 0}
+--      or {"allowed": false, "retry_after_seconds": n} (n >= 1: when the oldest counted attempt leaves
+--      the window). A refused attempt is not recorded, so retrying while limited does not extend it.
+CREATE FUNCTION public.consume_push_registration_attempt(
+  p_user_id uuid,
+  p_max_attempts integer DEFAULT 10,
+  p_window interval DEFAULT interval '60 seconds'
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_now timestamptz;
+  v_count integer;
+  v_oldest timestamptz;
+BEGIN
+  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'user is required' USING ERRCODE = '22004';
+  END IF;
+  IF p_max_attempts IS NULL OR p_max_attempts < 1 OR p_window IS NULL OR p_window <= interval '0' THEN
+    RAISE EXCEPTION 'limit and window must be positive' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended('otuge.push_registration_attempts:' || p_user_id::text, 0));
+  v_now := clock_timestamp();
+
+  DELETE FROM public.push_registration_attempts
+  WHERE user_id = p_user_id AND created_at <= v_now - p_window;
+
+  SELECT count(*), min(created_at) INTO v_count, v_oldest
+  FROM public.push_registration_attempts
+  WHERE user_id = p_user_id;
+
+  IF v_count >= p_max_attempts THEN
+    RETURN jsonb_build_object(
+      'allowed', false,
+      'retry_after_seconds',
+      GREATEST(1, ceil(extract(epoch FROM (v_oldest + p_window - v_now)))::integer)
+    );
+  END IF;
+
+  INSERT INTO public.push_registration_attempts (user_id, created_at) VALUES (p_user_id, v_now);
+  RETURN jsonb_build_object('allowed', true, 'retry_after_seconds', 0);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.consume_push_registration_attempt(uuid, integer, interval)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.consume_push_registration_attempt(uuid, integer, interval)
   TO service_role;

@@ -8,6 +8,8 @@
  *
  * Only registration needs the feature to be on for the user. Status and delete always work, so a
  * user can still unsubscribe after notifications were turned off or the user left the test list.
+ * Registration is rate limited per user in the DB (10 requests / 60 s -> 429 with Retry-After);
+ * status and delete are not limited, so unsubscribing and logging out are never blocked.
  * Endpoints and keys are never logged and never returned.
  */
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -27,8 +29,10 @@ import {
 } from "../_shared/push-subscription.ts";
 import { ApiError } from "./http.ts";
 
-/** Browsers/devices kept per user. A new one beyond this drops the least recently registered. */
-export const MAX_PUSH_SUBSCRIPTIONS_PER_USER = 5;
+/** Browsers/devices kept per user (PO decision). A new one beyond this drops the least recently registered. */
+export const MAX_PUSH_SUBSCRIPTIONS_PER_USER = 3;
+/** Registration requests per user per window (counted in the DB, every instance shares it). */
+export const PUSH_REGISTRATION_RATE_LIMIT = { maxAttempts: 10, windowSeconds: 60 } as const;
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,6 +42,11 @@ export type RegisterResult =
   | { status: "conflict" };
 
 export interface PushSubscriptionStore {
+  /** Counts one registration request; refuses (without counting) when the limit is reached. */
+  consumeRegistrationAttempt(
+    userId: string,
+    limit: typeof PUSH_REGISTRATION_RATE_LIMIT,
+  ): Promise<{ allowed: boolean; retryAfterSeconds: number }>;
   register(
     userId: string,
     input: PushSubscriptionInput,
@@ -85,6 +94,15 @@ export async function handlePostPushSubscription(
   if (resolvePushAccess(usable, ownerUserId) !== "allowed") {
     await req.body?.cancel();
     throw new ApiError(409, "push_unavailable");
+  }
+  // Counted before the body is read, so malformed requests are limited too.
+  const attempt = await store.consumeRegistrationAttempt(ownerUserId, PUSH_REGISTRATION_RATE_LIMIT);
+  if (!attempt.allowed) {
+    await req.body?.cancel();
+    throw new ApiError(429, "push_registration_rate_limited", undefined, {
+      "Retry-After": String(Math.max(1, attempt.retryAfterSeconds)),
+      "Access-Control-Expose-Headers": "Retry-After",
+    });
   }
   let input: PushSubscriptionInput;
   try {
@@ -148,6 +166,17 @@ function queryFailed(code: string | undefined): never {
 /** Store backed by the service-role client (the only role with access to push_subscriptions). */
 export function createPushSubscriptionStore(admin: SupabaseClient): PushSubscriptionStore {
   return {
+    async consumeRegistrationAttempt(userId, limit) {
+      const { data, error } = await admin.rpc("consume_push_registration_attempt", {
+        p_user_id: userId,
+        p_max_attempts: limit.maxAttempts,
+        p_window: `${limit.windowSeconds} seconds`,
+      });
+      if (error) queryFailed(error.code);
+      if (typeof data?.allowed !== "boolean") queryFailed("unexpected_result");
+      if (!data.allowed) console.log("[OTUGE_PUSH] registration_rate_limited");
+      return { allowed: data.allowed, retryAfterSeconds: Number(data.retry_after_seconds) || 1 };
+    },
     async register(userId, input, maxPerUser) {
       const { data, error } = await admin.rpc("register_push_subscription", {
         p_user_id: userId,

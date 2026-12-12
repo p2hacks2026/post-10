@@ -1,14 +1,16 @@
 """Web Push subscription API and developer test send over HTTP (Issue #9, Phase 1).
 
-Run from the repo root against a local Supabase stack started by backend-ci.sh (serve), which runs the
-functions with OTUGE_PUSH_MODE=mock, a throwaway VAPID key pair generated for the run, and
-OTUGE_PUSH_LIVE_USER_IDS set to the two fixed test users below. In mock mode the sender encrypts and
-signs every message but never opens a connection: no Apple, Google or Mozilla server is contacted.
+Run from the repo root against a local Supabase stack started by backend-ci.sh (serve). serve runs the
+functions with OTUGE_PUSH_MODE=mock, a throwaway VAPID key pair and internal tokens generated for the
+run, OTUGE_PUSH_LIVE_USER_IDS set to the four fixed users below and OTUGE_PUSH_TEST_USER_IDS set to
+USER_A only. In mock mode the sender encrypts and signs every message but never opens a connection: no
+Apple, Google or Mozilla server is contacted.
 
 Synthetic users (@example.test) and fixture browser keys only (public P-256 points whose private keys
 were discarded; nothing here can decrypt a message).
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -22,9 +24,11 @@ import uuid
 from avatar_gvrm_smoke import edge_runtime_logs
 from initial_flow_smoke import send
 
-# Must match OTUGE_PUSH_LIVE_USER_IDS written by backend-ci.sh (serve).
-ALLOWED_A = "0e5c0000-0000-4000-8000-00000000a001"
-ALLOWED_B = "0e5c0000-0000-4000-8000-00000000a002"
+# Must match backend-ci.sh (serve).
+USER_A = "0e5c0000-0000-4000-8000-00000000a001"  # normal + test notifications
+USER_B = "0e5c0000-0000-4000-8000-00000000a002"  # normal notifications only
+USER_E = "0e5c0000-0000-4000-8000-00000000a003"  # normal only: invalid input and rate limit
+USER_F = "0e5c0000-0000-4000-8000-00000000a004"  # normal only: device limit and concurrency
 
 FIXTURE_KEYS = [
     "BN_7vozkgCNR0tcUtPMy0Xlat6-cCyBvYUEbCBIyqbym8yHtWSF3HROJ-opNtRtKdVvddlZg2Fy1g0FUf89vnQE",
@@ -66,10 +70,13 @@ def main():
     assert env.get("OTUGE_PUSH_MODE") == "mock", "push smoke needs OTUGE_PUSH_MODE=mock"
     vapid_public = env["OTUGE_VAPID_PUBLIC_KEY"]
     vapid_private = env["OTUGE_VAPID_PRIVATE_KEY"]
+    test_token = env["OTUGE_INTERNAL_PUSH_TEST_TOKEN"]
+    dispatch_token = env["OTUGE_INTERNAL_DISPATCH_TOKEN"]
+    assert test_token != dispatch_token
 
     def make_user(user_id=None):
         if user_id:
-            # Fixed ids so OTUGE_PUSH_LIVE_USER_IDS can name them; remove leftovers of earlier local runs.
+            # Fixed ids so the allow-lists can name them; remove leftovers of earlier local runs.
             code, _, _ = raw(base, "DELETE", f"/auth/v1/admin/users/{user_id}",
                              {"apikey": service, "Authorization": f"Bearer {service}"})
             assert code in (200, 404), code
@@ -82,14 +89,15 @@ def main():
 
     responses = []
 
-    def api(method, path, expected=200, payload=None, jwt=None):
+    def api(method, path, expected=200, payload=None, jwt=None, with_headers=False):
         headers, result = send(base, method, "/functions/v1/otuge-api" + path, expected, anon, jwt, payload)
         assert headers.get("Cache-Control") == "private, no-store", path
         responses.append(json.dumps(result))
-        return result
+        return (headers, result) if with_headers else result
 
-    def push_test(expected, payload, token=service, key=anon):
-        _, result = send(base, "POST", "/functions/v1/otuge-push-test", expected, key, token, payload)
+    def push_test(expected, payload, token=None):
+        _, result = send(base, "POST", "/functions/v1/otuge-push-test", expected, anon,
+                         test_token if token is None else token, payload)
         responses.append(json.dumps(result))
         return result
 
@@ -97,11 +105,18 @@ def main():
         return {
             "endpoint": endpoint or f"https://fcm.googleapis.com/fcm/send/otuge-smoke-{uuid.uuid4()}",
             "expirationTime": None,
-            "keys": {"p256dh": FIXTURE_KEYS[i], "auth": AUTH[i]},
+            "keys": {"p256dh": FIXTURE_KEYS[i % 3], "auth": AUTH[i % 3]},
         }
 
-    a_id, a_token = make_user(ALLOWED_A)
-    b_id, b_token = make_user(ALLOWED_B)
+    def rows_of(user_id):
+        _, rows = send(base, "GET", f"/rest/v1/push_subscriptions?user_id=eq.{user_id}"
+                       "&select=id,updated_at&order=updated_at.asc", 200, service, service)
+        return rows
+
+    a_id, a_token = make_user(USER_A)
+    b_id, b_token = make_user(USER_B)
+    e_id, e_token = make_user(USER_E)
+    f_id, f_token = make_user(USER_F)
     c_id, c_token = make_user()
 
     # 1. Authentication: every push route needs a valid user JWT.
@@ -124,9 +139,10 @@ def main():
         assert "authorization" in headers.get("Access-Control-Allow-Headers", ""), headers
         assert headers.get("Access-Control-Allow-Origin"), headers
 
-    # 3. Config: the public key only, and only for listed users.
+    # 3. Config: the public key only, and only for users allowed normal notifications.
     config = api("GET", "/push/config", jwt=a_token)
     assert config == {"available": True, "publicKey": vapid_public}, config
+    assert api("GET", "/push/config", jwt=b_token) == config
     assert api("GET", "/push/config", jwt=c_token) == {"available": False, "publicKey": None}
     api("POST", "/push/config", 405, {}, jwt=a_token)
 
@@ -140,6 +156,7 @@ def main():
     assert api("POST", "/push/subscriptions", payload=padded, jwt=a_token) == first
     second = api("POST", "/push/subscriptions", payload=tablet, jwt=a_token)
     assert second["subscriptionId"] != first["subscriptionId"]
+    assert len(rows_of(a_id)) == 2, "re-registration never adds or drops rows"
     assert api("POST", "/push/subscriptions/status", payload={"endpoint": phone["endpoint"]}, jwt=a_token) == first
     assert api("POST", "/push/subscriptions/status", payload={"endpoint": tablet["endpoint"]}, jwt=a_token) == second
 
@@ -153,67 +170,112 @@ def main():
     assert api("POST", "/push/subscriptions", 409, subscription(2), jwt=c_token) == {"code": "push_unavailable"}
     assert api("POST", "/push/subscriptions/status", payload={"endpoint": phone["endpoint"]}, jwt=c_token) == none
 
-    # 6. Invalid input never reaches the DB.
+    # 6. Invalid input never reaches the DB (user E: these 9 requests count toward the rate limit).
+    e_device = subscription(1)
     bad_bodies = [
-        ({**tablet, "endpoint": "http://fcm.googleapis.com/fcm/send/x"}, {"endpoint": "unsupported_push_service"}),
-        ({**tablet, "endpoint": "https://127.0.0.1/fcm/send/x"}, {"endpoint": "unsupported_push_service"}),
-        ({**tablet, "endpoint": "https://kong:8000/rest/v1/"}, {"endpoint": "unsupported_push_service"}),
-        ({**tablet, "endpoint": "https://fcm.googleapis.com.evil.example/x"}, {"endpoint": "unsupported_push_service"}),
-        ({**tablet, "keys": {"p256dh": "B" + "A" * 86, "auth": AUTH[1]}}, {"keys.p256dh": "invalid"}),
-        ({**tablet, "keys": {"p256dh": FIXTURE_KEYS[1], "auth": "short"}}, {"keys.auth": "invalid"}),
-        ({**tablet, "expirationTime": "tomorrow"}, {"expirationTime": "invalid"}),
-        ({"endpoint": tablet["endpoint"]}, {"keys": "required"}),
-        ({**tablet, "padding": "x" * 5000}, {"body": "too_large"}),
+        ({**e_device, "endpoint": "http://fcm.googleapis.com/fcm/send/x"}, {"endpoint": "unsupported_push_service"}),
+        ({**e_device, "endpoint": "https://127.0.0.1/fcm/send/x"}, {"endpoint": "unsupported_push_service"}),
+        ({**e_device, "endpoint": "https://kong:8000/rest/v1/"}, {"endpoint": "unsupported_push_service"}),
+        ({**e_device, "endpoint": "https://fcm.googleapis.com.evil.example/x"}, {"endpoint": "unsupported_push_service"}),
+        ({**e_device, "keys": {"p256dh": "B" + "A" * 86, "auth": AUTH[1]}}, {"keys.p256dh": "invalid"}),
+        ({**e_device, "keys": {"p256dh": FIXTURE_KEYS[1], "auth": "short"}}, {"keys.auth": "invalid"}),
+        ({**e_device, "expirationTime": "tomorrow"}, {"expirationTime": "invalid"}),
+        ({"endpoint": e_device["endpoint"]}, {"keys": "required"}),
+        ({**e_device, "padding": "x" * 5000}, {"body": "too_large"}),
     ]
     for body, field_errors in bad_bodies:
-        assert api("POST", "/push/subscriptions", 422, body, jwt=a_token) == {
+        assert api("POST", "/push/subscriptions", 422, body, jwt=e_token) == {
             "code": "invalid_input", "fieldErrors": field_errors}, field_errors
+    assert rows_of(e_id) == []
     api("POST", "/push/subscriptions/status", 422, {}, jwt=a_token)
     api("DELETE", "/push/subscriptions/not-a-uuid", 404, jwt=a_token)
     api("GET", "/push/subscriptions", 405, jwt=a_token)
     api("PUT", f"/push/subscriptions/{first['subscriptionId']}", 405, {}, jwt=a_token)
 
-    # 7. The Data API cannot touch the table or the function, even with the owner's JWT.
-    for token in (None, a_token):
-        code, _, _ = raw(base, "GET", "/rest/v1/push_subscriptions?select=*",
-                         {"apikey": anon, **({"Authorization": f"Bearer {token}"} if token else {})})
-        assert code in (401, 403), code
+    # 7. Rate limit: the 10th registration request in 60 s passes, the 11th is 429 with Retry-After.
+    e_sub = api("POST", "/push/subscriptions", payload=e_device, jwt=e_token)
+    headers, limited = api("POST", "/push/subscriptions", 429, e_device, jwt=e_token, with_headers=True)
+    assert limited == {"code": "push_registration_rate_limited"}, limited
+    assert 1 <= int(headers.get("Retry-After")) <= 60, headers.get("Retry-After")
+    assert "Retry-After" in headers.get("Access-Control-Expose-Headers", ""), headers
+    assert headers.get("Access-Control-Allow-Origin"), headers
+    # Still limited for registration, but status and unsubscribe are never blocked.
+    assert api("POST", "/push/subscriptions/status", payload={"endpoint": e_device["endpoint"]}, jwt=e_token) == e_sub
+    assert api("DELETE", f"/push/subscriptions/{e_sub['subscriptionId']}", jwt=e_token) == {"enabled": False}
+    api("POST", "/push/subscriptions", 429, e_device, jwt=e_token)
+    assert rows_of(e_id) == []
+    # Other users are not affected.
+    assert api("GET", "/push/config", jwt=e_token)["available"] is True
+
+    # 8. Device limit (3) under concurrency, then the 4th device drops the least recently used one.
+    devices = [subscription(i) for i in range(6)]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(
+            lambda d: api("POST", "/push/subscriptions", payload=d, jwt=f_token), devices))
+    assert all(r["enabled"] for r in results), results
+    kept = rows_of(f_id)
+    assert len(kept) == 3, kept
+    oldest = kept[0]["id"]
+    fourth = api("POST", "/push/subscriptions", payload=subscription(0), jwt=f_token)
+    after = {row["id"] for row in rows_of(f_id)}
+    assert len(after) == 3 and oldest not in after and fourth["subscriptionId"] in after, (oldest, after)
+
+    # 9. The Data API cannot touch the tables or the functions, even with the owner's JWT.
+    for table in ("push_subscriptions", "push_registration_attempts"):
+        for token in (None, a_token):
+            code, _, _ = raw(base, "GET", f"/rest/v1/{table}?select=*",
+                             {"apikey": anon, **({"Authorization": f"Bearer {token}"} if token else {})})
+            assert code in (401, 403), (table, code)
     code, _, _ = raw(base, "POST", "/rest/v1/push_subscriptions",
                      {"apikey": anon, "Authorization": f"Bearer {a_token}", "Content-Type": "application/json"},
                      json.dumps({"user_id": a_id, "endpoint": subscription(2)["endpoint"],
                                  "p256dh": FIXTURE_KEYS[2], "auth": AUTH[2]}).encode())
     assert code in (401, 403), code
-    code, _, _ = raw(base, "POST", "/rest/v1/rpc/register_push_subscription",
-                     {"apikey": anon, "Authorization": f"Bearer {a_token}", "Content-Type": "application/json"},
-                     json.dumps({"p_user_id": a_id, "p_endpoint": subscription(2)["endpoint"],
-                                 "p_p256dh": FIXTURE_KEYS[2], "p_auth": AUTH[2]}).encode())
-    assert code in (401, 403, 404), code
-    _, rows = send(base, "GET", f"/rest/v1/push_subscriptions?user_id=eq.{a_id}&select=id", 200, service, service)
-    assert sorted(r["id"] for r in rows) == sorted([first["subscriptionId"], second["subscriptionId"]]), rows
+    for fn, args in (("register_push_subscription", {"p_user_id": a_id, "p_endpoint": subscription(2)["endpoint"],
+                                                     "p_p256dh": FIXTURE_KEYS[2], "p_auth": AUTH[2]}),
+                     ("consume_push_registration_attempt", {"p_user_id": a_id})):
+        code, _, _ = raw(base, "POST", f"/rest/v1/rpc/{fn}",
+                         {"apikey": anon, "Authorization": f"Bearer {a_token}", "Content-Type": "application/json"},
+                         json.dumps(args).encode())
+        assert code in (401, 403, 404), (fn, code)
+    assert sorted(r["id"] for r in rows_of(a_id)) == sorted([first["subscriptionId"], second["subscriptionId"]])
 
-    # 8. Developer test send: service role only, listed users only, fixed message, mock transport.
-    target = {"userId": a_id}
-    for token, key in ((None, anon), (anon, anon), (a_token, anon)):
-        push_test(401, target, token=token, key=key)
-    _, _ = send(base, "GET", "/functions/v1/otuge-push-test", 405, anon, service)
+    # 10. Developer test send: dedicated token only, test-listed users only, dry run by default.
+    for token in ("", anon, a_token, service, dispatch_token, test_token + "x"):
+        assert push_test(401, {"userId": a_id}, token=token or "none") == {"code": "unauthenticated"}
+    code, _, _ = raw(base, "POST", "/functions/v1/otuge-push-test",
+                     {"apikey": anon, "Content-Type": "application/json"}, b'{"userId": "%s"}' % a_id.encode())
+    assert code == 401, code
+    send(base, "GET", "/functions/v1/otuge-push-test", 405, anon, test_token)
+    # B is allowed normal notifications but is not in OTUGE_PUSH_TEST_USER_IDS; C is in neither.
+    assert push_test(403, {"userId": b_id}) == {"code": "not_test_user"}
     assert push_test(403, {"userId": c_id}) == {"code": "not_test_user"}
     for extra in ({"title": "x"}, {"body": "x"}, {"url": "https://evil.example"}, {"endpoint": phone["endpoint"]}):
-        result = push_test(422, {**target, **extra})
-        assert result["code"] == "invalid_input", result
+        assert push_test(422, {"userId": a_id, **extra})["code"] == "invalid_input"
     assert push_test(422, {"userId": "ALL"})["fieldErrors"] == {"userId": "required"}
-    assert push_test(404, {"userId": b_id}) == {"code": "no_subscription"}
-    dry = push_test(200, {**target, "dryRun": True})
+    dry = push_test(200, {"userId": a_id})
     assert dry["mode"] == "mock" and dry["dryRun"] is True, dry
     assert sorted(dry["subscriptionIds"]) == sorted([first["subscriptionId"], second["subscriptionId"]]), dry
-    sent = push_test(200, target)
-    assert sent["mode"] == "mock" and sent["dryRun"] is False, sent
-    assert sorted((r["service"], r["outcome"], r["status"]) for r in sent["results"]) == [
-        ("apple", "delivered", 201), ("fcm", "delivered", 201)], sent
-    one = push_test(200, {**target, "subscriptionId": second["subscriptionId"]})
-    assert [r["subscriptionId"] for r in one["results"]] == [second["subscriptionId"]], one
-    assert push_test(404, {**target, "subscriptionId": str(uuid.uuid4())}) == {"code": "no_subscription"}
+    assert push_test(422, {"userId": a_id, "dryRun": False})["fieldErrors"] == {
+        "subscriptionId": "required_for_send"}
+    # F's subscription is not A's: refused without sending.
+    assert push_test(404, {"userId": a_id, "subscriptionId": fourth["subscriptionId"], "dryRun": False}) == {
+        "code": "no_subscription"}
+    sent_phone = push_test(200, {"userId": a_id, "subscriptionId": first["subscriptionId"], "dryRun": False})
+    assert sent_phone == {"mode": "mock", "dryRun": False, "result": {
+        "subscriptionId": first["subscriptionId"], "outcome": "delivered", "status": 201, "service": "apple"}}
+    sent_tablet = push_test(200, {"userId": a_id, "subscriptionId": second["subscriptionId"], "dryRun": False})
+    assert sent_tablet["result"]["service"] == "fcm" and sent_tablet["result"]["outcome"] == "delivered"
 
-    # 9. Unsubscribe: own row only, repeat is harmless.
+    # 11. The two internal tokens are separate: dispatch refuses the push-test token, accepts its own.
+    code, _, _ = raw(base, "POST", "/functions/v1/otuge-dispatch",
+                     {"Authorization": f"Bearer {test_token}", "Content-Type": "application/json"},
+                     json.dumps({"userId": c_id}).encode())
+    assert code == 401, code
+    _, result = send(base, "POST", "/functions/v1/otuge-dispatch", 200, anon, dispatch_token, {"userId": c_id})
+    assert result == {"published": 0, "errors": 0}, result
+
+    # 12. Unsubscribe: own row only, repeat is harmless.
     assert api("DELETE", f"/push/subscriptions/{first['subscriptionId']}", jwt=a_token) == {"enabled": False}
     assert api("DELETE", f"/push/subscriptions/{first['subscriptionId']}", jwt=a_token) == {"enabled": False}
     assert api("POST", "/push/subscriptions/status", payload={"endpoint": phone["endpoint"]}, jwt=a_token) == none
@@ -221,21 +283,27 @@ def main():
     # The endpoint is free again, so B (same browser, new login) can register it now.
     assert api("POST", "/push/subscriptions", payload=phone, jwt=b_token)["enabled"] is True
 
-    # 10. Deleting the account removes its subscriptions.
-    send(base, "DELETE", f"/auth/v1/admin/users/{b_id}", 200, service, service)
-    _, rows = send(base, "GET", f"/rest/v1/push_subscriptions?user_id=eq.{b_id}&select=id", 200, service, service)
-    assert rows == [], rows
+    # 13. Deleting the account removes its subscriptions and rate-limit rows.
+    for user_id in (b_id, e_id):
+        send(base, "DELETE", f"/auth/v1/admin/users/{user_id}", 200, service, service)
+        assert rows_of(user_id) == []
+    _, attempts = send(base, "GET", f"/rest/v1/push_registration_attempts?user_id=eq.{e_id}&select=id",
+                       200, service, service)
+    assert attempts == [], attempts
 
-    # 11. No endpoint, browser key, auth secret or VAPID private key in responses or function logs.
+    # 14. No endpoint, browser key, auth secret, VAPID private key or token in responses or logs.
     logs = edge_runtime_logs()
     assert "[OTUGE_PUSH] test_send mode=mock service=fcm status=201 outcome=delivered" in logs
+    assert "[OTUGE_PUSH] registration_rate_limited" in logs
     everything = logs + "\n".join(responses)
-    secrets = [phone["endpoint"], tablet["endpoint"], "otuge-smoke-", vapid_private, *FIXTURE_KEYS, *AUTH]
+    secrets = [phone["endpoint"], tablet["endpoint"], "otuge-smoke-", vapid_private, test_token, dispatch_token,
+               *FIXTURE_KEYS, *AUTH]
     for secret in secrets:
-        assert secret not in everything, f"leaked: {secret[:16]}…"
+        assert secret not in everything, f"leaked: {secret[:8]}…"
     assert vapid_public not in logs, "the public key is returned by /push/config but never logged"
 
-    send(base, "DELETE", f"/auth/v1/admin/users/{a_id}", 200, service, service)
+    for user_id in (a_id, f_id, c_id):
+        send(base, "DELETE", f"/auth/v1/admin/users/{user_id}", 200, service, service)
     print("push smoke: ok")
 
 

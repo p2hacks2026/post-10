@@ -2,20 +2,26 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
 SET LOCAL search_path TO public, extensions;
-SELECT plan(40);
+SELECT plan(64);
 
 \set a '00000000-0000-0000-0000-0000000000f1'
 \set b '00000000-0000-0000-0000-0000000000f2'
 \set c '00000000-0000-0000-0000-0000000000f3'
+\set d '00000000-0000-0000-0000-0000000000f4'
+\set e '00000000-0000-0000-0000-0000000000f5'
 
-INSERT INTO auth.users (id) VALUES (:'a'), (:'b'), (:'c');
+INSERT INTO auth.users (id) VALUES (:'a'), (:'b'), (:'c'), (:'d'), (:'e');
 
 -- Syntactically valid keys (the API checks they are real P-256 points before calling).
 CREATE FUNCTION pg_temp.k(p_char text) RETURNS text LANGUAGE sql AS $$ SELECT 'B' || repeat(p_char, 86) $$;
 CREATE FUNCTION pg_temp.s(p_char text) RETURNS text LANGUAGE sql AS $$ SELECT repeat(p_char, 21) || 'A' $$;
-CREATE FUNCTION pg_temp.reg(p_user uuid, p_endpoint text, p_key text DEFAULT 'A', p_max integer DEFAULT 5)
+CREATE FUNCTION pg_temp.reg(p_user uuid, p_endpoint text, p_key text DEFAULT 'A', p_max integer DEFAULT 3)
 RETURNS jsonb LANGUAGE sql AS $$
   SELECT register_push_subscription(p_user, p_endpoint, pg_temp.k(p_key), pg_temp.s(p_key), NULL, p_max)
+$$;
+CREATE FUNCTION pg_temp.reg_default(p_user uuid, p_endpoint text)
+RETURNS jsonb LANGUAGE sql AS $$
+  SELECT register_push_subscription(p_user, p_endpoint, pg_temp.k('A'), pg_temp.s('A'))
 $$;
 
 -- 1. Shape, RLS and privileges ------------------------------------------------------------------
@@ -83,6 +89,42 @@ SELECT is((SELECT array_agg(endpoint ORDER BY endpoint) FROM push_subscriptions 
 SELECT is((SELECT count(*)::int FROM push_subscriptions WHERE user_id = :'a'), 2, 'Other users are not affected by the limit');
 SELECT is((pg_temp.reg(:'c', 'https://fcm.googleapis.com/fcm/send/c-4', 'g', 3)) -> 'evicted', '0'::jsonb, 'Refreshing an existing row never drops another');
 
+-- 4b. The default limit is 3, and a time tie still drops a determined row ---------------------------
+SELECT pg_temp.reg_default(:'d', 'https://web.push.apple.com/d-' || n) FROM generate_series(1, 3) n;
+SELECT is((SELECT count(*)::int FROM push_subscriptions WHERE user_id = :'d'), 3, 'Three devices fit under the default limit');
+-- Make every existing row look registered at the same instant.
+UPDATE push_subscriptions SET created_at = '2026-12-12 00:00:00+00', updated_at = '2026-12-12 00:00:00+00'
+WHERE user_id = :'d';
+SELECT (SELECT min(id::text) FROM push_subscriptions WHERE user_id = :'d') AS d_min \gset
+SELECT pg_temp.reg_default(:'d', 'https://web.push.apple.com/d-4') AS d4 \gset
+SELECT is(:'d4'::jsonb -> 'evicted', '1'::jsonb, 'The 4th device drops exactly one row (default limit 3)');
+SELECT is((SELECT count(*)::int FROM push_subscriptions WHERE user_id = :'d'), 3, 'Still three devices');
+SELECT ok(EXISTS (SELECT 1 FROM push_subscriptions WHERE id = (:'d4'::jsonb ->> 'subscription_id')::uuid), 'The new device is kept on a time tie');
+SELECT ok(NOT EXISTS (SELECT 1 FROM push_subscriptions WHERE id = :'d_min'::uuid), 'On a tie the row with the smallest id is dropped (deterministic)');
+SELECT is((pg_temp.reg_default(:'d', 'https://web.push.apple.com/d-4')) -> 'evicted', '0'::jsonb, 'Re-registering an existing device drops nothing');
+SELECT is((SELECT count(*)::int FROM push_subscriptions WHERE user_id = :'d'), 3, 'Re-registration keeps three devices');
+
+-- 4c. Registration rate limit: 10 per 60 s, refused attempts not recorded, old rows purged -----------
+SELECT has_table('public', 'push_registration_attempts', 'push_registration_attempts exists');
+SELECT columns_are('public', 'push_registration_attempts', ARRAY['id', 'user_id', 'created_at'],
+  'Rate-limit rows hold the user and the time only');
+SELECT ok((SELECT relrowsecurity FROM pg_class WHERE oid = 'public.push_registration_attempts'::regclass), 'RLS is enabled on attempts');
+SELECT table_privs_are('public', 'push_registration_attempts', 'authenticated', ARRAY[]::text[], 'authenticated has no privilege on attempts');
+SELECT table_privs_are('public', 'push_registration_attempts', 'anon', ARRAY[]::text[], 'anon has no privilege on attempts');
+SELECT ok(NOT has_function_privilege('authenticated', 'public.consume_push_registration_attempt(uuid, integer, interval)', 'EXECUTE'), 'authenticated cannot consume attempts');
+SELECT is((SELECT count(*)::int FROM generate_series(1, 10) n
+  WHERE (consume_push_registration_attempt(:'e') ->> 'allowed')::boolean), 10, 'Ten attempts in the window are allowed');
+SELECT consume_push_registration_attempt(:'e') AS e11 \gset
+SELECT is(:'e11'::jsonb -> 'allowed', 'false'::jsonb, 'The 11th attempt in 60 s is refused');
+SELECT ok((:'e11'::jsonb ->> 'retry_after_seconds')::int BETWEEN 1 AND 60, 'Retry-After is between 1 and 60 seconds');
+SELECT is((SELECT count(*)::int FROM push_registration_attempts WHERE user_id = :'e'), 10, 'A refused attempt is not recorded');
+SELECT is(consume_push_registration_attempt(:'d') -> 'allowed', 'true'::jsonb, 'Another user is not limited');
+UPDATE push_registration_attempts SET created_at = created_at - interval '61 seconds' WHERE user_id = :'e';
+SELECT is(consume_push_registration_attempt(:'e') -> 'allowed', 'true'::jsonb, 'Allowed again after the window');
+SELECT is((SELECT count(*)::int FROM push_registration_attempts WHERE user_id = :'e'), 1, 'Rows older than the window are purged');
+SELECT is((SELECT (consume_push_registration_attempt(:'e', 2, interval '1 hour')) -> 'allowed'), 'true'::jsonb, 'Custom limit: 2nd allowed');
+SELECT is((SELECT (consume_push_registration_attempt(:'e', 2, interval '1 hour')) -> 'allowed'), 'false'::jsonb, 'Custom limit: 3rd refused');
+
 -- 5. Clients cannot reach the table even with a valid JWT -------------------------------------------
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', json_build_object('sub', :'a', 'role', 'authenticated')::text, true);
@@ -94,11 +136,15 @@ SELECT throws_ok($$SELECT register_push_subscription('00000000-0000-0000-0000-00
 RESET ROLE;
 SET LOCAL ROLE anon;
 SELECT throws_ok($$SELECT * FROM push_subscriptions$$, '42501', NULL, 'anon cannot read rows');
+SELECT throws_ok($$SELECT consume_push_registration_attempt('00000000-0000-0000-0000-0000000000f1')$$, '42501', NULL,
+  'anon cannot consume attempts');
 RESET ROLE;
 
 -- 6. Deleting the user deletes the subscriptions -----------------------------------------------------
 DELETE FROM auth.users WHERE id = :'a';
 SELECT is((SELECT count(*)::int FROM push_subscriptions WHERE user_id = :'a'), 0, 'Subscriptions are removed with the user');
+DELETE FROM auth.users WHERE id = :'e';
+SELECT is((SELECT count(*)::int FROM push_registration_attempts WHERE user_id = :'e'), 0, 'Rate-limit rows are removed with the user');
 
 SELECT * FROM finish();
 ROLLBACK;

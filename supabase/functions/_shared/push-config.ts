@@ -24,6 +24,11 @@ export interface PushSettings {
   mode: PushMode;
   /** OTUGE_PUSH_LIVE_USER_IDS, same grammar as OTUGE_LLM_LIVE_USER_IDS ("ALL" or UUID list). */
   users: LiveUsers;
+  /**
+   * OTUGE_PUSH_TEST_USER_IDS: who may receive developer test sends. UUID list only; "ALL" is invalid.
+   * Separate from `users`, so opening notifications to ALL never adds test targets.
+   */
+  testUsers: TestUsers;
   /** null when any of the three VAPID values is missing or malformed. */
   vapid: VapidKeys | null;
   /** Non-secret reasons the settings are unusable, for one log line. Empty when usable. */
@@ -88,7 +93,9 @@ export function loadPushSettings(
     env("OTUGE_VAPID_SUBJECT"),
   );
   if (users.kind === "invalid") problems.push("push_live_user_ids_invalid");
-  return { mode, users, vapid, problems };
+  // An invalid test list only disables test sends; it is not a problem for normal notifications.
+  const testUsers = parseTestUsers(env("OTUGE_PUSH_TEST_USER_IDS"));
+  return { mode, users, testUsers, vapid, problems };
 }
 
 /**
@@ -118,15 +125,34 @@ export function resolvePushAccess(
 }
 
 /**
- * Developer test sends need the user to be listed by UUID. "ALL" does not authorise test sends, so
- * opening notifications to everyone never turns every account into a test target.
+ * OTUGE_PUSH_TEST_USER_IDS, parsed:
+ *  - none:    unset, empty or blank. Nobody can receive test sends.
+ *  - list:    comma-separated UUIDs.
+ *  - invalid: anything else, including "ALL" / "all" and empty entries. Nobody receives test sends.
  */
-export function isExplicitTestUser(
-  settings: Pick<PushSettings, "users">,
+export type TestUsers =
+  | { kind: "none" }
+  | { kind: "list"; ids: readonly string[] }
+  | { kind: "invalid" };
+
+export function parseTestUsers(raw: string | undefined): TestUsers {
+  const parsed = parseLiveUsers(raw);
+  if (parsed.kind === "list" || parsed.kind === "none") return parsed;
+  return { kind: "invalid" };
+}
+
+/**
+ * A developer test send may target a user only when the user is in OTUGE_PUSH_TEST_USER_IDS and is
+ * also allowed normal notifications (resolvePushAccess === "allowed"). OTUGE_PUSH_LIVE_USER_IDS=ALL
+ * therefore never widens the test targets, and turning notifications off stops test sends too.
+ */
+export function isTestTarget(
+  settings: Pick<PushSettings, "mode" | "users" | "testUsers" | "vapid">,
   userId: string,
 ): boolean {
-  return settings.users.kind === "list" &&
-    settings.users.ids.includes(userId.toLowerCase());
+  return settings.testUsers.kind === "list" &&
+    settings.testUsers.ids.includes(userId.toLowerCase()) &&
+    resolvePushAccess(settings, userId) === "allowed";
 }
 
 const keyPairChecks = new Map<string, Promise<boolean>>();

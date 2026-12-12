@@ -156,16 +156,22 @@ OTUGE_LLM_MODE=mock
 OPENAI_API_KEY=
 OTUGE_DISPATCH_TEST_CLOCK=1
 EOF
-  # Web Push は模擬送信（OTUGE_PUSH_MODE=mock: 暗号化・署名までして通信はしない）。VAPID鍵はこの実行専用に
-  # 毎回生成し、stop で functions.env ごと消す。許可利用者は push_smoke.py が作る固定IDの2人。
+  # Web Push は模擬送信（OTUGE_PUSH_MODE=mock: 暗号化・署名までして通信はしない）。VAPID鍵と内部トークンは
+  # この実行専用に毎回生成し、stop で functions.env ごと消す。許可利用者は push_smoke.py が作る固定IDの架空
+  # ユーザー（通常通知は4人、テスト通知はそのうち1人）。dispatch 用トークンも別の値で設定し、分離を確かめる。
   rm -f "$CI_DIR/vapid.env"
   "${DENO[@]}" run --no-lock --allow-write="$CI_DIR/vapid.env" supabase/scripts/generate-vapid-keys.ts \
     --out "$CI_DIR/vapid.env" >/dev/null
   cat "$CI_DIR/vapid.env" >>"$FUNCTIONS_ENV"
   rm -f "$CI_DIR/vapid.env"
+  {
+    echo "OTUGE_INTERNAL_PUSH_TEST_TOKEN=$("${PY[@]}" -c 'import secrets; print(secrets.token_urlsafe(32))')"
+    echo "OTUGE_INTERNAL_DISPATCH_TOKEN=$("${PY[@]}" -c 'import secrets; print(secrets.token_urlsafe(32))')"
+  } >>"$FUNCTIONS_ENV"
   cat >>"$FUNCTIONS_ENV" <<'EOF'
 OTUGE_PUSH_MODE=mock
-OTUGE_PUSH_LIVE_USER_IDS=0e5c0000-0000-4000-8000-00000000a001,0e5c0000-0000-4000-8000-00000000a002
+OTUGE_PUSH_LIVE_USER_IDS=0e5c0000-0000-4000-8000-00000000a001,0e5c0000-0000-4000-8000-00000000a002,0e5c0000-0000-4000-8000-00000000a003,0e5c0000-0000-4000-8000-00000000a004
+OTUGE_PUSH_TEST_USER_IDS=0e5c0000-0000-4000-8000-00000000a001
 OTUGE_VAPID_SUBJECT=mailto:push-ci@example.test
 EOF
   "${SUPABASE[@]}" functions serve --env-file "$FUNCTIONS_ENV" >"$SERVE_LOG" 2>&1 &

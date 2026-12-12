@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import {
-  isExplicitTestUser,
+  isTestTarget,
   loadPushSettings,
+  parseTestUsers,
   parsePushMode,
   parseVapidKeys,
   resolvePushAccess,
@@ -97,12 +98,46 @@ Deno.test("resolvePushAccess: explicit list, ALL, invalid list and missing keys"
   );
 });
 
-Deno.test("isExplicitTestUser: only users listed by UUID, never through ALL", () => {
-  assert.equal(isExplicitTestUser({ users: { kind: "list", ids: [A] } }, A), true);
-  assert.equal(isExplicitTestUser({ users: { kind: "list", ids: [A] } }, B), false);
-  assert.equal(isExplicitTestUser({ users: { kind: "all" } }, A), false);
-  assert.equal(isExplicitTestUser({ users: { kind: "none" } }, A), false);
-  assert.equal(isExplicitTestUser({ users: { kind: "invalid" } }, A), false);
+Deno.test("parseTestUsers: UUID list only; ALL, empty entries and junk are invalid", () => {
+  assert.deepEqual(parseTestUsers(undefined), { kind: "none" });
+  assert.deepEqual(parseTestUsers(" "), { kind: "none" });
+  assert.deepEqual(parseTestUsers(`${A}, ${B.toUpperCase()}`), { kind: "list", ids: [A, B] });
+  for (const bad of ["ALL", "all", `ALL,${A}`, `${A},`, "x"]) {
+    assert.deepEqual(parseTestUsers(bad), { kind: "invalid" }, bad);
+  }
+});
+
+Deno.test("isTestTarget: needs the test list AND normal access; LIVE=ALL never widens it", async () => {
+  const keys = await generateVapidKeys();
+  const settings = (values: Record<string, string>) =>
+    loadPushSettings(envOf({
+      OTUGE_VAPID_PUBLIC_KEY: keys.publicKey,
+      OTUGE_VAPID_PRIVATE_KEY: keys.privateKey,
+      OTUGE_VAPID_SUBJECT: keys.subject,
+      OTUGE_PUSH_MODE: "live",
+      ...values,
+    }));
+  // Normal notifications for everyone, test list with A only: B is not a test target.
+  const all = settings({ OTUGE_PUSH_LIVE_USER_IDS: "ALL", OTUGE_PUSH_TEST_USER_IDS: A });
+  assert.equal(resolvePushAccess(all, B), "allowed");
+  assert.equal(isTestTarget(all, A), true);
+  assert.equal(isTestTarget(all, B), false);
+  // Unset, empty, ALL or invalid test list: nobody.
+  for (const testIds of [undefined, "", "ALL", "all", `${A},`]) {
+    const s = settings({
+      OTUGE_PUSH_LIVE_USER_IDS: "ALL",
+      ...(testIds === undefined ? {} : { OTUGE_PUSH_TEST_USER_IDS: testIds }),
+    });
+    assert.equal(isTestTarget(s, A), false, String(testIds));
+    assert.equal(resolvePushAccess(s, A), "allowed", "the test list never affects normal access");
+  }
+  // In the test list but not allowed normal notifications, or notifications off: not a target.
+  assert.equal(isTestTarget(settings({ OTUGE_PUSH_LIVE_USER_IDS: B, OTUGE_PUSH_TEST_USER_IDS: A }), A), false);
+  assert.equal(
+    isTestTarget(settings({ OTUGE_PUSH_MODE: "off", OTUGE_PUSH_LIVE_USER_IDS: A, OTUGE_PUSH_TEST_USER_IDS: A }), A),
+    false,
+  );
+  assert.equal(isTestTarget(settings({ OTUGE_PUSH_LIVE_USER_IDS: A, OTUGE_PUSH_TEST_USER_IDS: A }), A), true);
 });
 
 Deno.test("verifyVapidKeyPair / usablePushSettings: a mismatched pair is unusable and the log has no key", async () => {

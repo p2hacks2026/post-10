@@ -75,10 +75,10 @@
 
 ### Web Push 通知の基盤（#9 Phase 1、PR作成時点ではDraft）
 
-- `0010_push_subscriptions.sql`（購読テーブル・登録関数）、`otuge-api` の `GET /push/config`・`POST /push/subscriptions`・`POST /push/subscriptions/status`・`DELETE /push/subscriptions/{id}`、開発者用テスト送信の新関数 `otuge-push-test` を追加した。送信は `@block65/webcrypto-web-push@2.0.0`（RFC 8291・VAPID）。既存の日次処理は変更していない。
-- 既定は無効（`OTUGE_PUSH_MODE` 未設定）。テスト利用者を `OTUGE_PUSH_LIVE_USER_IDS` で限定して有効にする。
+- `0010_push_subscriptions.sql`（購読テーブル・登録関数・登録のレート制限）、`otuge-api` の `GET /push/config`・`POST /push/subscriptions`・`POST /push/subscriptions/status`・`DELETE /push/subscriptions/{id}`、開発者用テスト送信の新関数 `otuge-push-test` を追加した。送信は `@block65/webcrypto-web-push@2.0.0`（RFC 8291・VAPID）。既存の日次処理は変更していない。
+- 既定は無効（`OTUGE_PUSH_MODE` 未設定）。通常の通知は `OTUGE_PUSH_LIVE_USER_IDS`、テスト通知は `OTUGE_PUSH_TEST_USER_IDS`（UUIDのみ）で限定して有効にする。1人3端末、登録は60秒10回まで。テスト送信は専用トークン `OTUGE_INTERNAL_PUSH_TEST_TOKEN` で認証し、既定は送らない確認だけ。
 - 検証: Deno単体テスト、pgTAP、ローカルEdge Runtimeでの結合テスト（`push_smoke.py`、模擬送信）。実際のPushサービスへの送信・実機受信・クラウド反映は未実施。
-- 反映手順・VAPID鍵の作り方・実機検証・緊急停止・Phase 2の方針・FEへの引き継ぎは [Web Push](../../docs/web-push.md)。反映は `0010` → `otuge-api`・`otuge-push-test` → Secretsの順。
+- 反映手順・VAPID鍵の作り方・実機検証・緊急停止・Phase 2の方針・FEへの引き継ぎは [Web Push](../../docs/web-push.md)。反映は `0010` → `otuge-api`・`otuge-push-test` → Secrets（VAPID 3項目・テスト用トークン → 対象者の2リスト → 最後に `OTUGE_PUSH_MODE`）の順。`otuge-dispatch` は内部認証を共通部品に移しただけで判定は同じ。
 
 ### 実装と仕様の食い違い（要対応）
 

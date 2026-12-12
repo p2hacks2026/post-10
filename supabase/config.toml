@@ -430,8 +430,9 @@ entrypoint = "./functions/otuge-dispatch/index.ts"
 
 [functions.otuge-push-test]
 enabled = true
-# Developer-only Web Push reception test. The handler accepts only the service role key and sends the
-# fixed test message to one user listed by UUID in OTUGE_PUSH_LIVE_USER_IDS.
+# Developer-only Web Push reception test. The handler accepts only OTUGE_INTERNAL_PUSH_TEST_TOKEN (never
+# the service role key), dry-runs by default, and sends the fixed test message to one subscription of a
+# user listed in OTUGE_PUSH_TEST_USER_IDS.
 verify_jwt = false
 entrypoint = "./functions/otuge-push-test/index.ts"
 
