@@ -25,8 +25,10 @@ CREATE TABLE public.push_subscriptions (
   p256dh text NOT NULL,
   auth text NOT NULL,
   expiration_time timestamptz,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
+  -- clock_timestamp(), not now(): the per-user limit drops the least recently registered row, and
+  -- several registrations inside one transaction must still have a strict order.
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT push_subscriptions_endpoint_key UNIQUE (endpoint),
   CONSTRAINT push_subscriptions_endpoint_format
     CHECK (char_length(endpoint) BETWEEN 9 AND 2048 AND endpoint LIKE 'https://%'),
@@ -40,10 +42,7 @@ COMMENT ON TABLE public.push_subscriptions IS
 CREATE INDEX push_subscriptions_user_id_idx
   ON public.push_subscriptions (user_id, updated_at);
 
-CREATE TRIGGER push_subscriptions_set_updated_at
-  BEFORE UPDATE ON public.push_subscriptions
-  FOR EACH ROW
-  EXECUTE FUNCTION public.set_updated_at();
+-- No set_updated_at trigger (it uses now()); register_push_subscription sets updated_at itself.
 
 CREATE FUNCTION public.push_subscriptions_enforce_owner()
 RETURNS trigger
@@ -106,7 +105,7 @@ BEGIN
     SET p256dh = EXCLUDED.p256dh,
         auth = EXCLUDED.auth,
         expiration_time = EXCLUDED.expiration_time,
-        updated_at = now()
+        updated_at = clock_timestamp()
     WHERE ps.user_id = EXCLUDED.user_id
   RETURNING ps.id, (ps.xmax = 0) INTO v_id, v_created;
 

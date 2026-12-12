@@ -91,7 +91,7 @@ otuge-api  /push/*  ── 保存 ──▶ push_subscriptions ◀── 読む 
 - **権限**: RLSを有効にし、ポリシーは作らない。`anon`・`authenticated` からはテーブルも関数も使えない（Data APIから直接操作できない）。読み書きは `service_role`（Edge Functions）だけ。
 - **保存しないもの**: User-Agent、IPアドレス、端末名、通知文面。
 - インデックス: `endpoint`（一意）、`(user_id, updated_at)`。
-- 既存のテーブル・関数・行は変更しない。番号は、Draft PR #71 が `0009` を使っているため `0010` にした。
+- 既存のテーブル・関数・行は変更しない。番号は `0009`（PR #71）の次の `0010`。
 
 ## 5. 環境変数と機能の切り替え
 
@@ -149,7 +149,7 @@ otuge-api  /push/*  ── 保存 ──▶ push_subscriptions ◀── 読む 
 マージしただけではクラウドは変わらない。順序を守れば、途中の状態でも既存機能は壊れない。
 
 1. **マイグレーション `0010` を適用する**（`npx supabase migration list --linked` で履歴を確認してから `supabase db push`、または SQL Editor）。テーブルと関数を追加するだけで既存の行は変えない。
-   - `0009`（PR #71）が未適用のまま `0010` を先に適用すると、後から `0009` を流すときに `supabase db push --include-all` が必要になる。可能なら番号順に適用する。
+   - `0009_avatar_upload_limit.sql`（PR #71、マージ済み）が未適用なら、先に `0009` を適用する（番号順）。`0010` を先に流すと、後から `0009` を流すときに `supabase db push --include-all` が必要になる。`0010` は `0009` に依存しない。
 2. **Edge Functions をデプロイする**: `otuge-api`（`/push/*` を追加）と新しい `otuge-push-test`。`OTUGE_PUSH_MODE` が未設定なので、この時点では誰も登録できず、何も送られない。
    - `0010` より先に `otuge-api` をデプロイすると、`/push/subscriptions*` だけが `503` になる（既存APIは影響なし）。
 3. **VAPIDの3項目を登録する**（6章）。まだ `off` のまま。
