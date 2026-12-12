@@ -921,7 +921,7 @@ export async function preprocess(
   fileName = null,
   savePly = false,
   hints = null,
-  { exportOnly = false, fitArms = false, onPoseDiagnostic, onStage, onGpuDiagnostic, onValidate, poseModelType = 'full', poseInputHeight = 720, poseConfigURL = './config/vroid-pose.json' } = {},
+  { exportOnly = false, fitArms = false, compactGvrm = true, onPoseDiagnostic, onStage, onGpuDiagnostic, onValidate, poseModelType = 'full', poseInputHeight = 720, poseConfigURL = './config/vroid-pose.json' } = {},
 ) {
   let gs,
     character,
@@ -1788,6 +1788,7 @@ export async function preprocess(
             await gs.viewer.dispose();
             gs = null;
           } : undefined,
+          { compactGvrm },
         );
         // Export callers can reopen the result in the viewer when needed.
         if (exportOnly) {
@@ -1870,7 +1871,7 @@ export async function preprocess(
         fileName,
         savePly,
         hints,
-        { exportOnly, fitArms, onPoseDiagnostic, onStage, onGpuDiagnostic, onValidate, poseModelType, poseInputHeight, poseConfigURL },
+        { exportOnly, fitArms, compactGvrm, onPoseDiagnostic, onStage, onGpuDiagnostic, onValidate, poseModelType, poseInputHeight, poseConfigURL },
       );
       return promise1;
     }

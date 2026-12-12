@@ -45,35 +45,11 @@ export class PLYParser {
       arrayBuffer = await response.arrayBuffer();
     }
     const data = new DataView(arrayBuffer);
-    let offset = 0;
-    let headerText = '';
-    while (true) {
-      const byte = data.getUint8(offset++);
-      headerText += String.fromCharCode(byte);
-      if (headerText.includes('end_header\n')) break;
-    }
-
-    const headerLines = headerText.split('\n');
-    this.header = headerLines.filter(line => line.trim() !== '');
-    
-    let format = 'binary_little_endian';
-    for (const line of this.header) {
-      if (line.startsWith('format')) {
-        format = line.split(' ')[1];
-      } else if (line.startsWith('element vertex')) {
-        this.vertexCount = parseInt(line.split(' ')[2]);
-      } else if (line.startsWith('property')) {
-        const parts = line.split(' ');
-        this.properties.push({
-          type: parts[1],
-          name: parts[2]
-        });
-      }
-    }
-
-    const vertexSize = this.properties.reduce((size, prop) => {
-      return size + this.propertyTypes.get(prop.type);
-    }, 0);
+    const { header, bodyOffset, vertexCount, properties, vertexSize } = this.readHeader(arrayBuffer);
+    this.header = header;
+    this.vertexCount = vertexCount;
+    this.properties = properties;
+    let offset = bodyOffset;
 
     const vertices = [];
     let propertyOffset = 0;
@@ -117,6 +93,62 @@ export class PLYParser {
       vertexCount: this.vertexCount,
       vertexSize: vertexSize
     };
+  }
+
+  readHeader(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const decoder = new TextDecoder();
+    const header = [];
+    let start = 0;
+    let format;
+    let vertexCount;
+    let element;
+    let hasOtherElements = false;
+    const properties = [];
+    while (start < bytes.length) {
+      const end = bytes.indexOf(10, start);
+      if (end === -1) break;
+      const line = decoder.decode(bytes.subarray(start, end)).trim();
+      start = end + 1;
+      if (!line) continue;
+      header.push(line);
+      const [keyword, name, value] = line.split(/\s+/);
+      if (keyword === 'end_header') {
+        const vertexSize = properties.reduce((size, property) => size + this.propertyTypes.get(property.type), 0);
+        return { header, bodyOffset: start, format, vertexCount, vertexSize, properties, hasOtherElements };
+      }
+      if (keyword === 'format') format = name;
+      if (keyword === 'element') {
+        element = name;
+        if (element === 'vertex') vertexCount = Number(value);
+        else if (Number(value) !== 0) hasOtherElements = true;
+      }
+      if (keyword === 'property' && element === 'vertex') properties.push({ type: name, name: value });
+    }
+    throw new Error('PLY ヘッダーに end_header が見つからない。');
+  }
+
+  selectVertexRows(buffer, indices, expectedCount) {
+    const { format, hasOtherElements, header, bodyOffset, vertexCount, vertexSize } = this.readHeader(buffer);
+    // Other elements can reference vertex indices, so only compact fixed-width splat data.
+    if (format !== 'binary_little_endian' || hasOtherElements || !Number.isSafeInteger(vertexSize) || vertexSize <= 0) {
+      return buffer;
+    }
+    const vertexDataEnd = bodyOffset + vertexCount * vertexSize;
+    if (vertexCount !== expectedCount || vertexDataEnd > buffer.byteLength) {
+      throw new Error('PLY と点の割り当てデータの件数が一致しない。');
+    }
+    if (vertexDataEnd < buffer.byteLength) return buffer;
+    const filteredHeader = header.map(line => /^element\s+vertex\s/.test(line) ? `element vertex ${indices.length}` : line);
+    const headerBytes = new TextEncoder().encode(filteredHeader.join('\n') + '\n');
+    const result = new Uint8Array(headerBytes.length + indices.length * vertexSize);
+    const bytes = new Uint8Array(buffer);
+    result.set(headerBytes);
+    for (let i = 0; i < indices.length; i++) {
+      const offset = bodyOffset + indices[i] * vertexSize;
+      result.set(bytes.subarray(offset, offset + vertexSize), headerBytes.length + i * vertexSize);
+    }
+    return result.buffer;
   }
 
   createPLYFile(header, vertices, vertexSize) {
