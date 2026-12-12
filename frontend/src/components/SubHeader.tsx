@@ -1,7 +1,5 @@
 import arrowDark from '../assets/figma/arrow-dark.svg'
 import arrowLight from '../assets/figma/arrow-light.svg'
-import ruleOnDark from '../assets/figma/subheader-rule-on-dark.svg'
-import ruleOnLight from '../assets/figma/subheader-rule-on-light.svg'
 import { AppLink } from './AppLink'
 import { useOnDark } from './theme'
 import './SubHeader.css'
@@ -19,7 +17,7 @@ export function SubHeader({ title, backTo }: { title: string; backTo: string }) 
         </AppLink>
         <h1>{title}</h1>
       </div>
-      <img className="sub-header__rule" src={onDark ? ruleOnDark : ruleOnLight} width={402} height={0.5} alt="" />
+      <span className={`hairline sub-header__rule${onDark ? ' hairline--on-dark' : ''}`} aria-hidden="true" />
     </>
   )
 }

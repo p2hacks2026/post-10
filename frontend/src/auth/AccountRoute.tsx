@@ -62,7 +62,7 @@ function AccountScreen({ screen }: { screen: Screen }) {
   }
 
   if (!api) return <p role="alert">接続設定を確認してください。</p>
-  if (data.state === 'loading') return <p role="status">読み込み中…</p>
+  if (data.state === 'loading') return <p className="screen-status" role="status">読み込み中…</p>
   if (data.state === 'error') {
     return data.unauthenticated
       ? <><p role="alert">ログインが必要です。</p><AppLink to="/login">ログインへ</AppLink></>

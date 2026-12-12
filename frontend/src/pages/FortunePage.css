@@ -9,8 +9,8 @@
   text-align: center;
   overflow: hidden;
   position: relative;
-  /* 本文の領域の高さ（13px・行間1.5で3行＋下余白8px）。保存ボタンの位置を状態によらずそろえる */
-  --fortune-text-height: calc(13px * 1.5 * 3 + 8px);
+  /* 本文の領域の高さ（14px・行間1.6で3行＋下余白16px）。保存ボタンの位置を状態によらずそろえる */
+  --fortune-text-height: calc(14px * 1.6 * 3 + 16px);
 }
 .fortune > * { position: relative; }
 
@@ -21,14 +21,13 @@
   width: 100%;
   height: 100%;
 }
-/* 画面上端から本文までの空き。Figma 33:774 でヘッダー下端から本文まで573px（402px幅）。
-   glb では VIEW_WIDTH 0.462 : (チェキ下端0.3486（z 0.1863＋1.77°傾けた半分の高さ0.1623）＋本文までの70px相当0.08 − VIEW_TOP) と同じ比 */
-.fortune-stage { position: relative; aspect-ratio: 402 / 573; }
+/* 402px幅で台紙中心362px＋半高107px＋傾きと余白約41px */
+.fortune-stage { position: relative; aspect-ratio: 402 / 510; }
 /* チェキがないとき。Figma で文言はヘッダー下端から329px */
 .fortune-stage[data-short] { aspect-ratio: 462 / 378; }
 /* 生成中・公開待ち・生成失敗：チェキのステージと本文の分の高さをとり、保存ボタンを公開済みと同じ位置に置く */
 .fortune-top[data-align-save] {
-  aspect-ratio: 402 / 573;
+  aspect-ratio: 402 / 510;
   margin-bottom: var(--fortune-text-height);
 }
 
@@ -60,20 +59,23 @@
 }
 
 .fortune-cheki {
-  width: 174px;
-  height: 277px;
-  margin: 56px auto 48px;
-  padding: 19px 13px 0;
-  box-sizing: border-box;
+  position: relative;
+  width: 43.29%; /* GLB 幅 0.2 / VIEW_WIDTH 0.462 */
+  aspect-ratio: 88 / 108;
+  margin: 44px auto 36px;
   rotate: 1.77deg;
-  background: linear-gradient(168.58deg, #d9d9d9 5.63%, #c9c9c9 58.92%, #bfbfbf 76.23%, #a9a9a9 97.99%);
+  background: #faf9f6;
   box-shadow: 0 2px 4px rgb(0 0 0 / 0.25);
 }
 /* シェーダー（Moving gradient）の3色を静止グラデーションにしたもの */
 .fortune-photo {
   display: grid;
   place-items: center;
-  height: 200px;
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 6.25% auto 0; /* 5.5 / 88 */
+  width: 87.5%;
+  aspect-ratio: 77 / 79;
   background: linear-gradient(160deg, #ffe99e, #8178ff 50%, #ff009b);
   box-shadow: inset 0 1px 1.5px rgb(0 0 0 / 0.2);
 }
@@ -82,22 +84,26 @@
 .fortune-photo img {
   width: 100%;
   height: 100%;
+  position: absolute;
+  inset: 0;
   object-fit: contain;
+  background: #444;
 }
 
 /* 本文が2行でも3行でも、下の保存ボタンの位置が変わらないように高さを確保する */
-.fortune-text { min-height: var(--fortune-text-height); transition: opacity 1.5s; }
+.fortune-text { box-sizing: border-box; padding-bottom: 16px; min-height: var(--fortune-text-height); transition: opacity 1.5s; }
 .fortune-text[data-hidden] { opacity: 0; }
 
 .fortune-body {
   max-width: 354px;
-  margin: 0 auto 8px;
+  margin: 0 auto;
   padding: 0 24px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
-  line-height: 1.5;
+  line-height: 1.6;
   letter-spacing: -0.02em;
   white-space: pre-wrap;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
@@ -177,15 +183,18 @@
 }
 .fortune-photo-retry .fortune-button {
   display: inline-flex;
+  min-width: min(120px, 32vw);
+  padding: 0 8px;
   align-items: center;
   justify-content: center;
   gap: 4px;
   margin: 0;
 }
-/* 3D表示: glb の最終ポーズの写真面の中心（z≈0.1653、1.77°傾きで x が約0.6px右）に置く。ステージに対する割合 */
+/* 3D表示: glb の最終ポーズの写真面の中心（z≈0.1658、1.77°傾きで x が約0.6px右）に置く。ステージに対する割合 */
 .fortune-stage > .fortune-photo-retry {
   position: absolute;
-  top: 60%;
+  width: 37.88%;
+  top: 67.5%;
   left: 50.14%;
   translate: -50% -50%;
   rotate: 1.77deg;

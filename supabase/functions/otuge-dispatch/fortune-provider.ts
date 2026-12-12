@@ -1,4 +1,5 @@
 import type { LlmMode } from "../_shared/config.ts";
+import { loggableModel, logLlmEvent } from "./llm-log.ts";
 
 export type SlotKind = "initial" | "daily";
 export type LlmErrorCode =
@@ -215,11 +216,51 @@ export function buildFortuneRequestInput(
   };
 }
 
+/**
+ * What happened on the wire, for the structured log only (llm-log.ts). Never holds request or
+ * response content. Token counts are present only when the API reported them.
+ */
+export interface LlmTelemetry {
+  /** An HTTP request to OpenAI was started. */
+  sent: boolean;
+  durationMs?: number;
+  httpStatus?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+export interface ObservedFortune {
+  result: FortuneResult | null;
+  telemetry: LlmTelemetry;
+}
+
+function readUsage(value: unknown, telemetry: LlmTelemetry): void {
+  const usage = asRecord(asRecord(value)?.usage);
+  const tokens = (n: unknown) =>
+    typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : undefined;
+  const input = tokens(usage?.input_tokens);
+  const output = tokens(usage?.output_tokens);
+  if (input !== undefined) telemetry.inputTokens = input;
+  if (output !== undefined) telemetry.outputTokens = output;
+}
+
 export async function generateFortune(
   input: FortuneInput,
   options: ProviderOptions,
 ): Promise<FortuneResult | null> {
-  if (!input.consentValid) return null;
+  return (await generateFortuneWithTelemetry(input, options)).result;
+}
+
+/**
+ * generateFortune plus what happened on the wire. Only generateFortuneForUser may call this.
+ */
+export async function generateFortuneWithTelemetry(
+  input: FortuneInput,
+  options: ProviderOptions,
+): Promise<ObservedFortune> {
+  const telemetry: LlmTelemetry = { sent: false };
+  const done = (result: FortuneResult | null): ObservedFortune => ({ result, telemetry });
+  if (!input.consentValid) return done(null);
 
   if (options.mode === "mock") {
     const hour = Number(input.targetTime.slice(0, 2)) || 0;
@@ -229,26 +270,26 @@ export async function generateFortune(
       (input.profile.occupation.length + input.profile.about.length +
         input.poseDescription.length + input.draftBody.length) %
       group.bodies.length;
-    return {
+    return done({
       body: group.bodies[choice],
       bodySource: "llm",
       llmErrorCode: null,
-    };
+    });
   }
 
-  const fallback = (errorCode: LlmErrorCode): FortuneResult => {
+  const fallback = (errorCode: LlmErrorCode): ObservedFortune => {
     console.error(JSON.stringify({
       tag: "[OTUGE_ALERT]",
       event: "llm_fallback",
       slotKind: input.slotKind,
       errorCode,
-      model: options.model,
+      model: loggableModel(options.model),
     }));
-    return {
+    return done({
       body: input.draftBody,
       bodySource: "fallback_draft",
       llmErrorCode: errorCode,
-    };
+    });
   };
 
   const apiKey = options.apiKey?.trim();
@@ -260,6 +301,18 @@ export async function generateFortune(
   const signal = AbortSignal.timeout(
     options.timeoutMs ?? TIMEOUT_MS[input.slotKind],
   );
+  // Logged before the request so an attempt is visible even if the run dies mid-request.
+  logLlmEvent({
+    event: "llm_live_attempt",
+    slotKind: input.slotKind,
+    route: "live",
+    model: options.model,
+  });
+  telemetry.sent = true;
+  const started = performance.now();
+  const stopClock = () => {
+    telemetry.durationMs = Math.max(0, Math.round(performance.now() - started));
+  };
   let response: Response;
   try {
     response = await (options.fetcher ?? fetch)(
@@ -301,10 +354,13 @@ export async function generateFortune(
       },
     );
   } catch {
+    stopClock();
     return fallback(signal.aborted ? "timeout" : "upstream");
   }
 
   if (!response.ok) {
+    stopClock();
+    telemetry.httpStatus = response.status;
     // Discard the error body, which may echo request data.
     void response.body?.cancel().catch(() => {});
     if (response.status === 401 || response.status === 403) {
@@ -314,12 +370,22 @@ export async function generateFortune(
     return fallback("upstream");
   }
 
+  let payload: unknown;
   try {
-    const body = readFortune(await response.json());
-    return body
-      ? { body, bodySource: "llm", llmErrorCode: null }
-      : fallback("invalid_output");
+    payload = await response.json();
   } catch {
+    stopClock();
     return fallback(signal.aborted ? "timeout" : "invalid_output");
   }
+  stopClock();
+  readUsage(payload, telemetry);
+  let body: string | undefined;
+  try {
+    body = readFortune(payload);
+  } catch {
+    body = undefined;
+  }
+  return body
+    ? done({ body, bodySource: "llm", llmErrorCode: null })
+    : fallback("invalid_output");
 }

@@ -1,9 +1,11 @@
-import { type OtugeConfig, resolveLlmRoute } from "../_shared/config.ts";
+import { type LlmRoute, type OtugeConfig, resolveLlmRoute } from "../_shared/config.ts";
 import {
   type FortuneInput,
   type FortuneResult,
-  generateFortune,
+  generateFortuneWithTelemetry,
+  type ObservedFortune,
 } from "./fortune-provider.ts";
+import { type LlmLogResult, logLlmEvent } from "./llm-log.ts";
 
 export interface GenerateForUserContext {
   llm: OtugeConfig["llm"];
@@ -13,6 +15,8 @@ export interface GenerateForUserContext {
   apiKey?: string;
   /** Test seam for the HTTP call; defaults to the global fetch. */
   fetcher?: typeof fetch;
+  /** Test seam; defaults to the adapter's per-slot timeout (initial 8 s, daily 15 s). */
+  timeoutMs?: number;
 }
 
 /**
@@ -26,9 +30,13 @@ export async function generateFortuneForUser(
   input: FortuneInput,
   ctx: GenerateForUserContext,
 ): Promise<FortuneResult | null> {
-  if (!input.consentValid) return null;
-
   const route = resolveLlmRoute(ctx.llm, ctx.userId);
+  if (!input.consentValid) {
+    logGeneration(input, route, ctx, { result: null, telemetry: { sent: false } });
+    return null;
+  }
+
+  let observed: ObservedFortune;
   if (route === "misconfigured") {
     // Never widen access on a bad setting: no request, draft fallback ("configuration") + alert.
     console.error(JSON.stringify({
@@ -36,17 +44,48 @@ export async function generateFortuneForUser(
       event: "llm_live_users_invalid",
       slotKind: input.slotKind,
     }));
-    return generateFortune(input, {
+    observed = await generateFortuneWithTelemetry(input, {
       mode: "live",
       model: ctx.llm.model,
       apiKey: undefined,
       fetcher: ctx.fetcher,
+      timeoutMs: ctx.timeoutMs,
+    });
+  } else {
+    observed = await generateFortuneWithTelemetry(input, {
+      mode: route,
+      model: ctx.llm.model,
+      apiKey: route === "live" ? ctx.apiKey : undefined,
+      fetcher: ctx.fetcher,
+      timeoutMs: ctx.timeoutMs,
     });
   }
-  return generateFortune(input, {
-    mode: route,
-    model: ctx.llm.model,
-    apiKey: route === "live" ? ctx.apiKey : undefined,
-    fetcher: ctx.fetcher,
+  logGeneration(input, route, ctx, observed);
+  return observed.result;
+}
+
+/** One [OTUGE_LLM] "llm_generation" line per generation (no user id, input or body). */
+function logGeneration(
+  input: FortuneInput,
+  route: LlmRoute,
+  ctx: GenerateForUserContext,
+  { result, telemetry }: ObservedFortune,
+): void {
+  let outcome: LlmLogResult;
+  if (!result) outcome = "consent_invalid";
+  else if (result.bodySource === "fallback_draft") outcome = "fallback_draft";
+  else outcome = route === "live" ? "live_accepted" : "mock_generated";
+  logLlmEvent({
+    event: "llm_generation",
+    slotKind: input.slotKind,
+    route,
+    result: outcome,
+    ...(route === "mock" ? {} : { model: ctx.llm.model }),
+    sent: telemetry.sent,
+    durationMs: telemetry.durationMs,
+    errorCode: result?.llmErrorCode ?? undefined,
+    httpStatus: telemetry.httpStatus,
+    inputTokens: telemetry.inputTokens,
+    outputTokens: telemetry.outputTokens,
   });
 }

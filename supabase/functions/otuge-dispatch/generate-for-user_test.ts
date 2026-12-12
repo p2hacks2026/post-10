@@ -153,6 +153,7 @@ Deno.test("generation code calls the adapter only through generateFortuneForUser
     if (!entry.isFile || !entry.name.endsWith(".ts") || entry.name.endsWith("_test.ts")) continue;
     if (allowed.has(entry.name)) continue;
     const source = await Deno.readTextFile(new URL(entry.name, dir));
-    assert.doesNotMatch(source, /\bgenerateFortune\s*\(/, entry.name);
+    // Covers generateFortune and generateFortuneWithTelemetry, not generateFortuneForUser.
+    assert.doesNotMatch(source, /\bgenerateFortune(?!ForUser\b)\w*\s*\(/, entry.name);
   }
 });

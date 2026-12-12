@@ -18,6 +18,27 @@
 
 body { margin: 0; }
 img { display: block; }
+
+/* Figma 0.5px rules (Vector 3 / Vector 5). Drawn as a border, because Safari on iPhone
+   does not paint the 0.5px-tall SVG images used before (Issue #55). */
+.hairline {
+  display: block;
+  flex-shrink: 0;
+  width: 100%;
+  height: 0;
+  border-top: 0.5px solid var(--color-ink);
+}
+.hairline--on-dark { border-top-color: var(--color-paper); }
+
+/* Loading text in the middle of the screen (Issue #55). */
+.screen-status {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  pointer-events: none;
+}
 button, summary { font: inherit; }
 
 .card-placeholder {
