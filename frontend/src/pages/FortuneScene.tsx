@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { frame as paper, photo as photoSize, photoCenterY, pixelsPerMm, drawStoredPhoto } from '../avatar/cheki'
 
 const MODEL_URL = '/models/polaroidAnimation.glb'
@@ -27,6 +28,37 @@ function photoTexture(texture: THREE.Texture) {
 }
 
 export type SceneMode = 'idle' | 'play' | 'done'
+
+// 写真面の内側に落ちる小さな影（台紙の窓の段差）。上からの光を想定して下へ少しずらす
+function innerShadowTexture() {
+  const scale = pixelsPerMm
+  const canvas = document.createElement('canvas')
+  canvas.width = photoSize.width * scale
+  canvas.height = photoSize.height * scale
+  const ctx = canvas.getContext('2d')!
+  const { width, height } = canvas
+  const margin = 10 * scale
+  ctx.beginPath()
+  ctx.rect(-margin, -margin, width + margin * 2, height + margin * 2)
+  ctx.rect(0, 0, width, height)
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.35)'
+  ctx.shadowBlur = 1.2 * scale
+  ctx.shadowOffsetY = 0.4 * scale
+  ctx.fillStyle = '#000'
+  // 窓の外側を塗り、その影だけを窓の内側に残す
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(0, 0, width, height)
+  ctx.clip()
+  ctx.beginPath()
+  ctx.rect(-margin, -margin, width + margin * 2, height + margin * 2)
+  ctx.rect(0, 0, width, height)
+  ctx.fill('evenodd')
+  ctx.restore()
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  return texture
+}
 
 function gradientTexture() {
   const canvas = document.createElement('canvas')
@@ -108,7 +140,8 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
     const observer = new ResizeObserver(resize)
     observer.observe(canvas)
 
-    new GLTFLoader().load(MODEL_URL, gltf => {
+    // The .glb is compressed with EXT_meshopt_compression (glTF-Transform, Issue #64).
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(MODEL_URL, gltf => {
       if (disposed) return
       callbacks.current.onReady()
       // ライティングは各テクスチャに焼き込み済みなので、ライトなしでそのまま表示する
@@ -119,19 +152,33 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
           baked.dispose()
         }
       })
+      // アニメーションは Plane.001 に付く。形状は Plane.001 自身か、その子のメッシュ（圧縮版の .glb）
       const cheki = gltf.scene.getObjectByName('Plane001') ?? gltf.scene.getObjectByName('Plane.001')
+      // 床（Plane）は背景として先に描き、奥行きを書き込まない。反った台紙の端が床面より低くても隠れないようにする（Issue #64）。
+      // チェキを隠すのはカメラ本体だけなので、カメラとの前後関係はそのまま
+      const floor = gltf.scene.getObjectByName('Plane')
+      if (floor instanceof THREE.Mesh) {
+        floor.renderOrder = -1
+        ;(floor.material as THREE.MeshBasicMaterial).depthWrite = false
+      }
+      let paperMesh: THREE.Mesh | undefined
+      cheki?.traverse(object => { if (!paperMesh && object instanceof THREE.Mesh) paperMesh = object })
       scene.add(gltf.scene)
-      if (!(cheki instanceof THREE.Mesh)) {
+      if (!cheki || !paperMesh) {
         callbacks.current.onError()
         return
       }
-      // キーフレームと紙の反りを残し、旧写真面が焼き込まれたテクスチャを外す。
-      cheki.geometry.computeBoundingBox()
-      const depth = cheki.geometry.boundingBox.getSize(new THREE.Vector3()).z
-      cheki.geometry.scale(1, 1, paper.height * UNIT / depth)
-      cheki.material.map?.dispose()
-      cheki.material.map = null
-      cheki.material.color.set('#faf9f6')
+      // キーフレームと紙の反りを残す。台紙の縦横比が 88:108 でなければ奥行きだけ補正する
+      const geometry = paperMesh.geometry
+      geometry.computeBoundingBox()
+      const size = geometry.boundingBox!.getSize(new THREE.Vector3())
+      const stretch = paper.height / paper.width * size.x / size.z
+      if (Math.abs(stretch - 1) > 0.01) geometry.scale(1, 1, stretch)
+      // 台紙の色は保存画像・静止チェキと同じ #faf9f6 にそろえ、焼き込まれた写真面は外す
+      const paperMaterial = paperMesh.material as THREE.MeshBasicMaterial
+      paperMaterial.map?.dispose()
+      paperMaterial.map = null
+      paperMaterial.color.set('#faf9f6')
       const surface = new THREE.PlaneGeometry(photoSize.width * UNIT, photoSize.height * UNIT)
       const dark = new THREE.Mesh(surface, new THREE.MeshBasicMaterial({ color: '#444' }))
       dark.rotation.x = -Math.PI / 2
@@ -139,6 +186,12 @@ export function FortuneScene({ mode, photo, failed, capture, onDevelop, onDevelo
       const photoMesh = new THREE.Mesh(surface, material)
       photoMesh.position.z = 0.0001
       dark.add(photoMesh)
+      // 写真面の小さなインナーシャドウ。現像前から窓の段差として見せ、保存画像にも入る
+      const shadow = new THREE.Mesh(surface, new THREE.MeshBasicMaterial({
+        map: innerShadowTexture(), transparent: true, depthWrite: false
+      }))
+      shadow.position.z = 0.0002
+      dark.add(shadow)
       cheki.add(dark)
       capture.current = () => captureCheki(renderer, camera, scene, gltf.scene, cheki)
 

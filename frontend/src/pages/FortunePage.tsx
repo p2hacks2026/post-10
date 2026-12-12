@@ -225,6 +225,8 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
           onPhotoError={url => updatePhotoStatus(url, 'failed')}
         /></Suspense>
       )}
+      {/* 差し込む光。グレーは影、明るい帯は光として、3D表示の上に重ねる */}
+      {fortune && !sceneFailed && <div className="fortune-light" aria-hidden="true" />}
       {/* 生成中・公開待ち・生成失敗では、この領域の高さを公開済みのチェキと本文の分にそろえ、保存ボタンを同じ位置に置く */}
       <div className="fortune-top" data-align-save={(!stopped && !fortune && !sceneFailed) || undefined}>
         {sceneFailed ? (
