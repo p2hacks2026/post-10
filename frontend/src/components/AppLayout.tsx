@@ -1,12 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import { useRuntime } from '../api/runtime'
-import footerRuleOnDark from '../assets/figma/footer-rule-on-dark.svg'
-import footerRuleOnLight from '../assets/figma/footer-rule-on-light.svg'
 import logoDark from '../assets/figma/logo-dark.svg'
 import logoLight from '../assets/figma/logo-light.svg'
-import ruleOnDark from '../assets/figma/subheader-rule-on-dark.svg'
-import ruleOnLight from '../assets/figma/subheader-rule-on-light.svg'
 import { AppLink } from './AppLink'
 import { PageThemeContext } from './theme'
 import type { PageTheme } from './theme'
@@ -60,8 +56,7 @@ export function AppLayout() {
             </div>
           )}
           <div className="app-footer__bottom">
-            <img className="app-footer__rule" src={lightFooter ? footerRuleOnLight : footerRuleOnDark}
-              width={354} height={0.5} alt="" />
+            <span className={`hairline${lightFooter ? '' : ' hairline--on-dark'}`} aria-hidden="true" />
             <small>©2026 pops7 All Rights Reserved.</small>
           </div>
         </footer>
@@ -81,7 +76,7 @@ function SiteHeader({ overlay, light, links, pathname, showSignOut }: {
   const { signOut } = useRuntime()
   const [open, setOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
-  const rule = light ? ruleOnDark : ruleOnLight
+  const rule = `hairline app-menu__rule${light ? ' hairline--on-dark' : ''}`
 
   async function handleSignOut() {
     if (!signOut) return
@@ -124,7 +119,7 @@ function SiteHeader({ overlay, light, links, pathname, showSignOut }: {
       <nav id={panelId} className="app-menu" aria-label="メインメニュー" hidden={!open}>
         {links.map(({ to, label }) => (
           <div key={to} className="app-menu__item">
-            <img className="app-menu__rule" src={rule} width={402} height={0.5} alt="" />
+            <span className={rule} aria-hidden="true" />
             {to === pathname
               ? <span aria-current="page">{label}</span>
               : <AppLink to={to}>{label}</AppLink>}
@@ -132,7 +127,7 @@ function SiteHeader({ overlay, light, links, pathname, showSignOut }: {
         ))}
         {showSignOut && (
           <div className="app-menu__item">
-            <img className="app-menu__rule" src={rule} width={402} height={0.5} alt="" />
+            <span className={rule} aria-hidden="true" />
             {/* Disabled until the live logout is wired (signOut is supplied by the auth issue). */}
             <button type="button" disabled={!signOut || signingOut} onClick={() => void handleSignOut()}>
               ログアウト
