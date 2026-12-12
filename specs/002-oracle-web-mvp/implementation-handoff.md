@@ -65,6 +65,13 @@
 - ログ: 確定時に `[otuge-api] gvrm_validated:methods=… bytes=… uncompressed=… ms=…` を記録する（`ms` は経過時間でCPU時間ではない）。拒否時の `gvrm_validation_rejected:` は既知のコードと `model.vrm`・`model.ply`・`data.json`・`other` だけを出し、利用者が付けたファイル名・パス・ID・Storageの応答本文は出さない。
 - 資源使用（ローカルのEdge Runtime v1.81、CPU上限を変えたワーカーで計測）: 50 MiB近い最悪ケース（展開後194 MiB）でワーカーのCPU時間は450〜500 ms、ヒープ増分は約1 MiB。PR #58 の20万点（47 MB）は200〜300 ms。展開はファイルを1つずつ行い、失敗時はStorageからの読み取りを途中で打ち切る。クラウドのCPU時間（上限2秒）は未計測。
 
+### Web Push 通知の基盤（#9 Phase 1、PR作成時点ではDraft）
+
+- `0010_push_subscriptions.sql`（購読テーブル・登録関数）、`otuge-api` の `GET /push/config`・`POST /push/subscriptions`・`POST /push/subscriptions/status`・`DELETE /push/subscriptions/{id}`、開発者用テスト送信の新関数 `otuge-push-test` を追加した。送信は `@block65/webcrypto-web-push@2.0.0`（RFC 8291・VAPID）。既存の日次処理は変更していない。
+- 既定は無効（`OTUGE_PUSH_MODE` 未設定）。テスト利用者を `OTUGE_PUSH_LIVE_USER_IDS` で限定して有効にする。
+- 検証: Deno単体テスト、pgTAP、ローカルEdge Runtimeでの結合テスト（`push_smoke.py`、模擬送信）。実際のPushサービスへの送信・実機受信・クラウド反映は未実施。
+- 反映手順・VAPID鍵の作り方・実機検証・緊急停止・Phase 2の方針・FEへの引き継ぎは [Web Push](../../docs/web-push.md)。反映は `0010` → `otuge-api`・`otuge-push-test` → Secretsの順。
+
 ### 実装と仕様の食い違い（要対応）
 
 - 性別・生年月日の必須化（D-13）は2026-12-12に決定し、`feat/profile-llm-consent`（`0006_profile_llm_consent.sql`）で仕様・BE・FEをそろえた（マージ前はDraft PR）。
@@ -205,4 +212,4 @@ Supabaseへの反映は `issy-088` が手動で行う。Gitにマージされて
 - D-02（決定）: 配信停止中・翌日再開待ちの間は最新のオツゲを表示しない。停止前に公開されたオツゲは、再開後も再表示しない（再開日以降は新しい結果が公開されるまで公開待ち）。公開済みデータは内部に保持する。BEは配信世代で判定する（停止のたびに `user_delivery_states.generation` が進み、公開枠の `fortune_slots.generation` が一致する結果だけを最新として返す）。
 - 配信停止・再開（`PUT /delivery`、`0004_delivery_control.sql`）は実装済み（`feat/15-delivery-control`、マージ前はDraft PR）。日次生成とCronによる復旧は未実装。
 - D-03〜D-13 のうち未決のものは[仕様](spec.md#未決事項と推奨案)を参照する。
-- PWA通知、Calendar、PC事前描画は追加目標。必須経路の依存にしない。
+- PWA通知、Calendar、PC事前描画は追加目標。必須経路の依存にしない。Web Push は Phase 1（購読管理・テスト送信）を実装済み、日次公開との統合は未実装（[Web Push](../../docs/web-push.md)）。

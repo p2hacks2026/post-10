@@ -156,6 +156,18 @@ OTUGE_LLM_MODE=mock
 OPENAI_API_KEY=
 OTUGE_DISPATCH_TEST_CLOCK=1
 EOF
+  # Web Push は模擬送信（OTUGE_PUSH_MODE=mock: 暗号化・署名までして通信はしない）。VAPID鍵はこの実行専用に
+  # 毎回生成し、stop で functions.env ごと消す。許可利用者は push_smoke.py が作る固定IDの2人。
+  rm -f "$CI_DIR/vapid.env"
+  "${DENO[@]}" run --no-lock --allow-write="$CI_DIR/vapid.env" supabase/scripts/generate-vapid-keys.ts \
+    --out "$CI_DIR/vapid.env" >/dev/null
+  cat "$CI_DIR/vapid.env" >>"$FUNCTIONS_ENV"
+  rm -f "$CI_DIR/vapid.env"
+  cat >>"$FUNCTIONS_ENV" <<'EOF'
+OTUGE_PUSH_MODE=mock
+OTUGE_PUSH_LIVE_USER_IDS=0e5c0000-0000-4000-8000-00000000a001,0e5c0000-0000-4000-8000-00000000a002
+OTUGE_VAPID_SUBJECT=mailto:push-ci@example.test
+EOF
   "${SUPABASE[@]}" functions serve --env-file "$FUNCTIONS_ENV" >"$SERVE_LOG" 2>&1 &
   echo $! >"$SERVE_PID"
 
@@ -184,7 +196,8 @@ cmd_smoke() {
   for f in "${files[@]}"; do
     log "実行: $f"
     # smoke は assert で判定するため、assert を無効化する PYTHONOPTIMIZE を必ず外す。
-    env -u PYTHONOPTIMIZE OTUGE_SUPABASE_CLI="${SUPABASE[*]}" "${PY[@]}" "$f"
+    env -u PYTHONOPTIMIZE OTUGE_SUPABASE_CLI="${SUPABASE[*]}" OTUGE_CI_FUNCTIONS_ENV="$FUNCTIONS_ENV" \
+      "${PY[@]}" "$f"
   done
 }
 

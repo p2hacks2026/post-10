@@ -35,6 +35,13 @@ import {
 } from "./delivery.ts";
 import { handleGetLatestFortune } from "./fortune.ts";
 import { handlePostInitialRetry } from "./initial.ts";
+import {
+  createPushSubscriptionStore,
+  handleDeletePushSubscription,
+  handleGetPushConfig,
+  handlePostPushSubscription,
+  handlePostPushSubscriptionStatus,
+} from "./push.ts";
 
 interface ConsentSummaryResponse {
   version: string;
@@ -266,6 +273,46 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const result = await handlePostInitialRetry(ownerUserId, config);
       return jsonResponse(202, result, corsHeaders);
+    }
+
+    if (routePath === "/push/config") {
+      if (req.method !== "GET") {
+        throw new ApiError(405, "method_not_allowed");
+      }
+      const result = await handleGetPushConfig(ownerUserId);
+      return jsonResponse(200, result, corsHeaders);
+    }
+
+    if (routePath.startsWith("/push/subscriptions")) {
+      const store = createPushSubscriptionStore(
+        createStatelessClient(config.supabaseUrl, config.supabaseServiceRoleKey),
+      );
+      if (routePath === "/push/subscriptions") {
+        if (req.method !== "POST") {
+          throw new ApiError(405, "method_not_allowed");
+        }
+        const result = await handlePostPushSubscription(req, ownerUserId, store);
+        return jsonResponse(200, result, corsHeaders);
+      }
+      if (routePath === "/push/subscriptions/status") {
+        if (req.method !== "POST") {
+          throw new ApiError(405, "method_not_allowed");
+        }
+        const result = await handlePostPushSubscriptionStatus(req, ownerUserId, store);
+        return jsonResponse(200, result, corsHeaders);
+      }
+      const pushDeleteMatch = routePath.match(/^\/push\/subscriptions\/([^/]+)$/);
+      if (pushDeleteMatch) {
+        if (req.method !== "DELETE") {
+          throw new ApiError(405, "method_not_allowed");
+        }
+        const result = await handleDeletePushSubscription(
+          pushDeleteMatch[1],
+          ownerUserId,
+          store,
+        );
+        return jsonResponse(200, result, corsHeaders);
+      }
     }
 
     throw new ApiError(404, "not_found");

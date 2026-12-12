@@ -16,6 +16,11 @@ ReactクライアントとSupabase Edge Functions間の契約。各APIの実装�
 | `POST /initial/retry` | なし | 失敗した初回枠を再試行。同じ初回枠・ポーズを使い、同じJST日付なら同じ予言対象日時、日付をまたいだ場合は再試行日の翌日の日時で生成する。処理中は同じ状態を返す。停止中・再開操作の当日・保留中・初回成功済みは `409`。描画の再試行はこのAPIを呼ばない |
 | `PUT /delivery` | `enabled` | 現在の配信設定と、再開時の有効JST日付。再送は同じ状態を返す（停止の再送で世代を進めず、再開の再送で再開日を延ばさない）。停止は即時反映し、未公開の初回枠を保留し、通常の未公開枠を破棄し、停止前に始まった生成の結果を確定・公開させない。再開は操作したJST日付の翌日を再開日に設定するだけで生成を呼ばない。再開日になると内部処理が同じ初回枠を再開する |
 
+| `GET /push/config` | なし | Web Push（Issue #9、Phase 1）を本人が使えるか。使える場合だけVAPID公開鍵を返す（秘密鍵は返さない）。機能が無効・設定不備・テスト利用者以外は `available: false` |
+| `POST /push/subscriptions` | ブラウザの `PushSubscription.toJSON()`（`endpoint`・`expirationTime`・`keys.p256dh`・`keys.auth`） | この端末・ブラウザの購読を本人に登録する。同じ `endpoint` の再登録は同じIDを返す（鍵・期限は更新）。1人5件まで（超えると最も古い登録を削除）。他人が登録済みの `endpoint` は移さず `409 push_subscription_conflict`。本人が利用対象外なら `409 push_unavailable` |
+| `POST /push/subscriptions/status` | `{ endpoint }` | この端末の購読が本人に登録済みか。未登録と他人の購読は同じ応答。機能が無効でも答える |
+| `DELETE /push/subscriptions/{id}` | パス内の購読ID | 本人の購読を削除する。未知・削除済み・他人のIDも同じ `200 { enabled: false }`（他人の行は変更しない、再送しても安全）。IDの形式が不正なら `404`。機能が無効でも削除できる |
+
 プロフィール・同意・分身確定の各操作で初回生成条件を照合する。条件が揃い配信可能なら同じ取引で初回枠を確保し、コミット後に内部処理を起動する。即時起動が失敗しても内部Cronが拾う。停止または再開日当日に設定を編集しても生成は始まらない。
 
 エラー応答は安定した `code` と、必要に応じて `fieldErrors` を返す。`401` は再認証、`404` は操作対象が見つからないか参照不可、`409` は状態・バージョン競合、`422` は入力不備、`429`・`503` は一時失敗。第三者の素材や未公開結果の有無、LLM事業者からの生のエラーは公開しない。
@@ -34,6 +39,7 @@ JSONのキーは以下を固定する。応答例は架空データ。フロン�
 | アップロード開始、確定 | 開始の入力は `{ byteSize: integer, mediaType: string, requestKey: string }`（`byteSize` は `1〜52,428,800`［50 MiB上限］、`mediaType` 既定 `"application/octet-stream"`、`.ply` 拡張子不可）、応答は `{ uploadId: string, bucket: string, objectKey: string }`。確定は本文なしで `{ avatarId: string }` を返す |
 | `GET /fortunes/latest` | `{ status: "waiting" }`、`{ status: "stopped" }`、公開時だけ下記の `published` 応答。`body` は表示用の完成文字列で、予言対象日時がある場合は `M月D日 HH:MM、本文` 形式（月日はゼロ埋めなし、時刻は24時間制ゼロ埋め）。FEは日時を付け足さない。追加項目 `targetAt` はJSTのISO 8601文字列（例: `"2026-12-11T13:25:00+09:00"`）または `null`（0003適用前の結果。`body` は保存値のまま） |
 | `POST /initial/retry` | 成功は `202 { initialStatus: "processing" }`。停止中・当日保留・成功済みは `409 { code: "initial_retry_unavailable" }` |
+| Web Push（[詳細](../../../docs/web-push.md#3-api契約)） | `GET /push/config` → `{ available: boolean, publicKey: string \| null }`。`POST /push/subscriptions`・`POST /push/subscriptions/status` → `{ subscriptionId: string \| null, enabled: boolean }`。`DELETE /push/subscriptions/{id}` → `{ enabled: false }`。入力不備は `422 { code: "invalid_input", fieldErrors }`（`endpoint: "required" \| "unsupported_push_service" \| "invalid"`、`keys`・`keys.p256dh`・`keys.auth: "required" \| "invalid"`、`expirationTime: "invalid" \| "expired"`、`body: "invalid_json" \| "too_large"`［本文4 KiB上限］）。送信先は対応するPushサービス（FCM・Apple・Mozilla・WNS）のHTTPS URLに限る |
 
 ```json
 {
@@ -100,4 +106,5 @@ FEはBEの完成やSupabase構築を待たず、以下の切替境界で完全�
 - 初回の内部処理: 実行権の確保（`claim_initial_fortune_slot`）で予言対象日時を確定し、外部送信直前の確認（`initial_fortune_can_generate`）と本文確定（`complete_initial_fortune_slot`）では対象日が「その時点のJST日付の翌日」であることも検査する。日付をまたいだ実行は送信せず、確定時は `target_date_expired` を返して初回枠を `failed` に戻し、実行トークンを無効化する。
 - LLMアダプターは明示済みの最小限のプロフィール（職業・あなたについて・性別・満年齢。0006以降、同意の `allowed_fields` にある項目だけが生成入力に固定され、性別「回答しない」は含めない。生年月日の年月日・メール・GVRMは含めない）、ポーズ説明、予言原案、アプリが確定した予言対象日（`targetDate`: `YYYY-MM-DD`）・時刻（`targetTime`: `HH:MM`）と、追加連携採用時のみ同意済みの予定タイトルを受け取る。指示文は #4 で検証したチェキ観察文プロンプト（`CHEKI_INSTRUCTIONS`）を基にし、LLMは日時を含まない本文だけを `{"fortune": "..."}` で返す。出力は改行・URL・日時の先頭付与・占い調の主語・敬体/推量/過去形・句点なし・4〜55文字の範囲外を決定論的に拒否し、`invalid_output` として原案へ切り替える。実OpenAIへの送信は許可制で、`OTUGE_LLM_MODE=live` かつ `OTUGE_LLM_LIVE_USER_IDS` に明示した利用者（UUIDのカンマ区切り、または単独の `ALL`）だけに限る。未設定・空は全員が模擬LLM、不正な値は設定エラー（送信0件・原案・`[OTUGE_ALERT]`）。判定は生成条件の確認後に `generateFortuneForUser` で行い、生成条件を迂回しない（[引き継ぎ資料](../implementation-handoff.md#実openaiへの接続の段階的な開放)）。第一候補はOpenAI `gpt-6-luna`（Responses API・`reasoning.effort="none"`・Structured Outputs `json_schema` `strict: true`・`store: false`）。成功時は本文のみ、失敗時は `configuration / upstream_auth / rate_limit / timeout / upstream / invalid_output` の分類を返す。内部のオツゲ枠に `body_source`（`llm` / `fallback_draft`）と `llm_error_code` を記録し、`configuration / upstream_auth` や連続フォールバック時は非機密の構造化ログ（`[OTUGE_ALERT]`）を出力して、API設定ミスによる全件原案表示を運営が即座に把握できるようにする（利用者APIには生のエラーを返さない）。送信するデータや分類の採否は[技術調査](../research.md)による。
 - 利用者JWTには生成枠・生成入力の直接取得を許さない。APIは最新ID・所有者・公開状態・公開時刻をサーバーで確認してから結果を返す。Storageも認証付きの本人・公開済み最新分を検査し、公開前の画像取得・一覧・署名URL発行を拒否する。
+- Web Push（`0010_push_subscriptions.sql`、Issue #9 Phase 1）: 購読は `push_subscriptions`（端末・ブラウザ単位、`endpoint` 一意）に保存し、`service_role` だけが読み書きする（RLS有効・ポリシーなし、`anon`・`authenticated` は権限なし）。登録は `register_push_subscription` が利用者単位のロックで行い、他人の `endpoint` は移さない。利用者の削除で購読も消える。送信は `OTUGE_PUSH_MODE`（既定 `off`、`mock`、`live`）と `OTUGE_PUSH_LIVE_USER_IDS`（`OTUGE_LLM_LIVE_USER_IDS` と同じ書式）で許可制にする。開発者用のテスト送信は別関数 `otuge-push-test`（service roleキーのみ、UUIDで明示したテスト利用者だけ、固定文面）。日次公開との統合（Phase 2）は未実装で、既存の日次処理は変えていない。詳細は [Web Push](../../../docs/web-push.md)。
 - 通常PC事前描画は #11 採用時だけ設ける。専用権限でジョブ取得、対応するGVRM読み取り、PNG添付に限定し、完了時に対象枠・世代・実行権を検査する。外部から描画PCへの接続は不要。
