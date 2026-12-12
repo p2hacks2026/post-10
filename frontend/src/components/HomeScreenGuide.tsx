@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { isStandalone } from '../standalone'
+import { isAppleMobile, isStandalone } from '../standalone'
 import './HomeScreenGuide.css'
 
 const seenKey = 'otuge.homeScreenGuideSeen'
 
 function shouldShowGuide() {
-  // iPadのデスクトップ表示ではMacと同じユーザーエージェントになる。
-  const { userAgent, maxTouchPoints } = navigator
-  const isIPadDesktop = /Macintosh/i.test(userAgent) && maxTouchPoints > 1
-  if (isStandalone() || (!/iPhone|iPad/i.test(userAgent) && !isIPadDesktop)) return false
+  if (isStandalone() || !isAppleMobile()) return false
   if (window.location.pathname === '/auth/callback') return false
   try {
     return !localStorage.getItem(seenKey)

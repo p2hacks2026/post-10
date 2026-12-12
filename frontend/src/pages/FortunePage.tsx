@@ -1,5 +1,6 @@
 import { type ComponentProps, type ComponentType, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useRuntime } from '../api/runtime'
+import { PushPrompt } from '../push/PushControls'
 import type { LatestFortune, Me } from '../api/types'
 import { captureFallbackCheki, exportCard } from '../avatar/exportCard'
 import { SaveCardButton } from '../components/SaveCardButton'
@@ -211,6 +212,7 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
   return (
     <div className="fortune">
       <h1 className="visually-hidden">オツゲ</h1>
+      {fortune && revealed && developed && <PushPrompt />}
       {!sceneFailed && (
         <Suspense fallback={null}><FortuneScene
           mode={fortune ? (firstView ? 'play' : 'done') : 'idle'}
