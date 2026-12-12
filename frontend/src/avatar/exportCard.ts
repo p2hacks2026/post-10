@@ -56,7 +56,7 @@ function measureLines(body: HTMLParagraphElement, lineHeight: number) {
   return lines
 }
 
-export async function exportCard(body: HTMLParagraphElement, captureCheki: () => HTMLCanvasElement) {
+export async function exportCard(body: HTMLParagraphElement, targetDate: string, captureCheki: () => HTMLCanvasElement) {
   const style = getComputedStyle(body)
   const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
   // フォントの通信に失敗した場合は、画面に表示された代替フォントを使う。
@@ -90,7 +90,7 @@ export async function exportCard(body: HTMLParagraphElement, captureCheki: () =>
   const url = URL.createObjectURL(png)
   const link = document.createElement('a')
   link.href = url
-  link.download = 'otuge.png'
+  link.download = `otuge_${targetDate.slice(2).replaceAll('-', '')}.png`
   document.body.append(link)
   try {
     link.click()

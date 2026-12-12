@@ -135,8 +135,8 @@ export function FortunePage({ me, latest, onRefresh, still: stillProp = { state:
     const body = bodyRef.current
     const image = fallbackPhoto.current
     const capture = image ? () => captureFallbackCheki(image) : captureScene.current
-    if (!body || !capture) throw new Error('The displayed card is unavailable')
-    await exportCard(body, () => {
+    if (!fortune || !body || !capture) throw new Error('The displayed card is unavailable')
+    await exportCard(body, fortune.targetDate, () => {
       if (bodyRef.current !== body || fallbackPhoto.current !== image ||
           (!image && captureScene.current !== capture)) throw new Error('The displayed card changed')
       return capture()
